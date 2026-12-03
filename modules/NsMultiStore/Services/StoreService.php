@@ -265,24 +265,36 @@ class StoreService
      */
     public function computeVisibleStoreIds( Store $store ): array
     {
-        $ids = [ $store->id ];
-
-        if ( $store->type !== Store::TYPE_CHAIN || ! $this->storesAreAvailable() ) {
-            return $ids;
+        if ( $store->type === Store::TYPE_SINGLE || $store->type === Store::TYPE_FRANCHISE ) {
+            return [ $store->id ];
         }
 
-        $related = Store::query()
-            ->where( 'status', Store::STATUS_ACTIVE )
-            ->where( 'type', Store::TYPE_CHAIN )
-            ->where( 'id', '!=', $store->id )
-            ->when(
-                $store->parent_id !== null,
-                fn ( $query ) => $query->where( 'parent_id', $store->parent_id ),
-                fn ( $query ) => $query->where( 'parent_id', $store->id )
-            )
-            ->pluck( 'id' );
+        if ( $store->type === Store::TYPE_CHAIN ) {
+            if ( ! $this->storesAreAvailable() ) {
+                return [ $store->id ];
+            }
 
-        return array_merge( $ids, $related->map( fn ( $id ) => (int) $id )->all() );
+            // 总店：自身 + 所有子店
+            if ( $store->parent_id === null ) {
+                $children = Store::where( 'parent_id', $store->id )
+                    ->where( 'status', Store::STATUS_ACTIVE )
+                    ->pluck( 'id' )
+                    ->all();
+
+                return array_merge( [ $store->id ], $children );
+            }
+
+            // 分店：同 chain root 的全部店铺（含 root）
+            $rootId = $store->parent_id;
+            $siblings = Store::where( 'parent_id', $rootId )
+                ->where( 'status', Store::STATUS_ACTIVE )
+                ->pluck( 'id' )
+                ->all();
+
+            return array_values( array_unique( array_merge( [ $rootId, $store->id ], $siblings ) ) );
+        }
+
+        return [ $store->id ];
     }
 
     /**

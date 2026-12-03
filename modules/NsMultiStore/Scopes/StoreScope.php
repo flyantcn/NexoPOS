@@ -2,7 +2,6 @@
 
 namespace Modules\NsMultiStore\Scopes;
 
-use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
@@ -36,27 +35,43 @@ class StoreScope implements Scope
             // - 本店/连锁店本地商品 (store_id IN visible_store_ids)
             // - 全局商品池 (store_id IS NULL) 必须已上架到当前店
             if ( $model->getTable() === 'nexopos_products' ) {
-                $currentStoreId = app( 'current_store_id' );
+                $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+                if ( $currentStoreId === null ) {
+                    // CLI / 未登录：不过滤
+                    return;
+                }
 
                 $builder->where( function ( $q ) use ( $storeIds, $currentStoreId ) {
-                    // 本店/连锁店本地商品
-                    $q->whereIn( 'store_id', $storeIds )
-                        ->where( 'status', Product::STATUS_AVAILABLE );
+                    // 1. platform：全局池 + 已上架到本店
+                    $q->where( function ( $sub ) use ( $currentStoreId ) {
+                        $sub->where( 'scope', 'platform' )
+                            ->whereNull( 'store_id' )
+                            ->where( 'status', 'available' )
+                            ->whereExists( function ( $exists ) use ( $currentStoreId ) {
+                                $exists->from( 'nexopos_store_products' )
+                                    ->whereColumn( 'nexopos_store_products.product_id', 'nexopos_products.id' )
+                                    ->where( 'nexopos_store_products.store_id', $currentStoreId )
+                                    ->where( 'nexopos_store_products.is_active', true );
+                            } );
+                    } );
 
-                    // 全局商品池且已上架到当前店
-                    if ( $currentStoreId !== null ) {
-                        $q->orWhere( function ( $sub ) use ( $currentStoreId ) {
-                            $sub->whereNull( 'store_id' )
-                                ->where( 'status', Product::STATUS_AVAILABLE )
-                                ->whereExists( function ( $exists ) use ( $currentStoreId ) {
-                                    $exists->from( 'nexopos_store_products' )
-                                        ->whereColumn( 'nexopos_store_products.product_id', 'nexopos_products.id' )
-                                        ->where( 'nexopos_store_products.store_id', $currentStoreId )
-                                        ->where( 'nexopos_store_products.is_active', true );
-                                } );
-                        } );
-                    }
+                    // 2. chain：可见连锁体系内的商品
+                    $q->orWhere( function ( $sub ) use ( $storeIds ) {
+                        $sub->where( 'scope', 'chain' )
+                            ->whereIn( 'store_id', $storeIds )
+                            ->where( 'status', 'available' );
+                    } );
+
+                    // 3. store：仅本店
+                    $q->orWhere( function ( $sub ) use ( $currentStoreId ) {
+                        $sub->where( 'scope', 'store' )
+                            ->where( 'store_id', $currentStoreId )
+                            ->where( 'status', 'available' );
+                    } );
                 } );
+
+                return;
             } else {
                 $builder->whereIn( $model->getTable() . '.store_id', $storeIds );
             }

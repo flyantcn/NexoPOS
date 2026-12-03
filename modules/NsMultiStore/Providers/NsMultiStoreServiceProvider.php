@@ -36,6 +36,18 @@ class NsMultiStoreServiceProvider extends ServiceProvider
     private static bool $hooksRegistered = false;
 
     /**
+     * Snapshot of the product scope before an update, keyed by product id.
+     *
+     * @var array<int, string|null>
+     */
+    private static array $scopeBeforeUpdate = [];
+
+    public static function resetScopeBeforeUpdate(): void
+    {
+        self::$scopeBeforeUpdate = [];
+    }
+
+    /**
      * Register the module services.
      */
     public function register(): void
@@ -77,7 +89,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
          * afterPost receives: ($unfilteredInputs, $entry, $filteredInputs) as 3 separate args
          */
         Hook::addAction( 'App\Crud\ProductCrud@afterPost', function ( $unfilteredInputs, Product $product, $filteredInputs ) {
-            $isGlobal = ! empty( $unfilteredInputs[ 'is_global_product' ] ?? false );
+            $isGlobal = $product->scope === 'platform';
 
             if ( $isGlobal && is_null( $product->store_id ) ) {
                 $storeIds = Store::where( 'status', Store::STATUS_ACTIVE )->pluck( 'id' )->all();
@@ -101,8 +113,11 @@ class NsMultiStoreServiceProvider extends ServiceProvider
          * afterPut receives: ($unfilteredInputs, $entry, $filteredInputs) as 3 separate args
          */
         Hook::addAction( 'App\Crud\ProductCrud@afterPut', function ( $unfilteredInputs, Product $product, $filteredInputs ) {
-            $wasGlobal = is_null( $product->getOriginal( 'store_id' ) );
-            $isGlobalNow = is_null( $product->store_id );
+            $previousScope = self::$scopeBeforeUpdate[ $product->id ] ?? $product->getRawOriginal( 'scope' );
+            unset( self::$scopeBeforeUpdate[ $product->id ] );
+
+            $wasGlobal = $previousScope === 'platform';
+            $isGlobalNow = $product->scope === 'platform';
 
             // Only act if global status changed
             if ( $wasGlobal === $isGlobalNow ) {
@@ -196,8 +211,14 @@ class NsMultiStoreServiceProvider extends ServiceProvider
          * 不侵入核心 ProductService/ProductsController，兜底历史孤儿商品可跑
          * ns-multistore:sync-global-products。
          */
+        Product::updating( function ( Product $product ): void {
+            if ( $product->isDirty( 'scope' ) ) {
+                self::$scopeBeforeUpdate[ $product->id ] = $product->getRawOriginal( 'scope' );
+            }
+        } );
+
         Product::created( function ( Product $product ): void {
-            if ( $product->store_id !== null ) {
+            if ( $product->scope !== 'platform' ) {
                 return;
             }
 

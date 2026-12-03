@@ -41,7 +41,7 @@ class SyncGlobalProductsCommand extends Command
             return self::FAILURE;
         }
 
-        $globalProducts = Product::whereNull( 'store_id' )->pluck( 'id' )->all();
+        $globalProducts = Product::where( 'scope', 'platform' )->pluck( 'id' )->all();
 
         if ( empty( $globalProducts ) ) {
             $this->info( '没有全局商品需要同步' );

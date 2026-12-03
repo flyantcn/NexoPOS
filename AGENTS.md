@@ -269,6 +269,10 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - `tests/database.sqlite` 是预生成的静态库，不随 `migrate` 自动更新，schema 变更后需重跑子目录迁移
 - `StoreCreateTest::test_the_stores_list_page_is_reachable` 依赖 `admin->attribute->theme`，测试 setUp 必须补 `UserAttribute::forceCreate`
 - dashboard 视图依赖多个全局变量（`theme`、`menus`、`dateService` 等），测试环境渲染完整 HTML 需要较完整的基础数据，优先用 API 层断言或轻量 `assertStatus(200)`
+- **dev 环境模块迁移自动发现实际未生效**：`php artisan migrate` 不扫 `modules/NsMultiStore/Migrations/`，需 `--path=modules/NsMultiStore/Migrations --force`。待排查 `loadMigrationsFrom` 为何不生效。
+- **CLI 场景商品查询不过滤**：`StoreScope` 在 `visible_store_ids` 为空时直接 return，CLI 命令跑商品查询会看到全部商品。`ns-multistore:sync-global-products` 依赖此行为。
+- **未选店铺时商品列表返回全部**：`visible_store_ids = []` 时 `StoreScope` 不过滤，用户登录后未选店铺会看到所有店铺商品。待产品决策是否改为"空列表"。
+- **测试环境 Provider 静态 `$hooksRegistered` 导致后续测试 app 实例缺绑定**：`ProductScopeTest` 等测试类需要在自己的 `setUp()` 里按 `Provider::register()` 的方式补回 `current_store_id` / `current_store` / `visible_store_ids` 绑定和 `StoreService` singleton。根因待排查（可能是 provider 静态缓存跨测试实例未重置）。
 
 
 

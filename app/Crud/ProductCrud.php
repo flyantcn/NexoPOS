@@ -650,13 +650,26 @@ class ProductCrud extends CrudService
     public function filterPostInputs( $inputs )
     {
         $currentStoreId = app( 'current_store_id' );
+        $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
         $isGlobal = ! empty( $inputs[ 'is_global_product' ] );
 
-        if ( $currentStoreId !== null && ! $isGlobal ) {
+        if ( $currentStoreId !== null && $currentStore !== null ) {
+            if ( $isGlobal && $currentStore->canManageGlobalProducts() ) {
+                $inputs[ 'scope' ] = 'platform';
+                $inputs[ 'store_id' ] = null;
+            } elseif ( $currentStore->isHeadquarter() ) {
+                $inputs[ 'scope' ] = 'chain';
+                $inputs[ 'store_id' ] = $currentStoreId;
+            } else {
+                $inputs[ 'scope' ] = 'store';
+                $inputs[ 'store_id' ] = $currentStoreId;
+            }
+        } elseif ( $currentStoreId !== null ) {
+            // 无 store 对象时的兜底
+            $inputs[ 'scope' ] = 'store';
             $inputs[ 'store_id' ] = $currentStoreId;
         }
 
-        // Remove helper field not in model
         unset( $inputs[ 'is_global_product' ] );
 
         return $inputs;

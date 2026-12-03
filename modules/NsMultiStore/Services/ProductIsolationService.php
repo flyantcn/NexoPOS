@@ -36,6 +36,7 @@ class ProductIsolationService
             // store_id 留空表示全局商品池
             $product = Product::create( array_merge( $data, [
                 'store_id' => null,
+                'scope'    => 'platform',
             ] ) );
 
             // 为所有店铺插入上架记录

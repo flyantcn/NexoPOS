@@ -74,7 +74,14 @@ class GlobalProductAutoPublishTest extends TestCase
         \Modules\NsMultiStore\Models\StoreProduct::query()->delete();
         \Modules\NsMultiStore\Models\Store::query()->delete();
     }
-    
+
+    protected function tearDown(): void
+    {
+        \Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider::resetScopeBeforeUpdate();
+
+        parent::tearDown();
+    }
+
     /**
      * 创建一个测试所需的商品分类。
      */
@@ -87,13 +94,14 @@ class GlobalProductAutoPublishTest extends TestCase
      * 调用 ProductService::create() 创建一个全局商品（store_id = null）。
      */
 
-    private function createGlobalProduct(?int $storeId = null): int
+    private function createGlobalProduct(?int $storeId = null, string $scope = 'platform'): int
     {
         // Product 模型未定义 fillable/guarded，走 forceCreate 绕过 mass assignment 保护
-        // 这样 'store_id' 会真正写入，且触发 Product::created 事件
+        // 这样 'store_id'/'scope' 会真正写入，且触发 Product::created 事件
         $product = \App\Models\Product::forceCreate(
             \App\Models\Product::factory()->raw( [
                 'store_id' => $storeId,
+                'scope'    => $scope,
             ] )
         );
 
@@ -131,7 +139,7 @@ class GlobalProductAutoPublishTest extends TestCase
         $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
         Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
 
-        $productId = $this->createGlobalProduct( $store->id );
+        $productId = $this->createGlobalProduct( $store->id, 'store' );
 
         $this->assertDatabaseMissing( 'nexopos_store_products', [
             'product_id' => $productId,
