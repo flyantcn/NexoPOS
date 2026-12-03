@@ -172,3 +172,11 @@ curl -I -s http://192.168.1.51:8080 | head -1
 
 
 **prod 上禁止**：`down`、`down -v`、`ns:reset`、`migrate:fresh`、`db:seed`、直接改业务代码。
+
+## 当前开发状态（截至 2026-12-03）
+
+- 已完成：三层商品 scope（platform/chain/store）、Product::created 自动上架、连锁聚合修复、afterPut 快照捕获、测试环境重建
+- 最新提交：d74ea6a52（feat: 三层商品 scope + 修连锁聚合 bug）
+- 测试：18/18 PASS（ProductScopeTest 8 + GlobalProductAutoPublishTest 4 + StoreCreateTest 3 + 其余 3）
+- 下一步：HQ 只读分店商品监控视图（独立任务）
+- 完整约束见 AGENTS.md
