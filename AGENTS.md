@@ -273,7 +273,8 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **CLI 场景商品查询不过滤**：`StoreScope` 在 `visible_store_ids` 为空时直接 return，CLI 命令跑商品查询会看到全部商品。`ns-multistore:sync-global-products` 依赖此行为。
 - **未选店铺时商品列表返回全部**：`visible_store_ids = []` 时 `StoreScope` 不过滤，用户登录后未选店铺会看到所有店铺商品。待产品决策是否改为"空列表"。
 - **测试环境 Provider 静态 `$hooksRegistered` 导致后续测试 app 实例缺绑定**：`ProductScopeTest` 等测试类需要在自己的 `setUp()` 里按 `Provider::register()` 的方式补回 `current_store_id` / `current_store` / `visible_store_ids` 绑定和 `StoreService` singleton。根因待排查（可能是 provider 静态缓存跨测试实例未重置）。
-
+- **dev nginx 重启后 502**：PHP 容器重启后 IP 变化，dev nginx 的 `fastcgi_pass php:9000` 静态解析不刷新，需 `podman rm -f nexopos-nginx && podman-compose up -d nginx` 重建。根治方案：`docker/nginx.conf` 改用 resolver 动态解析（参考 prod 的 `nginx.prod.conf`）。
+- **Podman 容器 `state improper` / `stopping` 卡死**：dsh 污染 `XDG_RUNTIME_DIR` 后可能残留。修复：`export XDG_RUNTIME_DIR="/run/user/$(id -u)"` + `podman rm -f <容器名>` + 重建。**每次开新终端跑 podman 命令前先确认 `$XDG_RUNTIME_DIR` 正确**。
 
 
 
