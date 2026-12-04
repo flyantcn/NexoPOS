@@ -66,18 +66,6 @@ class ProductScopeTest extends TestCase
         app()->singleton( StoreService::class );
         app( StoreService::class )->defineCurrentStore( null );
 
-        // Provider 的静态 $hooksRegistered 标记在测试多次刷新应用后会跳过 register()，
-        // 这里按 Provider::register() 的同一方式补回容器绑定。
-        app()->bind( 'current_store_id', fn ( $app ) => $app->make( StoreService::class )->getCurrentStoreId() );
-        app()->bind( 'current_store', fn ( $app ) => $app->make( StoreService::class )->getCurrentStore() );
-        app()->bind( 'visible_store_ids', fn ( $app ) => $app->make( StoreService::class )->getVisibleStoreIds() );
-
-        // 同样的静态标记也会跳过 Hook::addAction，这里重置后重新注册一次
-        $reflection = new \ReflectionClass( \Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider::class );
-        $property = $reflection->getProperty( 'hooksRegistered' );
-        $property->setAccessible( true );
-        $property->setValue( false );
-        ( new \Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider( app() ) )->register();
     }
 
     protected function tearDown(): void

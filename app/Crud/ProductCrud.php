@@ -649,7 +649,7 @@ class ProductCrud extends CrudService
      */
     public function filterPostInputs( $inputs )
     {
-        $currentStoreId = app( 'current_store_id' );
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
         $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
         $isGlobal = ! empty( $inputs[ 'is_global_product' ] );
 
@@ -683,7 +683,7 @@ class ProductCrud extends CrudService
      */
     public function filterPutInputs( $inputs, Product $entry )
     {
-        $currentStoreId = app( 'current_store_id' );
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
         $isGlobal = ! empty( $inputs[ 'is_global_product' ] );
 
         // Switching from local to global

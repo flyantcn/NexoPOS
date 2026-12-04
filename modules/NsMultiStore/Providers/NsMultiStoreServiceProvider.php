@@ -33,7 +33,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
     /**
      * Prevent duplicate hook registration across multiple register() calls.
      */
-    private static bool $hooksRegistered = false;
+    private bool $hooksRegistered = false;
 
     /**
      * Snapshot of the product scope before an update, keyed by product id.
@@ -52,10 +52,10 @@ class NsMultiStoreServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        if ( self::$hooksRegistered ) {
+        if ( $this->hooksRegistered ) {
             return;
         }
-        self::$hooksRegistered = true;
+        $this->hooksRegistered = true;
         $this->app->singleton( StoreService::class );
         $this->app->singleton( ProductIsolationService::class );
         $this->app->singleton( StoreScope::class );

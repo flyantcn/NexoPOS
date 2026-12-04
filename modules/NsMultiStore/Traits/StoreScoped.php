@@ -21,7 +21,7 @@ trait StoreScoped
 
         static::creating( function ( $model ) {
             if ( empty( $model->store_id ) ) {
-                $storeId = app( 'current_store_id' );
+                $storeId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
 
                 if ( $storeId !== null ) {
                     $model->store_id = $storeId;
