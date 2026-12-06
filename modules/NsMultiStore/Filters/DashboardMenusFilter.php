@@ -18,8 +18,17 @@ class DashboardMenusFilter
             label: __m( 'Multi Store', 'NsMultiStore' ),
             identifier: 'ns-multistore',
             icon: 'la-store',
-            permissions: [ 'nexopos.read.multistore-stores' ],
+            permissions: [
+                'nexopos.read.multistore-stores',
+                'nexopos.read.own-multistore-store',
+            ],
             childrens: AsideMenu::childrens(
+                AsideMenu::subMenu(
+                    label: __m( 'My Store Settings', 'NsMultiStore' ),
+                    identifier: 'ns-multistore-my-store',
+                    href: ns()->route( 'ns.multistore.stores.my-store' ),
+                    permissions: [ 'nexopos.update.own-multistore-store' ]
+                ),
                 AsideMenu::subMenu(
                     label: __m( 'Stores', 'NsMultiStore' ),
                     identifier: 'ns-multistore-stores',

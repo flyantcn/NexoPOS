@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Helper;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\UserStoreRelation;
@@ -194,6 +195,24 @@ class StoreService
                 __m( 'You are not allowed to manage this store.', 'NsMultiStore' )
             );
         }
+    }
+
+    /**
+     * Throws a permission error when the authenticated employee isn't allowed
+     * to manage a specific store. Keeps the two-argument assertion untouched
+     * for the existing callers (product isolation, store switching, tests).
+     */
+    public function assertCanManageCurrentStore( Store $store ): void
+    {
+        $user = Auth::user();
+
+        if ( ! $user instanceof User ) {
+            throw new NotEnoughPermissionException(
+                __m( 'You must be logged in to manage a store.', 'NsMultiStore' )
+            );
+        }
+
+        $this->assertCanManageStore( $user, $store );
     }
 
     /**

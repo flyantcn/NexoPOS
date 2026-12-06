@@ -17,6 +17,9 @@ Route::middleware( [
     Route::get( '/dashboard/multistore/stores/edit/{store}', [ StoreController::class, 'editStore' ] )
         ->name( ns()->routeName( 'ns.multistore.stores.edit' ) );
 
+    Route::get( '/dashboard/multistore/my-store', [ StoreController::class, 'myStore' ] )
+        ->name( ns()->routeName( 'ns.multistore.stores.my-store' ) );
+
     Route::post( '/dashboard/multistore/stores/switch/{store}', [ StoreController::class, 'switchStore' ] )
         ->name( ns()->routeName( 'ns.multistore.stores.switch' ) );
 
