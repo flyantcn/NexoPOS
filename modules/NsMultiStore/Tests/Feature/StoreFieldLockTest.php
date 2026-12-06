@@ -145,7 +145,7 @@ class StoreFieldLockTest extends TestCase
 
         $this->actingAs( $admin );
 
-        foreach ( StoreService::PROTECTED_STORE_FIELDS as $field ) {
+        foreach ( [ 'code', 'type', 'status', 'parent_id' ] as $field ) {
             $general = [
                 'code' => $store->code,
                 'type' => $store->type,

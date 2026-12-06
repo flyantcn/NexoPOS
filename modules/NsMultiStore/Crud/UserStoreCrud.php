@@ -5,6 +5,7 @@ namespace Modules\NsMultiStore\Crud;
 use App\Classes\CrudForm;
 use App\Classes\CrudTable;
 use App\Classes\FormInput;
+use App\Exceptions\NotEnoughPermissionException;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\CrudEntry;
@@ -399,9 +400,9 @@ class UserStoreCrud extends CrudService
         }
 
         if ( (int) $model->user_id === (int) $user->id ) {
-            throw ValidationException::withMessages( [
-                'entries' => __m( 'You cannot unbind yourself from a store.', 'NsMultiStore' ),
-            ] );
+            throw new NotEnoughPermissionException(
+                __m( 'You cannot unbind yourself from a store.', 'NsMultiStore' )
+            );
         }
 
         if ( $model->role_namespace === Role::STOREADMIN || $model->role_namespace === Role::ADMIN ) {
@@ -411,9 +412,9 @@ class UserStoreCrud extends CrudService
                 ->count();
 
             if ( $remaining === 0 ) {
-                throw ValidationException::withMessages( [
-                    'entries' => __m( 'You cannot unbind the last administrator of a store.', 'NsMultiStore' ),
-                ] );
+                throw new NotEnoughPermissionException(
+                    __m( 'You cannot unbind the last administrator of a store.', 'NsMultiStore' )
+                );
             }
         }
     }

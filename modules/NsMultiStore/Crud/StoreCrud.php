@@ -125,7 +125,7 @@ class StoreCrud extends CrudService
             app( StoreService::class )->assertCanManageCurrentStore( $entry );
         }
 
-        $this->assertNoProtectedFields( $inputs );
+        $this->assertNoProtectedFields( $inputs, $entry );
 
         return $inputs;
     }
@@ -136,7 +136,7 @@ class StoreCrud extends CrudService
      */
     public function filterPostInputs( $inputs )
     {
-        $this->assertNoProtectedFields( $inputs );
+        $this->assertNoProtectedFields( $inputs, null );
 
         if ( empty( $inputs[ 'uuid' ] ) ) {
             $inputs[ 'uuid' ] = (string) Str::uuid();
@@ -146,12 +146,14 @@ class StoreCrud extends CrudService
     }
 
     /**
-     * Reject protected fields with a validation error for non super admins,
-     * and narrow the fillable list so a bypass cannot write them either.
+     * Reject protected fields that a non super admin actually changed.
+     * Submitting the unchanged value is allowed so the normal store form,
+     * which posts every required field back, keeps working.
      *
-     * @param array $inputs
+     * @param array   $inputs
+     * @param Store|null $entry
      */
-    protected function assertNoProtectedFields( array $inputs ): void
+    protected function assertNoProtectedFields( array $inputs, ?Store $entry ): void
     {
         $storeService = app( StoreService::class );
 
@@ -159,10 +161,19 @@ class StoreCrud extends CrudService
             return;
         }
 
-        $attempted = array_values( array_intersect(
-            array_keys( $inputs ),
-            StoreService::PROTECTED_STORE_FIELDS
-        ) );
+        $attempted = [];
+
+        foreach ( StoreService::PROTECTED_STORE_FIELDS as $field ) {
+            if ( ! array_key_exists( $field, $inputs ) ) {
+                continue;
+            }
+
+            if ( $entry instanceof Store && (string) $inputs[ $field ] === (string) $entry->getOriginal( $field ) ) {
+                continue;
+            }
+
+            $attempted[] = $field;
+        }
 
         if ( empty( $attempted ) ) {
             return;

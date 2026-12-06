@@ -161,7 +161,7 @@ class StoreEmployeeGovernanceTest extends TestCase
 
         $response = $this->json( 'DELETE', 'api/crud/ns.multistore.users-stores/' . $relation->id );
 
-        $response->assertStatus( 422 );
+        $response->assertStatus( 403 );
     }
 
     /**
@@ -182,6 +182,31 @@ class StoreEmployeeGovernanceTest extends TestCase
 
         $this->json( 'DELETE', 'api/crud/ns.multistore.users-stores/' . $relation->id )
             ->assertStatus( 200 );
+    }
+
+    /**
+     * A store administrator cannot unbind the last store administrator when
+     * the target is not himself. The actor's own store role is downgraded to
+     * cashier first so the target becomes the only remaining administrator.
+     */
+    public function test_store_admin_cannot_unbind_another_last_store_admin(): void
+    {
+        $store = Store::factory()->create();
+        $admin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $lastAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+
+        UserStoreRelation::where( 'user_id', $admin->id )
+            ->where( 'store_id', $store->id )
+            ->update( [ 'role_namespace' => Role::STORECASHIER ] );
+
+        $relation = UserStoreRelation::where( 'user_id', $lastAdmin->id )
+            ->where( 'store_id', $store->id )
+            ->first();
+
+        $this->actingAs( $admin );
+
+        $this->json( 'DELETE', 'api/crud/ns.multistore.users-stores/' . $relation->id )
+            ->assertStatus( 403 );
     }
 
     /**
