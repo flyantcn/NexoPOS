@@ -62,7 +62,6 @@ class StoreCrud extends CrudService
         'status',
         'description',
         'author_id',
-        'uuid',
         'can_configure_loyalty_rules',
         'can_create_local_campaign',
         'can_view_all_members',
