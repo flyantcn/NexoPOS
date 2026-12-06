@@ -28,6 +28,12 @@ class StoreController extends DashboardController
     {
         ns()->restrict( [ 'nexopos.create.multistore-stores' ] );
 
+        abort_unless(
+            ns()->allowedTo( 'nexopos.update.multistore-stores' ),
+            403,
+            __m( 'You are not allowed to create a store.', 'NsMultiStore' )
+        );
+
         return StoreCrud::form();
     }
 
@@ -36,7 +42,7 @@ class StoreController extends DashboardController
      */
     public function editStore( Store $store )
     {
-        $this->assertCanManageStoreSettings();
+        ns()->restrict( [ 'nexopos.update.multistore-stores' ] );
 
         app( StoreService::class )->assertCanManageCurrentStore( $store );
 
@@ -48,19 +54,10 @@ class StoreController extends DashboardController
      */
     public function myStore()
     {
-        $this->assertCanManageStoreSettings();
-
-        /**
-         * @var StoreService $storeService
-         */
-        $storeService = app()->make( StoreService::class );
+        ns()->restrict( [ 'nexopos.update.own-multistore-store' ] );
 
         $storeId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
         $store = $storeId ? Store::find( $storeId ) : null;
-
-        if ( ! $store instanceof Store ) {
-            $store = $storeService->getUserStores( request()->user() )->first();
-        }
 
         if ( ! $store instanceof Store ) {
             throw new NotEnoughPermissionException(
@@ -68,25 +65,9 @@ class StoreController extends DashboardController
             );
         }
 
-        $storeService->assertCanManageCurrentStore( $store );
+        app( StoreService::class )->assertCanManageCurrentStore( $store );
 
         return StoreCrud::form( $store );
-    }
-
-    /**
-     * Ensure the employee can open a store settings form, either globally or
-     * for the store he is bound to.
-     */
-    protected function assertCanManageStoreSettings(): void
-    {
-        if ( ! ns()->allowedTo( [
-            'nexopos.update.multistore-stores',
-            'nexopos.update.own-multistore-store',
-        ] ) ) {
-            throw new NotEnoughPermissionException(
-                __m( 'You are not allowed to manage a store.', 'NsMultiStore' )
-            );
-        }
     }
 
     /**

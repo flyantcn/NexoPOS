@@ -10,8 +10,8 @@ use App\Models\User;
 use App\Services\CrudEntry;
 use App\Services\CrudService;
 use App\Services\Helper;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Services\StoreService;
@@ -55,54 +55,40 @@ class StoreCrud extends CrudService
     ];
 
     /**
-     * Permissions that can unlock each CRUD action. The store scope is
-     * enforced separately on every entry by StoreService.
-     *
-     * @var array<string, string[]>
-     */
-    private array $actionPermissions = [
-        'create' => [ 'nexopos.create.multistore-stores' ],
-        'read' => [ 'nexopos.read.multistore-stores', 'nexopos.read.own-multistore-store' ],
-        'update' => [ 'nexopos.update.multistore-stores', 'nexopos.update.own-multistore-store' ],
-        'edit' => [ 'nexopos.update.multistore-stores', 'nexopos.update.own-multistore-store' ],
-        'delete' => [ 'nexopos.delete.multistore-stores' ],
-    ];
-
-    /**
-     * Allow either the global or the own-store permission per action.
+     * Keep read/create/delete global. Only updates can be unlocked by the
+     * own-store permission; the store scope is then enforced by StoreService.
      */
     public function allowedTo( string $permission ): void
     {
-        if ( ! isset( $this->actionPermissions[ $permission ] ) ) {
-            return;
+        switch ( $permission ) {
+            case 'create':
+                abort_unless(
+                    ns()->allowedTo( 'nexopos.update.multistore-stores' ),
+                    403,
+                    __m( 'You are not allowed to create a store.', 'NsMultiStore' )
+                );
+                break;
+
+            case 'update':
+            case 'edit':
+                if ( ! Gate::any( [
+                    'nexopos.update.multistore-stores',
+                    'nexopos.update.own-multistore-store',
+                ] ) ) {
+                    throw new NotEnoughPermissionException(
+                        __m( 'You are not allowed to manage this store.', 'NsMultiStore' )
+                    );
+                }
+                break;
+
+            case 'read':
+                ns()->restrict( [ 'nexopos.read.multistore-stores' ] );
+                break;
+
+            case 'delete':
+                ns()->restrict( [ 'nexopos.delete.multistore-stores' ] );
+                break;
         }
-
-        if ( ! ns()->allowedTo( $this->actionPermissions[ $permission ] ) ) {
-            throw new NotEnoughPermissionException(
-                __m( 'You are not allowed to perform this action on stores.', 'NsMultiStore' )
-            );
-        }
-    }
-
-    /**
-     * Restrict the list to the stores the employee is bound to, unless he
-     * can access every store.
-     */
-    public function hook( $query ): void
-    {
-        if ( ns()->allowedTo( 'nexopos.read.multistore-stores' ) ) {
-            return;
-        }
-
-        $user = request()->user();
-
-        if ( ! $user instanceof User ) {
-            return;
-        }
-
-        $storeIds = app( StoreService::class )->getUserStores( $user )->pluck( 'id' )->all();
-
-        $query->whereIn( $this->table . '.id', $storeIds );
     }
 
     /**
@@ -110,7 +96,9 @@ class StoreCrud extends CrudService
      */
     public function filterPutInputs( $inputs, $entry )
     {
-        $this->assertEntryIsManageable( $entry );
+        if ( $entry instanceof Store ) {
+            app( StoreService::class )->assertCanManageCurrentStore( $entry );
+        }
 
         return $inputs;
     }
@@ -120,37 +108,9 @@ class StoreCrud extends CrudService
      */
     public function beforeDelete( $namespace, $id, $model )
     {
-        $this->assertEntryIsManageable( $model );
-    }
-
-    /**
-     * Limit single-entry reads and writes to the stores the employee manages.
-     */
-    public function findEntry( int|string $id ): ?Model
-    {
-        $entry = parent::findEntry( $id );
-
-        $this->assertEntryIsManageable( $entry );
-
-        return $entry;
-    }
-
-    /**
-     * Only the stores the employee may manage can be touched.
-     */
-    protected function assertEntryIsManageable( $entry ): void
-    {
-        if ( ! $entry instanceof Store ) {
-            return;
+        if ( $model instanceof Store ) {
+            app( StoreService::class )->assertCanManageCurrentStore( $model );
         }
-
-        $user = request()->user();
-
-        if ( ! $user instanceof User ) {
-            return;
-        }
-
-        app( StoreService::class )->assertCanManageStore( $user, $entry );
     }
 
     /**
@@ -377,6 +337,12 @@ class StoreCrud extends CrudService
     public function bulkAction( Request $request )
     {
         if ( $request->input( 'action' ) === 'delete_selected' ) {
+            abort_unless(
+                ns()->allowedTo( 'nexopos.update.multistore-stores' ),
+                403,
+                __m( 'You are not allowed to manage stores in bulk.', 'NsMultiStore' )
+            );
+
             $this->allowedTo( 'delete' );
 
             $status = [
@@ -388,7 +354,7 @@ class StoreCrud extends CrudService
                 $entity = $this->model::find( $id );
 
                 if ( $entity instanceof Store ) {
-                    $this->assertEntryIsManageable( $entity );
+                    app( StoreService::class )->assertCanManageCurrentStore( $entity );
                     $entity->delete();
                     $status[ 'success' ]++;
                 } else {

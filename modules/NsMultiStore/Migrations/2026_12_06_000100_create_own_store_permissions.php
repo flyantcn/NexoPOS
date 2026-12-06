@@ -31,30 +31,29 @@ return new class extends Migration
         $namespaces = [];
 
         foreach ( $this->permissions as $namespace => $name ) {
-            $permission = Permission::namespace( $namespace );
+            $displayName = Permission::where( 'name', $name )->exists()
+                ? $name . ' [' . $namespace . ']'
+                : $name;
 
-            if ( ! $permission instanceof Permission ) {
-                $permission = new Permission;
+            $permission = Permission::firstOrCreate(
+                [ 'namespace' => $namespace ],
+                [
+                    'name' => $displayName,
+                    'description' => __m( 'Allow the user to manage only the store he is bound to.', 'NsMultiStore' ),
+                ]
+            );
 
-                /**
-                 * Permission names must remain unique.
-                 */
-                if ( Permission::where( 'name', $name )->exists() ) {
-                    $name = $name . ' [' . $namespace . ']';
-                }
-            }
-
-            $permission->name = $name;
-            $permission->namespace = $namespace;
-            $permission->description = __m( 'Allow the user to manage only the store he is bound to.', 'NsMultiStore' );
-            $permission->save();
-
-            $namespaces[] = $namespace;
+            $namespaces[] = $permission->namespace;
         }
 
         $storeAdmin = Role::namespace( Role::STOREADMIN );
 
         if ( $storeAdmin instanceof Role ) {
+            /**
+             * Only add the own-store permissions. Any global store permission
+             * already granted is intentionally left untouched for backward
+             * compatibility.
+             */
             $storeAdmin->addPermissions( $namespaces );
         }
     }

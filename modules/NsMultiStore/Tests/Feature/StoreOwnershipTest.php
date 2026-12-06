@@ -2,13 +2,11 @@
 
 namespace Modules\NsMultiStore\Tests\Feature;
 
-use App\Exceptions\NotEnoughPermissionException;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Modules\NsMultiStore\Models\Store;
-use Modules\NsMultiStore\Services\StoreService;
 use Modules\NsMultiStore\Tests\Traits\WithEmployees;
 use Tests\TestCase;
 use Tests\Traits\WithCrud;
@@ -87,8 +85,17 @@ class StoreOwnershipTest extends TestCase
         return $this->createEmployee( $stores, Role::STOREADMIN );
     }
 
+    protected function actingAsMaster(): User
+    {
+        $user = User::whereHas( 'roles', fn ( $query ) => $query->where( 'namespace', Role::ADMIN ) )->first();
+
+        $this->actingAs( $user );
+
+        return $user;
+    }
+
     /**
-     * A store administrator must find his own store settings menu working.
+     * A store administrator must find his own store settings page working.
      */
     public function test_store_admin_can_open_own_store_settings(): void
     {
@@ -97,31 +104,82 @@ class StoreOwnershipTest extends TestCase
 
         $this->actingAs( $admin );
 
+        /**
+         * Let ResolveCurrentStore bind the store to the session first.
+         */
+        $this->get( ns()->route( 'ns.dashboard.home' ) )->assertStatus( 200 );
+
         $this->get( ns()->route( 'ns.multistore.stores.my-store' ) )
             ->assertStatus( 200 );
+
+        /**
+         * The form values are loaded by Vue, so assert the store name through
+         * the form-config endpoint backing that page.
+         */
+        $this->getJson( 'api/crud/ns.multistore.stores/form-config/' . $store->id )
+            ->assertStatus( 200 )
+            ->assertSee( $store->name );
     }
 
     /**
-     * The current-store assertion must reject a store the employee isn't
-     * bound to, instead of relying only on the global permission.
+     * The form rendered by my-store must be saveable by a store administrator.
      */
-    public function test_store_admin_cannot_manage_a_store_he_is_not_bound_to(): void
+    public function test_store_admin_can_save_own_store_from_my_store(): void
     {
         $store = Store::factory()->create();
-        $otherStore = Store::factory()->create();
+        $admin = $this->createStoreAdmin( [ $store ] );
+
+        $this->actingAs( $admin );
+        $this->get( ns()->route( 'ns.dashboard.home' ) )->assertStatus( 200 );
+
+        $response = $this->submitRequest( 'ns.multistore.stores/' . $store->id, [
+            'name' => 'Renamed From My Store',
+            'general' => [
+                'code' => $store->code,
+                'type' => Store::TYPE_SINGLE,
+                'status' => Store::STATUS_ACTIVE,
+            ],
+        ], 'PUT' );
+
+        $response->assertStatus( 200 );
+
+        $this->assertDatabaseHas( 'nsmultistore_stores', [
+            'id' => $store->id,
+            'name' => 'Renamed From My Store',
+        ] );
+    }
+
+    /**
+     * The global stores list remains restricted to master.
+     */
+    public function test_store_admin_cannot_open_the_global_stores_list(): void
+    {
+        $store = Store::factory()->create();
         $admin = $this->createStoreAdmin( [ $store ] );
 
         $this->actingAs( $admin );
 
-        $this->expectException( NotEnoughPermissionException::class );
-
-        app( StoreService::class )->assertCanManageCurrentStore( $otherStore );
+        $this->get( ns()->route( 'ns.multistore.stores.list' ) )->assertStatus( 403 );
     }
 
     /**
-     * The CRUD API must not let a store administrator update another store.
+     * Store creation remains a master-only action.
      */
-    public function test_store_admin_cannot_update_another_store_through_crud(): void
+    public function test_store_admin_cannot_open_the_create_store_form(): void
+    {
+        $store = Store::factory()->create();
+        $admin = $this->createStoreAdmin( [ $store ] );
+
+        $this->actingAs( $admin );
+
+        $this->get( ns()->route( 'ns.multistore.stores.create' ) )->assertStatus( 403 );
+    }
+
+    /**
+     * A constructed store id must not let a store administrator update a
+     * store he isn't bound to.
+     */
+    public function test_store_admin_cannot_update_another_store(): void
     {
         $store = Store::factory()->create();
         $otherStore = Store::factory()->create();
@@ -147,17 +205,38 @@ class StoreOwnershipTest extends TestCase
     }
 
     /**
-     * The CRUD API must still let a store administrator update his own store.
+     * Bulk actions remain master-only, even for an own-store administrator.
      */
-    public function test_store_admin_can_update_his_own_store_through_crud(): void
+    public function test_store_admin_cannot_run_bulk_actions(): void
     {
         $store = Store::factory()->create();
         $admin = $this->createStoreAdmin( [ $store ] );
 
         $this->actingAs( $admin );
 
+        $response = $this->submitRequest( 'ns.multistore.stores/bulk-actions', [
+            'action' => 'delete_selected',
+            'entries' => [ $store->id ],
+        ] );
+
+        $response->assertStatus( 403 );
+    }
+
+    /**
+     * Every path that existed on master before this change must still work.
+     */
+    public function test_master_keeps_all_existing_store_paths(): void
+    {
+        $store = Store::factory()->create();
+
+        $this->actingAsMaster();
+
+        $this->get( ns()->route( 'ns.multistore.stores.list' ) )->assertStatus( 200 );
+        $this->get( ns()->route( 'ns.multistore.stores.create' ) )->assertStatus( 200 );
+        $this->get( ns()->route( 'ns.multistore.stores.edit', [ 'store' => $store->id ] ) )->assertStatus( 200 );
+
         $response = $this->submitRequest( 'ns.multistore.stores/' . $store->id, [
-            'name' => 'Renamed Store',
+            'name' => 'Renamed By Master',
             'general' => [
                 'code' => $store->code,
                 'type' => Store::TYPE_SINGLE,
@@ -169,31 +248,12 @@ class StoreOwnershipTest extends TestCase
 
         $this->assertDatabaseHas( 'nsmultistore_stores', [
             'id' => $store->id,
-            'name' => 'Renamed Store',
+            'name' => 'Renamed By Master',
         ] );
-    }
 
-    /**
-     * The CRUD list must only expose the stores the employee is bound to.
-     */
-    public function test_store_admin_only_lists_stores_he_is_bound_to(): void
-    {
-        $store = Store::factory()->create();
-        $otherStore = Store::factory()->create();
-        $admin = $this->createStoreAdmin( [ $store ] );
-
-        $this->actingAs( $admin );
-
-        $response = $this->submitRequest( 'ns.multistore.stores', [], 'GET' );
-
-        $response->assertStatus( 200 );
-
-        $names = collect( $response->json( 'data' ) ?? $response->json() )
-            ->pluck( 'name' )
-            ->filter()
-            ->all();
-
-        $this->assertContains( $store->name, $names );
-        $this->assertNotContains( $otherStore->name, $names );
+        $this->submitRequest( 'ns.multistore.stores/bulk-actions', [
+            'action' => 'delete_selected',
+            'entries' => [ $store->id ],
+        ] )->assertStatus( 200 );
     }
 }

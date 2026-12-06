@@ -27,7 +27,7 @@ class DashboardMenusFilter
                     label: __m( 'My Store Settings', 'NsMultiStore' ),
                     identifier: 'ns-multistore-my-store',
                     href: ns()->route( 'ns.multistore.stores.my-store' ),
-                    permissions: [ 'nexopos.update.own-multistore-store' ]
+                    permissions: [ 'nexopos.read.own-multistore-store' ]
                 ),
                 AsideMenu::subMenu(
                     label: __m( 'Stores', 'NsMultiStore' ),
