@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\ValidationException;
 use Modules\NsMultiStore\Console\Commands\SyncGlobalProductsCommand;
 use Modules\NsMultiStore\Filters\CustomerCrudFilter;
 use Modules\NsMultiStore\Filters\DashboardMenusFilter;
@@ -212,6 +213,42 @@ class NsMultiStoreServiceProvider extends ServiceProvider
             if ( $product->isDirty( 'scope' ) ) {
                 self::$scopeBeforeUpdate[ $product->id ] = $product->getRawOriginal( 'scope' );
             }
+        } );
+
+        /**
+         * 统一兜底拦截：防止 API 等绕过 CRUD 层直接创建幽灵商品 (store_id = NULL)
+         */
+        Product::creating( function ( Product $product ): void {
+            // 如果是全局商品（明确指定了 platform），放行
+            if ( $product->scope === 'platform' ) {
+                return;
+            }
+
+            // 如果已经有 store_id，说明上游已经处理好了，放行
+            if ( $product->store_id !== null ) {
+                return;
+            }
+
+            // 兜底推导
+            $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+            $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
+
+            if ( $currentStoreId === null || $currentStore === null ) {
+                if ( ! app()->runningInConsole() ) {
+                    throw ValidationException::withMessages( [
+                        'store' => [ __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) ],
+                    ] );
+                }
+
+                return;
+            }
+
+            if ( $currentStore->isChainHeadquarter() ) {
+                $product->scope = 'chain';
+            } else {
+                $product->scope = 'store';
+            }
+            $product->store_id = $currentStoreId;
         } );
 
         Product::created( function ( Product $product ): void {

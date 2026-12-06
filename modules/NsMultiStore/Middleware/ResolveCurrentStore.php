@@ -17,13 +17,10 @@ class ResolveCurrentStore
     public function handle( Request $request, Closure $next ): Response
     {
         $store = null;
+        $user = $request->user() ?? \Illuminate\Support\Facades\Auth::user() ?? auth( 'web' )->user();
 
         if ( $request->hasSession() ) {
-            $user = $request->user() ?? \Illuminate\Support\Facades\Auth::user() ?? auth( 'web' )->user();
-
-            /**
-             * @var StoreService $storeService
-             */
+            /** @var StoreService $storeService */
             $storeService = app()->make( StoreService::class );
 
             $store = $storeService->resolveCurrentStore(
@@ -31,7 +28,15 @@ class ResolveCurrentStore
                 $request->session()->get( StoreService::SESSION_KEY )
             );
 
-            $request->session()->put( StoreService::SESSION_KEY, $store?->id );
+            if ( $store ) {
+                $request->session()->put( StoreService::SESSION_KEY, $store->id );
+            }
+        } elseif ( $user instanceof User ) {
+            // API 无状态请求：尝试通过 Header 传参或默认第一个店兜底
+            $storeId = $request->header( 'X-Store-Id' ) ?: $request->input( 'store_id' );
+            /** @var StoreService $storeService */
+            $storeService = app()->make( StoreService::class );
+            $store = $storeService->resolveCurrentStore( $user, $storeId ? (int) $storeId : null );
         }
 
         app()->make( StoreService::class )->defineCurrentStore( $store );

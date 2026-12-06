@@ -653,6 +653,11 @@ class ProductCrud extends CrudService
         $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
         $isGlobal = ! empty( $inputs[ 'is_global_product' ] );
 
+        // 防呆拦截：如果没有店铺上下文，不允许直接创建（避免产生 store_id=NULL 的幽灵商品）
+        if ( $currentStoreId === null && ! $isGlobal ) {
+            throw new \Exception( __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) );
+        }
+
         if ( $currentStoreId !== null && $currentStore !== null ) {
             if ( $isGlobal && $currentStore->canManageGlobalProducts() ) {
                 $inputs[ 'scope' ] = 'platform';
