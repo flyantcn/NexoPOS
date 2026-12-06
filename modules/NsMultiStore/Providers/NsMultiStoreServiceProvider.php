@@ -7,7 +7,10 @@ use App\Events\CrudHookEvent;
 use App\Models\Customer;
 use App\Models\CustomerAccountHistory;
 use App\Models\Product;
+use App\Models\User;
+use App\Models\UserRoleRelation;
 use App\Services\Helper;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +23,7 @@ use Modules\NsMultiStore\Filters\DashboardMenusFilter;
 use Modules\NsMultiStore\Filters\ProductCrudFilter;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreProduct;
+use Modules\NsMultiStore\Models\UserStoreRelation;
 use Modules\NsMultiStore\Scopes\StoreScope;
 use Modules\NsMultiStore\Services\MemberService;
 use Modules\NsMultiStore\Services\ProductIsolationService;
@@ -200,6 +204,24 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         Customer::creating( fn ( Customer $customer ) => $this->app->make( MemberService::class )->assertCanCreate( $customer ) );
         Customer::updating( fn ( Customer $customer ) => $this->app->make( MemberService::class )->assertCanUpdate( $customer ) );
         CustomerAccountHistory::creating( fn ( CustomerAccountHistory $history ) => $this->app->make( MemberService::class )->prepareHistory( $history ) );
+
+        /**
+         * 自动清理权限缓存
+         * NexoPOS 核心将用户权限缓存 1 小时。当用户被创建、角色变更、
+         * 或者店铺绑定关系变更时，必须踢掉旧缓存，否则新用户首次登录会提示权限不足。
+         */
+        $clearPermissionCache = function ( $model ) {
+            $userId = $model instanceof User ? $model->id : ( $model->user_id ?? null );
+            if ( $userId ) {
+                Cache::forget( 'ns-all-permissions-' . $userId );
+            }
+        };
+
+        User::saved( $clearPermissionCache );
+        UserRoleRelation::saved( $clearPermissionCache );
+        UserRoleRelation::deleted( $clearPermissionCache );
+        UserStoreRelation::saved( $clearPermissionCache );
+        UserStoreRelation::deleted( $clearPermissionCache );
 
         // Register StoreScope for Product model
         Product::addGlobalScope( app( StoreScope::class ) );
