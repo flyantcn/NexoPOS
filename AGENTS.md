@@ -279,6 +279,7 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **CrudService 绕过 Eloquent 作用域**：NexoPOS 的列表页不走 Eloquent，`StoreScope` 不生效。必须依赖 `ProductCrudFilter`（监听 `CrudHookEvent`）手动拼接底层 SQL。
 - **空店铺上下文导致的越权**：旧代码用 `Auth::check()` 判断 CLI 场景，导致中间件加载顺序靠后时误判未登录放行全表。已修复为 `app()->runningInConsole()` + 已登录一律返回空集。
 - **测试数据 factory 覆写错误**：使用 `forceFill` 造数时，如果未显式保存或触发事件，可能被模型默认值或 update hook 覆写成默认值（如 store 被覆写为 chain），造数后务必 `SELECT` 确认。
+- **API 绕过 Eloquent 作用域产生幽灵商品**：NexoPOS 的 API（如 `POST /api/products`）直接调用 `ProductService::create()`，完全绕过了 `ProductCrud::filterPostInputs()`。如果此时没有店铺上下文，会以默认值 `scope='store', store_id=NULL` 落库，变成谁都看不见的幽灵商品。**已在 `Product::creating` 模型事件中加了兜底拦截**，未来涉及核心模型的写操作，务必在 `creating/saving` 事件中做好最后防线。
 
 
 
