@@ -11,8 +11,10 @@ use App\Services\CrudEntry;
 use App\Services\CrudService;
 use App\Services\Helper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Services\StoreService;
 use TorMorten\Eventy\Facades\Events as Hook;
@@ -43,6 +45,28 @@ class StoreCrud extends CrudService
      * Model used.
      */
     protected $model = Store::class;
+
+    /**
+     * Every legitimate column of the stores table. Platform super admins keep
+     * all of them; non admins have the protected subset removed at runtime in
+     * filterPostInputs()/filterPutInputs(). This is the second line of defence
+     * against arbitrary fields reaching the model.
+     *
+     * @var string[]
+     */
+    public $fillable = [
+        'name',
+        'code',
+        'type',
+        'parent_id',
+        'status',
+        'description',
+        'author_id',
+        'uuid',
+        'can_configure_loyalty_rules',
+        'can_create_local_campaign',
+        'can_view_all_members',
+    ];
 
     /**
      * Define the permissions used by the CRUD.
@@ -92,7 +116,8 @@ class StoreCrud extends CrudService
     }
 
     /**
-     * Guard the entry before an update is persisted.
+     * Guard the entry before an update is persisted. Store administrators
+     * receive an explicit 422 when they try to change a protected field.
      */
     public function filterPutInputs( $inputs, $entry )
     {
@@ -100,7 +125,55 @@ class StoreCrud extends CrudService
             app( StoreService::class )->assertCanManageCurrentStore( $entry );
         }
 
+        $this->assertNoProtectedFields( $inputs );
+
         return $inputs;
+    }
+
+    /**
+     * The create path is restricted today, but the same field guard is kept
+     * so a future permission change cannot silently open the protected fields.
+     */
+    public function filterPostInputs( $inputs )
+    {
+        $this->assertNoProtectedFields( $inputs );
+
+        if ( empty( $inputs[ 'uuid' ] ) ) {
+            $inputs[ 'uuid' ] = (string) Str::uuid();
+        }
+
+        return $inputs;
+    }
+
+    /**
+     * Reject protected fields with a validation error for non super admins,
+     * and narrow the fillable list so a bypass cannot write them either.
+     *
+     * @param array $inputs
+     */
+    protected function assertNoProtectedFields( array $inputs ): void
+    {
+        $storeService = app( StoreService::class );
+
+        if ( $storeService->currentUserIsSuperAdmin() ) {
+            return;
+        }
+
+        $attempted = array_values( array_intersect(
+            array_keys( $inputs ),
+            StoreService::PROTECTED_STORE_FIELDS
+        ) );
+
+        if ( empty( $attempted ) ) {
+            return;
+        }
+
+        throw ValidationException::withMessages( [
+            implode( ', ', $attempted ) => __m(
+                'You are not allowed to modify the store qualification fields.',
+                'NsMultiStore'
+            ),
+        ] );
     }
 
     /**
@@ -224,6 +297,7 @@ class StoreCrud extends CrudService
     public function getForm( $entry = null ): array
     {
         $storesQuery = Store::query();
+        $qualificationDisabled = ! app( StoreService::class )->currentUserIsSuperAdmin();
 
         if ( $entry instanceof Store ) {
             $storesQuery->where( 'id', '!=', $entry->id );
@@ -248,6 +322,7 @@ class StoreCrud extends CrudService
                             description: __m( 'Unique short reference of the store, such as a city code. It cannot be changed silently by other stores.', 'NsMultiStore' ),
                             validation: 'required|unique:' . Hook::filter( 'ns-table-name', 'nsmultistore_stores' ) . ',code' . ( $entry !== null ? ',' . $entry->id : '' ),
                             value: $entry->code ?? '',
+                            disabled: $qualificationDisabled,
                         ),
                         FormInput::select(
                             label: __m( 'Type', 'NsMultiStore' ),
@@ -256,6 +331,7 @@ class StoreCrud extends CrudService
                             validation: 'required',
                             options: Helper::kvToJsOptions( Store::getTypes() ),
                             value: $entry->type ?? Store::TYPE_SINGLE,
+                            disabled: $qualificationDisabled,
                         ),
                         FormInput::select(
                             label: __m( 'Status', 'NsMultiStore' ),
@@ -264,6 +340,7 @@ class StoreCrud extends CrudService
                             validation: 'required',
                             options: Helper::kvToJsOptions( Store::getStatuses() ),
                             value: $entry->status ?? Store::STATUS_ACTIVE,
+                            disabled: $qualificationDisabled,
                         ),
                         FormInput::searchSelect(
                             label: __m( 'Headquarter', 'NsMultiStore' ),
@@ -271,6 +348,7 @@ class StoreCrud extends CrudService
                             description: __m( 'Only required for franchise stores. Defines the store that receives the aggregated reports.', 'NsMultiStore' ),
                             options: Helper::toJsOptions( $storesQuery->get(), [ 'id', 'name' ] ),
                             value: $entry->parent_id ?? '',
+                            disabled: $qualificationDisabled,
                         ),
                         FormInput::textarea(
                             label: __m( 'Description', 'NsMultiStore' ),
@@ -282,21 +360,6 @@ class StoreCrud extends CrudService
                 )
             )
         );
-    }
-
-    /**
-     * Filter POST input fields.
-     *
-     * @param  array $inputs
-     * @return array
-     */
-    public function filterPostInputs( $inputs )
-    {
-        if ( empty( $inputs[ 'uuid' ] ) ) {
-            $inputs[ 'uuid' ] = (string) Str::uuid();
-        }
-
-        return $inputs;
     }
 
     /**

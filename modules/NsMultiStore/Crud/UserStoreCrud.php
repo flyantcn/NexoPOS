@@ -5,6 +5,7 @@ namespace Modules\NsMultiStore\Crud;
 use App\Classes\CrudForm;
 use App\Classes\CrudTable;
 use App\Classes\FormInput;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\CrudEntry;
 use App\Services\CrudService;
@@ -163,6 +164,8 @@ class UserStoreCrud extends CrudService
      */
     public function getForm( $entry = null ): array
     {
+        $user = request()->user();
+
         /**
          * The employee field must live inside a tab rather than as the form
          * "main" field. NexoPOS always renders the "main" field as a plain
@@ -211,7 +214,9 @@ class UserStoreCrud extends CrudService
                             description: __m( 'The store the employee is allowed to use.', 'NsMultiStore' ),
                             validation: 'required',
                             options: Helper::toJsOptions(
-                                Store::where( 'status', Store::STATUS_ACTIVE )->get(),
+                                $user instanceof User
+                                    ? app( StoreService::class )->getBindableStores( $user )
+                                    : Store::where( 'status', Store::STATUS_ACTIVE )->get(),
                                 [ 'id', 'name' ]
                             ),
                             value: $entry->store_id ?? '',
@@ -221,7 +226,11 @@ class UserStoreCrud extends CrudService
                             name: 'role_namespace',
                             description: __m( 'The permission level the employee has while using the store.', 'NsMultiStore' ),
                             validation: 'required',
-                            options: Helper::kvToJsOptions( UserStoreRelation::getRoleNamespaces() ),
+                            options: Helper::kvToJsOptions(
+                                $user instanceof User
+                                    ? UserStoreRelation::getAssignableRoleNamespaces( $user )
+                                    : UserStoreRelation::getRoleNamespaces()
+                            ),
                             value: $entry->role_namespace ?? '',
                         )
                     )
@@ -279,6 +288,7 @@ class UserStoreCrud extends CrudService
         $inputs[ 'store_id' ] = $this->resolveStoreId( $inputs[ 'store_id' ] ?? null );
 
         $this->assertCanBindToStore( (int) $inputs[ 'store_id' ] );
+        $this->assertRoleIsAssignable( $inputs[ 'role_namespace' ] ?? null );
 
         $query = UserStoreRelation::where( 'user_id', $inputs[ 'user_id' ] )
             ->where( 'store_id', $inputs[ 'store_id' ] );
@@ -331,6 +341,81 @@ class UserStoreCrud extends CrudService
         throw ValidationException::withMessages( [
             'store_id' => __m( 'You can only bind employees to a store you manage.', 'NsMultiStore' ),
         ] );
+    }
+
+    /**
+     * Store administrators can only assign day-to-day roles. A constructed
+     * PUT/POST must not be able to promote someone to an administrator.
+     */
+    protected function assertRoleIsAssignable( mixed $roleNamespace ): void
+    {
+        $user = request()->user();
+
+        if ( ! $user instanceof User ) {
+            return;
+        }
+
+        /**
+         * @var StoreService $storeService
+         */
+        $storeService = app()->make( StoreService::class );
+
+        if ( $storeService->hasAccessToAllStores( $user ) ) {
+            return;
+        }
+
+        $assignable = array_keys( UserStoreRelation::getAssignableRoleNamespaces( $user ) );
+
+        if ( ! in_array( $roleNamespace, $assignable, true ) ) {
+            throw ValidationException::withMessages( [
+                'role_namespace' => __m( 'You are not allowed to assign this role on a store.', 'NsMultiStore' ),
+            ] );
+        }
+    }
+
+    /**
+     * Store administrators cannot unbind themselves or the last store
+     * administrator of the store. Platform super admins stay unrestricted.
+     */
+    public function beforeDelete( $namespace, $id, $model )
+    {
+        if ( ! $model instanceof UserStoreRelation ) {
+            return;
+        }
+
+        $user = request()->user();
+
+        if ( ! $user instanceof User ) {
+            return;
+        }
+
+        /**
+         * @var StoreService $storeService
+         */
+        $storeService = app()->make( StoreService::class );
+
+        if ( $storeService->hasAccessToAllStores( $user ) ) {
+            return;
+        }
+
+        if ( (int) $model->user_id === (int) $user->id ) {
+            throw ValidationException::withMessages( [
+                'entries' => __m( 'You cannot unbind yourself from a store.', 'NsMultiStore' ),
+            ] );
+        }
+
+        if ( $model->role_namespace === Role::STOREADMIN || $model->role_namespace === Role::ADMIN ) {
+            $remaining = UserStoreRelation::where( 'store_id', $model->store_id )
+                ->whereIn( 'role_namespace', [ Role::STOREADMIN, Role::ADMIN ] )
+                ->where( 'id', '!=', $model->id )
+                ->count();
+
+            if ( $remaining === 0 ) {
+                throw ValidationException::withMessages( [
+                    'entries' => __m( 'You cannot unbind the last administrator of a store.', 'NsMultiStore' ),
+                ] );
+            }
+        }
     }
 
     /**

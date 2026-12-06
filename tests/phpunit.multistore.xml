@@ -10,6 +10,8 @@
       <directory suffix="ProductScopeTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="StoreScopeTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="StoreOwnershipTest.php">../modules/NsMultiStore/Tests/Feature</directory>
+      <directory suffix="StoreFieldLockTest.php">../modules/NsMultiStore/Tests/Feature</directory>
+      <directory suffix="StoreEmployeeGovernanceTest.php">../modules/NsMultiStore/Tests/Feature</directory>
     </testsuite>
   </testsuites>
   <php>

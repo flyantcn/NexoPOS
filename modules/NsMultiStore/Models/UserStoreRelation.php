@@ -56,6 +56,22 @@ class UserStoreRelation extends NsModel
         ];
     }
 
+    /**
+     * Roles the given user is allowed to assign on a store. Store admins can
+     * only assign day-to-day roles; the full list stays available to platform
+     * super admins for backward compatibility.
+     *
+     * @return array<string, string>
+     */
+    public static function getAssignableRoleNamespaces( ?User $user = null ): array
+    {
+        if ( ! $user instanceof User ) {
+            return self::getRoleNamespaces();
+        }
+
+        return app( \Modules\NsMultiStore\Services\StoreService::class )->getAssignableStoreRoles( $user );
+    }
+
     public function user()
     {
         return $this->belongsTo( User::class, 'user_id' );

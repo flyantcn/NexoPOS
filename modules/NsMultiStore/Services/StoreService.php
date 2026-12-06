@@ -21,6 +21,37 @@ class StoreService
     const SESSION_KEY = 'ns_multistore_current_store_id';
 
     /**
+     * Only platform super administrators can access every store.
+     * Role::ADMIN actual value: 'admin'.
+     *
+     * Only platform super admin roles belong here. New roles must be added
+     * explicitly. Never replace this with a "non empty permissions" check.
+     *
+     * @var string[]
+     */
+    const SUPER_ADMIN_ROLES = [ Role::ADMIN ];
+
+    /**
+     * Store fields reserved for the platform. A store administrator must
+     * never change them, whether through HTTP, API or a service bypass.
+     *
+     * Shared by StoreCrud::filterPutInputs(), StoreCrud::filterPostInputs()
+     * and the Store::updating model event. Keep a single source of truth.
+     *
+     * @var string[]
+     */
+    const PROTECTED_STORE_FIELDS = [
+        'type',
+        'parent_id',
+        'status',
+        'code',
+        'uuid',
+        'can_configure_loyalty_rules',
+        'can_create_local_campaign',
+        'can_view_all_members',
+    ];
+
+    /**
      * The store used by the current request.
      */
     protected ?Store $currentStore = null;
@@ -62,8 +93,20 @@ class StoreService
     public function hasAccessToAllStores( User $user ): bool
     {
         return $user->roles()
-            ->where( 'namespace', Role::ADMIN )
+            ->whereIn( 'namespace', self::SUPER_ADMIN_ROLES )
             ->count() > 0;
+    }
+
+    /**
+     * Determine whether the authenticated user is a platform super admin.
+     * Returns false when the request has no authenticated user (CLI, queue,
+     * migrations), so callers can decide how to handle those contexts.
+     */
+    public function currentUserIsSuperAdmin(): bool
+    {
+        $user = Auth::user();
+
+        return $user instanceof User && $this->hasAccessToAllStores( $user );
     }
 
     /**
@@ -87,6 +130,47 @@ class StoreService
             ->where( 'status', Store::STATUS_ACTIVE )
             ->whereHas( 'users', fn ( $query ) => $query->where( 'nexopos_users.id', $user->id ) )
             ->get();
+    }
+
+    /**
+     * Stores that can be offered to the employee binding form. Platform
+     * super admins can pick any store; store administrators are limited to
+     * the stores they actually manage.
+     *
+     * @return Collection<int, Store>
+     */
+    public function getBindableStores( User $user ): Collection
+    {
+        return $this->getUserStores( $user );
+    }
+
+    /**
+     * Roles an employee can be given on a store. Store administrators can
+     * only assign day-to-day roles, never another administrator role.
+     *
+     * @return array<string, string>
+     */
+    public function getAssignableStoreRoles( User $user ): array
+    {
+        $roles = UserStoreRelation::getRoleNamespaces();
+
+        if ( $this->hasAccessToAllStores( $user ) ) {
+            return $roles;
+        }
+
+        unset( $roles[ Role::ADMIN ] );
+        unset( $roles[ Role::STOREADMIN ] );
+
+        return $roles;
+    }
+
+    /**
+     * Employee limit for a store. Reserved for future subscription plans.
+     * A null value means unlimited and must never be hard coded elsewhere.
+     */
+    public function getEmployeeLimit( Store $store ): ?int
+    {
+        return null;
     }
 
     /**

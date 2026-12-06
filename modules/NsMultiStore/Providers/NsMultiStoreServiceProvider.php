@@ -38,6 +38,12 @@ class NsMultiStoreServiceProvider extends ServiceProvider
     private bool $hooksRegistered = false;
 
     /**
+     * Prevent duplicate Store model event registration across boot() calls.
+     * register() already owns $hooksRegistered, so boot() needs its own flag.
+     */
+    private bool $storeFieldHooksRegistered = false;
+
+    /**
      * Snapshot of the product scope before an update, keyed by product id.
      *
      * @var array<int, string|null>
@@ -222,6 +228,52 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         UserRoleRelation::deleted( $clearPermissionCache );
         UserStoreRelation::saved( $clearPermissionCache );
         UserStoreRelation::deleted( $clearPermissionCache );
+
+        /**
+         * Last line of defence for store qualification fields. CRUD returns a
+         * 422 for store admins, but services/API can bypass CRUD. This event
+         * silently reverts and audits instead of throwing, so background jobs
+         * and direct model writes never fail unexpectedly.
+         */
+        if ( ! $this->storeFieldHooksRegistered ) {
+            $this->storeFieldHooksRegistered = true;
+
+            Store::updating( function ( Store $store ): void {
+                $attempted = array_values( array_filter(
+                    StoreService::PROTECTED_STORE_FIELDS,
+                    fn ( $field ) => $store->isDirty( $field )
+                ) );
+
+                if ( empty( $attempted ) ) {
+                    return;
+                }
+
+                $user = Auth::user();
+
+                if ( ! $user instanceof User ) {
+                    Log::info( 'NsMultiStore: CLI modified protected store fields', [
+                        'store_id' => $store->id,
+                        'fields'   => $attempted,
+                    ] );
+
+                    return;
+                }
+
+                if ( app( StoreService::class )->hasAccessToAllStores( $user ) ) {
+                    return;
+                }
+
+                foreach ( $attempted as $field ) {
+                    $store->{$field} = $store->getOriginal( $field );
+                }
+
+                Log::warning( 'NsMultiStore: protected store fields reverted', [
+                    'user_id'  => $user->id,
+                    'store_id' => $store->id,
+                    'fields'   => $attempted,
+                ] );
+            } );
+        }
 
         // Register StoreScope for Product model
         Product::addGlobalScope( app( StoreScope::class ) );
