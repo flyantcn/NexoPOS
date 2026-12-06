@@ -4,8 +4,6 @@ namespace Modules\NsMultiStore\Filters;
 
 use App\Crud\ProductCrud;
 use App\Events\CrudHookEvent;
-use App\Models\Product;
-use Modules\NsMultiStore\Models\StoreProduct;
 use Modules\NsMultiStore\Services\StoreService;
 
 /**
@@ -30,35 +28,40 @@ class ProductCrudFilter
             return;
         }
 
-        $storeId = app('current_store_id');
-        if ($storeId === null) {
-            return; // No store context (e.g., console command), show all
-        }
+        $currentStoreId = app('current_store_id');
+        $visibleStoreIds = app('visible_store_ids');
 
-        $visibleStoreIds = $this->storeService->computeVisibleStoreIds(
-            \Modules\NsMultiStore\Models\Store::findOrFail($storeId)
-        );
+        // 如果是命令行或没绑定的特殊场景，放行（理论上 HTTP 不会走到这）
+        if (empty($visibleStoreIds)) {
+            return;
+        }
 
         $query = $event->query;
 
-        // Filter products:
-        // 1. Local products belonging to visible stores
-        // 2. Global products (store_id IS NULL) that are published to current store
-        $query->where(function ($q) use ($visibleStoreIds, $storeId) {
-            // Local products
-            $q->whereIn('nexopos_products.store_id', $visibleStoreIds)
-                ->where('nexopos_products.status', Product::STATUS_AVAILABLE);
-
-            // Global products published to current store
-            $q->orWhere(function ($sub) use ($storeId) {
-                $sub->whereNull('nexopos_products.store_id')
-                    ->where('nexopos_products.status', Product::STATUS_AVAILABLE)
-                    ->whereExists(function ($exists) use ($storeId) {
+        // 三层 scope 手动过滤
+        $query->where(function ($q) use ($visibleStoreIds, $currentStoreId) {
+            // 1. platform：全局池 + 已上架
+            $q->where(function ($sub) use ($currentStoreId) {
+                $sub->where('nexopos_products.scope', 'platform')
+                    ->whereNull('nexopos_products.store_id')
+                    ->whereExists(function ($exists) use ($currentStoreId) {
                         $exists->from('nexopos_store_products')
                             ->whereColumn('nexopos_store_products.product_id', 'nexopos_products.id')
-                            ->where('nexopos_store_products.store_id', $storeId)
+                            ->where('nexopos_store_products.store_id', $currentStoreId)
                             ->where('nexopos_store_products.is_active', true);
                     });
+            });
+
+            // 2. chain：连锁共享
+            $q->orWhere(function ($sub) use ($visibleStoreIds) {
+                $sub->where('nexopos_products.scope', 'chain')
+                    ->whereIn('nexopos_products.store_id', $visibleStoreIds);
+            });
+
+            // 3. store：本店私有
+            $q->orWhere(function ($sub) use ($currentStoreId) {
+                $sub->where('nexopos_products.scope', 'store')
+                    ->where('nexopos_products.store_id', $currentStoreId);
             });
         });
     }

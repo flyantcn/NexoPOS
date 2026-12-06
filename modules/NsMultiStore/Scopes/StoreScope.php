@@ -30,6 +30,18 @@ class StoreScope implements Scope
     {
         $storeIds = app()->bound( 'visible_store_ids' ) ? app( 'visible_store_ids' ) : [];
 
+        if ( empty( $storeIds ) ) {
+            // 只有命令行任务（如 sync 脚本、migrate）才放行全表
+            if ( app()->runningInConsole() ) {
+                return;
+            }
+
+            // Web 请求（无论是否登录），只要没有 store 上下文，强制返回空集，绝对防泄露
+            $builder->whereRaw( '1 = 0' );
+
+            return;
+        }
+
         if ( ! empty( $storeIds ) ) {
             // 商品表特殊处理：
             // - 本店/连锁店本地商品 (store_id IN visible_store_ids)

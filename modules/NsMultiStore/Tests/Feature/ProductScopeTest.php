@@ -199,6 +199,9 @@ class ProductScopeTest extends TestCase
 
         $updated = Product::withoutGlobalScopes()->find( $product->id );
         $updated->forceFill( [ 'scope' => 'chain', 'store_id' => $headquarter->id ] )->save();
+
+        // afterPut 内的 StoreProduct 删除走全局作用域，需要真实店铺上下文
+        $this->defineCurrentStore( $headquarter );
         $this->fireAfterPut( $updated );
 
         $this->assertSame( 0, $this->publishedCount( $product ) );

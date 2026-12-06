@@ -8,8 +8,6 @@ use App\Models\Customer;
 use App\Models\CustomerAccountHistory;
 use App\Models\Product;
 use App\Services\Helper;
-use Illuminate\Contracts\Http\Kernel as HttpKernel;
-use Illuminate\Foundation\Http\Kernel as HttpFoundationKernel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -19,7 +17,6 @@ use Modules\NsMultiStore\Console\Commands\SyncGlobalProductsCommand;
 use Modules\NsMultiStore\Filters\CustomerCrudFilter;
 use Modules\NsMultiStore\Filters\DashboardMenusFilter;
 use Modules\NsMultiStore\Filters\ProductCrudFilter;
-use Modules\NsMultiStore\Middleware\ResolveCurrentStore;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreProduct;
 use Modules\NsMultiStore\Scopes\StoreScope;
@@ -245,18 +242,6 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                 );
             }
         } );
-
-        /**
-         * The current store is resolved after the session has started,
-         * therefore the middleware is appended to both groups used by
-         * the dashboard and by the API.
-         */
-        $kernel = $this->app->make( HttpKernel::class );
-
-        if ( $kernel instanceof HttpFoundationKernel ) {
-            $kernel->appendMiddlewareToGroup( 'web', ResolveCurrentStore::class );
-            $kernel->appendMiddlewareToGroup( 'api', ResolveCurrentStore::class );
-        }
 
         // Load API routes
         Route::middleware( 'api' )

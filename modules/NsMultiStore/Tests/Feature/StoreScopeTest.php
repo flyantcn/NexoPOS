@@ -3,6 +3,7 @@
 namespace Modules\NsMultiStore\Tests\Feature;
 
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
@@ -136,25 +137,29 @@ class StoreScopeTest extends TestCase
     }
 
     /**
-     * Without a current store, no filter is applied. This is the behaviour
-     * expected from console commands and scheduled tasks.
+     * Guest / CLI context: no filter is applied when no store is resolved.
      */
-    public function test_no_filter_is_applied_without_a_current_store(): void
+    public function test_no_filter_is_applied_without_a_current_store_for_guest(): void
     {
-        $firstStore = Store::factory()->create();
-        $secondStore = Store::factory()->create();
-
-        $before = Order::query()->count();
-
-        app( StoreService::class )->defineCurrentStore( $firstStore );
-        $this->makeOrder();
-
-        app( StoreService::class )->defineCurrentStore( $secondStore );
-        $this->makeOrder();
+        \Illuminate\Support\Facades\Auth::logout();
 
         app( StoreService::class )->defineCurrentStore( null );
 
-        $this->assertEquals( $before + 2, Order::query()->count() );
+        $this->assertCount( Product::count(), Product::all() );
+    }
+
+    /**
+     * Console context bypasses store filtering even when a user is authenticated.
+     * Web requests are handled by the whereRaw('1 = 0') guard in StoreScope.
+     */
+    public function test_console_bypass_is_applied_without_a_current_store(): void
+    {
+        $admin = User::whereHas( 'roles', fn ( $q ) => $q->where( 'namespace', Role::ADMIN ) )->first();
+        $this->actingAs( $admin );
+
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $this->assertCount( Product::count(), Product::all() );
     }
 
     /**

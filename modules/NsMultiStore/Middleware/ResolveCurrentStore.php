@@ -19,7 +19,7 @@ class ResolveCurrentStore
         $store = null;
 
         if ( $request->hasSession() ) {
-            $user = $request->user();
+            $user = $request->user() ?? \Illuminate\Support\Facades\Auth::user() ?? auth( 'web' )->user();
 
             /**
              * @var StoreService $storeService

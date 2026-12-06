@@ -8,6 +8,7 @@
       <directory suffix="StoreCreateTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="GlobalProductAutoPublishTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="ProductScopeTest.php">../modules/NsMultiStore/Tests/Feature</directory>
+      <directory suffix="StoreScopeTest.php">../modules/NsMultiStore/Tests/Feature</directory>
     </testsuite>
   </testsuites>
   <php>

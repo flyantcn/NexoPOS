@@ -657,7 +657,7 @@ class ProductCrud extends CrudService
             if ( $isGlobal && $currentStore->canManageGlobalProducts() ) {
                 $inputs[ 'scope' ] = 'platform';
                 $inputs[ 'store_id' ] = null;
-            } elseif ( $currentStore->isHeadquarter() ) {
+            } elseif ( $currentStore->isChainHeadquarter() ) {
                 $inputs[ 'scope' ] = 'chain';
                 $inputs[ 'store_id' ] = $currentStoreId;
             } else {

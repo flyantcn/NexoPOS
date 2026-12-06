@@ -71,7 +71,7 @@ class GlobalProductAutoPublishTest extends TestCase
         }
 
         // 测试隔离：清空店铺和上架记录，避免前面测试累积污染断言
-        \Modules\NsMultiStore\Models\StoreProduct::query()->delete();
+        \Modules\NsMultiStore\Models\StoreProduct::withoutGlobalScopes()->delete();
         \Modules\NsMultiStore\Models\Store::query()->delete();
     }
 
@@ -119,15 +119,19 @@ class GlobalProductAutoPublishTest extends TestCase
 
         $activeStoreIds = Store::where( 'status', Store::STATUS_ACTIVE )->pluck( 'id' )->all();
 
-        $this->assertCount( count( $activeStoreIds ), StoreProduct::where( 'product_id', $productId )->get() );
+        $this->assertEquals(
+            count( $activeStoreIds ),
+            StoreProduct::withoutGlobalScopes()->where( 'product_id', $productId )->count()
+        );
 
         foreach ( $activeStoreIds as $storeId ) {
-	    $this->assertTrue(
-    		StoreProduct::where( 'store_id', $storeId )
-        	    ->where( 'product_id', $productId )
-        	    ->where( 'is_active', true )
-        	    ->exists()
-	    );
+            $this->assertTrue(
+                StoreProduct::withoutGlobalScopes()
+                    ->where( 'store_id', $storeId )
+                    ->where( 'product_id', $productId )
+                    ->where( 'is_active', true )
+                    ->exists()
+            );
         }
     }
 
@@ -155,12 +159,15 @@ class GlobalProductAutoPublishTest extends TestCase
 
         $productId = $this->createGlobalProduct( null );
 
-        \App\Models\Product::find( $productId )->forceFill([ 'name' => 'Updated Name' ])->save();
+        \App\Models\Product::withoutGlobalScopes()->find( $productId )->forceFill( [ 'name' => 'Updated Name' ] )->save();
 
         $activeStoreIds = Store::where( 'status', Store::STATUS_ACTIVE )->pluck( 'id' )->all();
 
         // 上架记录数应保持不变，不重复插入
-        $this->assertCount( count( $activeStoreIds ), StoreProduct::where( 'product_id', $productId )->get() );
+        $this->assertEquals(
+            count( $activeStoreIds ),
+            StoreProduct::withoutGlobalScopes()->where( 'product_id', $productId )->count()
+        );
     }
 
     /**
@@ -172,7 +179,10 @@ class GlobalProductAutoPublishTest extends TestCase
         $productId = $this->createGlobalProduct( null );
 
         $this->assertDatabaseHas( 'nexopos_products', [ 'id' => $productId ] );
-        $this->assertCount( 0, StoreProduct::where( 'product_id', $productId )->get() );
+        $this->assertEquals(
+            0,
+            StoreProduct::withoutGlobalScopes()->where( 'product_id', $productId )->count()
+        );
     }
 }
 

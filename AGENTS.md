@@ -275,6 +275,10 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **测试环境 Provider 静态 `$hooksRegistered` 导致后续测试 app 实例缺绑定**：`ProductScopeTest` 等测试类需要在自己的 `setUp()` 里按 `Provider::register()` 的方式补回 `current_store_id` / `current_store` / `visible_store_ids` 绑定和 `StoreService` singleton。根因待排查（可能是 provider 静态缓存跨测试实例未重置）。
 - **dev nginx 重启后 502**：PHP 容器重启后 IP 变化，dev nginx 的 `fastcgi_pass php:9000` 静态解析不刷新，需 `podman rm -f nexopos-nginx && podman-compose up -d nginx` 重建。根治方案：`docker/nginx.conf` 改用 resolver 动态解析（参考 prod 的 `nginx.prod.conf`）。
 - **Podman 容器 `state improper` / `stopping` 卡死**：dsh 污染 `XDG_RUNTIME_DIR` 后可能残留。修复：`export XDG_RUNTIME_DIR="/run/user/$(id -u)"` + `podman rm -f <容器名>` + 重建。**每次开新终端跑 podman 命令前先确认 `$XDG_RUNTIME_DIR` 正确**。
+- **开发环境模块未启用导致隔离失效**：dev 环境 `nexopos_modules` 表未记录 `NsMultiStore` 或 status 为 No 时，Provider 不加载，`StoreScope` 挂载失败，导致数据全量泄露。排查时务必先跑 `php artisan modules:list` 确认状态。
+- **CrudService 绕过 Eloquent 作用域**：NexoPOS 的列表页不走 Eloquent，`StoreScope` 不生效。必须依赖 `ProductCrudFilter`（监听 `CrudHookEvent`）手动拼接底层 SQL。
+- **空店铺上下文导致的越权**：旧代码用 `Auth::check()` 判断 CLI 场景，导致中间件加载顺序靠后时误判未登录放行全表。已修复为 `app()->runningInConsole()` + 已登录一律返回空集。
+- **测试数据 factory 覆写错误**：使用 `forceFill` 造数时，如果未显式保存或触发事件，可能被模型默认值或 update hook 覆写成默认值（如 store 被覆写为 chain），造数后务必 `SELECT` 确认。
 
 
 

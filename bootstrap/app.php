@@ -27,6 +27,13 @@ return Application::configure( basePath: dirname( __DIR__ ) )
     } )
     ->withMiddleware( function ( Middleware $middleware ) {
         include_once __DIR__ . '/middleware.php';
+
+        $middleware->web( append: [
+            \Modules\NsMultiStore\Middleware\ResolveCurrentStore::class,
+        ] );
+        $middleware->api( append: [
+            \Modules\NsMultiStore\Middleware\ResolveCurrentStore::class,
+        ] );
     } )
     ->withExceptions( function ( Exceptions $exceptions ) {
         include_once __DIR__ . '/exceptions.php';

@@ -144,13 +144,26 @@ class Store extends NsModel
     }
 
     /**
-     * Check if this store can manage global products.
-     * - Chain HQ (type=chain, parent_id=null): yes
-     * - Single store (isHeadquarter): yes, global = available to all its bound stores
-     * - Franchise/branch: no
+     * 是否是"连锁总店"（chain 类型 + 无上级）。
+     * 与 isHeadquarter() 的区别：single 单店虽是"自己的根"，
+     * 但没有分支机构，不应被视为连锁总店。
+     */
+    public function isChainHeadquarter(): bool
+    {
+        return $this->type === self::TYPE_CHAIN && is_null( $this->parent_id );
+    }
+
+    /**
+     * 能否管理全局商品池（platform 商品）。
+     * - Chain HQ（chain 类型 + 无上级）：yes，可以创建 platform 商品
+     * - Single 单店：no，即使是"自己的根"也没有分支机构，不应污染平台池
+     * - Chain 分店 / Franchise 加盟店：no
+     *
+     * 注意：与 isHeadquarter() 的区别——后者对 single 返回 true（语义是"自己的根"），
+     * 但 platform 商品的创建权限只给"连锁总店"。
      */
     public function canManageGlobalProducts(): bool
     {
-        return $this->isHeadquarter();
+        return $this->isChainHeadquarter();
     }
 }
