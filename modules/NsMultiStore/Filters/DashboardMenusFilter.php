@@ -32,7 +32,7 @@ class DashboardMenusFilter
                 AsideMenu::subMenu(
                     label: __m( 'Add Employee', 'NsMultiStore' ),
                     identifier: 'ns-multistore-my-store-employees-create',
-                    href: ns()->route( 'ns.multistore.stores.my-store' ) . '#employees',
+                    href: ns()->route( 'ns.multistore.my-store.employees.index' ),
                     permissions: [ 'nexopos.create.own-store-employees' ]
                 ),
                 AsideMenu::subMenu(

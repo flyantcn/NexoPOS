@@ -21,6 +21,9 @@ Route::middleware( [
     Route::get( '/dashboard/multistore/my-store', [ StoreController::class, 'myStore' ] )
         ->name( ns()->routeName( 'ns.multistore.stores.my-store' ) );
 
+    Route::get( '/dashboard/multistore/my-store/employees', [ StoreEmployeeController::class, 'index' ] )
+        ->name( ns()->routeName( 'ns.multistore.my-store.employees.index' ) );
+
     Route::post( '/dashboard/multistore/my-store/employees', [ StoreEmployeeController::class, 'store' ] )
         ->name( ns()->routeName( 'ns.multistore.my-store.employees.store' ) );
 
