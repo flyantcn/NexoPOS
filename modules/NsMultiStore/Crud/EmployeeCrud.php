@@ -8,7 +8,10 @@ use App\Models\User;
 use App\Services\CrudEntry;
 use App\Services\CrudService;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Modules\NsMultiStore\Models\UserStoreRelation;
+use Modules\NsMultiStore\Services\StoreService;
 
 /**
  * Read only CRUD used as a search source by the "search-select" fields
@@ -95,6 +98,33 @@ class EmployeeCrud extends CrudService
                 ->join( 'nexopos_roles', 'nexopos_roles.id', '=', 'nexopos_users_roles_relations.role_id' )
                 ->whereColumn( 'nexopos_users_roles_relations.user_id', 'nexopos_users.id' )
                 ->whereNotIn( 'nexopos_roles.namespace', [ Role::STORECUSTOMER ] );
+        } );
+
+        $user = Auth::user();
+
+        /**
+         * Platform super admins keep the full candidate list. Store admins
+         * only see employees already bound to the store they manage.
+         */
+        if ( ! $user instanceof User ) {
+            return;
+        }
+
+        /**
+         * @var StoreService $storeService
+         */
+        $storeService = app()->make( StoreService::class );
+
+        if ( $storeService->hasAccessToAllStores( $user ) ) {
+            return;
+        }
+
+        $store = $storeService->getCurrentStore();
+
+        $query->whereIn( 'nexopos_users.id', function ( $subQuery ) use ( $store ): void {
+            $subQuery->select( 'user_id' )
+                ->from( 'nsmultistore_users_stores_relations' )
+                ->where( 'store_id', $store instanceof \Modules\NsMultiStore\Models\Store ? $store->id : 0 );
         } );
     }
 

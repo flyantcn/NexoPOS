@@ -102,10 +102,14 @@ class AuthController extends Controller
     {
         $user = User::find( $userId );
 
-        if ( ! $user->active ) {
-            throw new NotAllowedException( __( 'Unable to change a password for a non active user.' ) );
+        if ( ! $user instanceof User ) {
+            throw new NotAllowedException( __( 'Unable to find the requested user.' ) );
         }
 
+        /**
+         * Invited employees are inactive until they set a password. A valid
+         * activation token is enough to open this page.
+         */
         if ( $user->activation_token !== $token ) {
             throw new NotAllowedException( __( 'Unable to proceed as the token provided is invalid.' ) );
         }
@@ -272,10 +276,10 @@ class AuthController extends Controller
             throw new NotFoundException( __( 'Unable to find the requested user.' ) );
         }
 
-        if ( ! $user->active ) {
-            throw new NotAllowedException( __( 'Unable to submit a new password for a non active user.' ) );
-        }
-
+        /**
+         * Invited employees set their first password while still inactive.
+         * A valid activation token authorizes the request.
+         */
         if ( $user->activation_token !== $token ) {
             throw new NotAllowedException( __( 'Unable to proceed, the provided token is not valid.' ) );
         }
@@ -284,12 +288,23 @@ class AuthController extends Controller
             throw new NotAllowedException( __( 'Unable to proceed, the token has expired.' ) );
         }
 
+        $wasInactive = ! $user->active;
+
         $user->password = Hash::make( $request->input( 'password' ) );
         $user->activation_token = null;
-        $user->activation_expiration = now()->toDateTimeString();
+        $user->activation_expiration = null;
+
+        if ( $wasInactive ) {
+            $user->active = true;
+        }
+
         $user->save();
 
-        event( new PasswordAfterRecoveredEvent( $user ) );
+        if ( $wasInactive ) {
+            UserAfterActivationSuccessfulEvent::dispatch( $user );
+        } else {
+            event( new PasswordAfterRecoveredEvent( $user ) );
+        }
 
         return [
             'status' => 'success',

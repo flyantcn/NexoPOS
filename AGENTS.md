@@ -281,6 +281,8 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **测试数据 factory 覆写错误**：使用 `forceFill` 造数时，如果未显式保存或触发事件，可能被模型默认值或 update hook 覆写成默认值（如 store 被覆写为 chain），造数后务必 `SELECT` 确认。
 - **API 绕过 Eloquent 作用域产生幽灵商品**：NexoPOS 的 API（如 `POST /api/products`）直接调用 `ProductService::create()`，完全绕过了 `ProductCrud::filterPostInputs()`。如果此时没有店铺上下文，会以默认值 `scope='store', store_id=NULL` 落库，变成谁都看不见的幽灵商品。**已在 `Product::creating` 模型事件中加了兜底拦截**，未来涉及核心模型的写操作，务必在 `creating/saving` 事件中做好最后防线。
 - **新用户首次登录提示权限不足**：NexoPOS 核心将权限缓存为 `ns-all-permissions-{$user_id}`（1小时）。用户刚创建或绑定店铺时，缓存过早写入导致空权限。已在 `NsMultiStoreServiceProvider` 中监听 `User`、`UserRoleRelation`、`UserStoreRelation` 的 `saved/deleted` 事件，自动清理该缓存。
+- **OrderPayment 跨店缺口**：表 `nexopos_orders_payments` 无 `store_id` 列，`OrderPayment` 模型未挂 `StoreScoped`，但 `nexopos.store.cashier` 角色持有 `nexopos.make-payment.orders` / `nexopos.refund.orders` 权限。直接查询 `OrderPayment`（如 `OrdersService.php` 多处）会跨店读取支付记录；经 `$order->payments()` 关系访问时受父 `Order` 全局 scope 间接保护。本轮不修，后续单独评估（需给表加 `store_id` + 回填 + 加 trait）。
+- **模块 migration 异步执行**：CodeBuddy/后台化命令可能在未显式报告时已执行 modules/NsMultiStore/Migrations 下的迁移。判断是否已执行以 nexopos_modules_migrations 表为准，不以 artisan migrate 输出（Nothing to migrate / 被转后台）为准。migration 前 SELECT 若发现记录已存在且三方（权限、角色关联、migration 记录）自洽，可跳过 migration 直接继续，但要 dump 基线并记录来源不明。
 
 
 

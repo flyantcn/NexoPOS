@@ -7,6 +7,7 @@ use App\Events\CrudHookEvent;
 use App\Models\Customer;
 use App\Models\CustomerAccountHistory;
 use App\Models\Product;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\UserRoleRelation;
 use App\Services\Helper;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
+use Modules\NsMultiStore\Console\Commands\FlushStoreAdminPermissionsCommand;
 use Modules\NsMultiStore\Console\Commands\SyncGlobalProductsCommand;
 use Modules\NsMultiStore\Filters\CustomerCrudFilter;
 use Modules\NsMultiStore\Filters\DashboardMenusFilter;
@@ -67,6 +69,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         $this->app->singleton( StoreService::class );
         $this->app->singleton( ProductIsolationService::class );
         $this->app->singleton( StoreScope::class );
+        $this->loadViewsFrom( __DIR__ . '/../Views', 'nsmultistore' );
 
         /**
          * The store used for the current request. Both values remain "null"
@@ -275,6 +278,42 @@ class NsMultiStoreServiceProvider extends ServiceProvider
             } );
         }
 
+        /**
+         * Non super admins can never create an administrator binding, even
+         * when a service writes UserStoreRelation directly. CLI/queue writes
+         * are allowed and audited.
+         */
+        UserStoreRelation::creating( function ( UserStoreRelation $relation ): void {
+            $user = Auth::user();
+
+            if ( ! $user instanceof User ) {
+                Log::info( 'NsMultiStore: CLI created a store employee binding', [
+                    'user_id' => $relation->user_id,
+                    'store_id' => $relation->store_id,
+                    'role_namespace' => $relation->role_namespace,
+                ] );
+
+                return;
+            }
+
+            if ( app( StoreService::class )->hasAccessToAllStores( $user ) ) {
+                return;
+            }
+
+            $allowed = [ Role::STORECASHIER, Role::USER ];
+
+            if ( ! in_array( $relation->role_namespace, $allowed, true ) ) {
+                Log::warning( 'NsMultiStore: forced a safe store role on employee binding', [
+                    'author_id' => $user->id,
+                    'user_id' => $relation->user_id,
+                    'store_id' => $relation->store_id,
+                    'attempted_role' => $relation->role_namespace,
+                ] );
+
+                $relation->role_namespace = Role::STORECASHIER;
+            }
+        } );
+
         // Register StoreScope for Product model
         Product::addGlobalScope( app( StoreScope::class ) );
 
@@ -363,6 +402,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         if ( $this->app->runningInConsole() ) {
             $this->commands( [
                 SyncGlobalProductsCommand::class,
+                FlushStoreAdminPermissionsCommand::class,
             ] );
         }
     }

@@ -290,6 +290,7 @@ class UserStoreCrud extends CrudService
 
         $this->assertCanBindToStore( (int) $inputs[ 'store_id' ] );
         $this->assertRoleIsAssignable( $inputs[ 'role_namespace' ] ?? null );
+        $this->assertNoCrossStoreBinding( (int) $inputs[ 'user_id' ], (int) $inputs[ 'store_id' ] );
 
         $query = UserStoreRelation::where( 'user_id', $inputs[ 'user_id' ] )
             ->where( 'store_id', $inputs[ 'store_id' ] );
@@ -370,6 +371,38 @@ class UserStoreCrud extends CrudService
         if ( ! in_array( $roleNamespace, $assignable, true ) ) {
             throw ValidationException::withMessages( [
                 'role_namespace' => __m( 'You are not allowed to assign this role on a store.', 'NsMultiStore' ),
+            ] );
+        }
+    }
+
+    /**
+     * A store administrator cannot bind an employee who already belongs to
+     * another store. Platform super admins are free to bind across stores.
+     */
+    protected function assertNoCrossStoreBinding( int $userId, int $storeId ): void
+    {
+        $user = request()->user();
+
+        if ( ! $user instanceof User ) {
+            return;
+        }
+
+        /**
+         * @var StoreService $storeService
+         */
+        $storeService = app()->make( StoreService::class );
+
+        if ( $storeService->hasAccessToAllStores( $user ) ) {
+            return;
+        }
+
+        $elsewhere = UserStoreRelation::where( 'user_id', $userId )
+            ->where( 'store_id', '!=', $storeId )
+            ->exists();
+
+        if ( $elsewhere ) {
+            throw ValidationException::withMessages( [
+                'user_id' => __m( 'This employee is already bound to another store.', 'NsMultiStore' ),
             ] );
         }
     }
