@@ -407,4 +407,80 @@ class StoreEmployeeCreationTest extends TestCase
             \Illuminate\Support\Facades\Schema::hasColumn( 'nexopos_orders_payments', 'store_id' )
         );
     }
+
+    /**
+     * 10. ns-crud-form sends main fields at the root and tab fields under the
+     * tab identifier. The request must flatten that shape before validation.
+     */
+    public function test_employee_creation_accepts_nested_tab_payload(): void
+    {
+        $store = Store::factory()->create();
+        $admin = $this->createStoreAdmin( [ $store ] );
+
+        $this->actingAs( $admin );
+        $this->get( ns()->route( 'ns.dashboard.home' ) )->assertStatus( 200 );
+
+        $payload = [
+            'username' => 'nestedemp-' . uniqid(),
+            'general' => [
+                'email' => 'nested-' . uniqid() . '@example.com',
+                'first_name' => 'N',
+                'last_name' => 'E',
+            ],
+        ];
+
+        $this->postCreateEmployee( $payload )->assertStatus( 200 );
+
+        $user = User::where( 'email', $payload[ 'general' ][ 'email' ] )->first();
+
+        $this->assertInstanceOf( User::class, $user );
+        $this->assertDatabaseHas( 'nexopos_users', [
+            'id' => $user->id,
+            'username' => $payload[ 'username' ],
+        ] );
+        $this->assertDatabaseHas( 'nexopos_users_attributes', [ 'user_id' => $user->id ] );
+        $this->assertDatabaseHas( 'nexopos_users_roles_relations', [
+            'user_id' => $user->id,
+            'role_id' => Role::namespace( Role::STORECASHIER )->id,
+        ] );
+        $this->assertDatabaseHas( 'nsmultistore_users_stores_relations', [
+            'user_id' => $user->id,
+            'store_id' => $store->id,
+            'role_namespace' => Role::STORECASHIER,
+        ] );
+    }
+
+    /**
+     * 11. The previous flat payload must keep working for API clients.
+     */
+    public function test_employee_creation_still_accepts_flat_payload(): void
+    {
+        $store = Store::factory()->create();
+        $admin = $this->createStoreAdmin( [ $store ] );
+
+        $this->actingAs( $admin );
+        $this->get( ns()->route( 'ns.dashboard.home' ) )->assertStatus( 200 );
+
+        $payload = $this->employeePayload( uniqid( 'flat-' ) );
+
+        $this->postCreateEmployee( $payload )->assertStatus( 200 );
+
+        $user = User::where( 'email', $payload[ 'email' ] )->first();
+
+        $this->assertInstanceOf( User::class, $user );
+        $this->assertDatabaseHas( 'nexopos_users', [
+            'id' => $user->id,
+            'username' => $payload[ 'username' ],
+        ] );
+        $this->assertDatabaseHas( 'nexopos_users_attributes', [ 'user_id' => $user->id ] );
+        $this->assertDatabaseHas( 'nexopos_users_roles_relations', [
+            'user_id' => $user->id,
+            'role_id' => Role::namespace( Role::STORECASHIER )->id,
+        ] );
+        $this->assertDatabaseHas( 'nsmultistore_users_stores_relations', [
+            'user_id' => $user->id,
+            'store_id' => $store->id,
+            'role_namespace' => Role::STORECASHIER,
+        ] );
+    }
 }
