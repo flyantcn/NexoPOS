@@ -12,14 +12,17 @@ use App\Models\Unit;
 use App\Models\UnitGroup;
 use App\Models\User;
 use App\Models\UserRoleRelation;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Modules\NsMultiStore\Jobs\ImportProductsJob;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreProduct;
 use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
 use Modules\NsMultiStore\Services\ProductImportService;
+use Modules\NsMultiStore\Services\StoreService;
 use Tests\TestCase;
 
 class ProductImportTest extends TestCase
@@ -211,6 +214,42 @@ class ProductImportTest extends TestCase
             $this->authorId,
             $progressKey
         );
+    }
+
+    private function withStoreContext( Store $store ): void
+    {
+        $storeService = app( StoreService::class );
+        $storeService->defineCurrentStore( $store );
+
+        app()->instance( 'current_store_id', $store->id );
+        app()->instance( 'current_store', $store );
+        app()->instance( 'visible_store_ids', $storeService->getVisibleStoreIds() );
+    }
+
+    private function withPlatformContext( User $operator ): void
+    {
+        $storeService = app( StoreService::class );
+        $storeService->defineCurrentStore( null );
+        $visibleStoreIds = $storeService->getUserStores( $operator )->pluck( 'id' )->all();
+        $storeService->defineVisibleStoreIds( $visibleStoreIds );
+
+        app()->instance( 'current_store_id', null );
+        app()->instance( 'current_store', null );
+        app()->instance( 'visible_store_ids', $visibleStoreIds );
+    }
+
+    private function createChainProduct( string $sku, int $storeId, string $status = 'available' ): Product
+    {
+        return Product::forceCreate( Product::factory()->raw( [
+            'name' => '导入商品-chain-' . uniqid(),
+            'sku' => $sku,
+            'barcode' => 'CHAIN-BC-' . uniqid(),
+            'barcode_type' => 'code128',
+            'scope' => 'chain',
+            'store_id' => $storeId,
+            'status' => $status,
+            'author_id' => $this->authorId,
+        ] ) );
     }
 
     public function test_import_sets_scope_store_author_and_both_inventories(): void
@@ -716,6 +755,7 @@ class ProductImportTest extends TestCase
     public function test_conflicting_sku_gets_numbered_suffix_and_notice(): void
     {
         $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
         $sku = 'DUP-SKU-' . uniqid();
 
         $first = $this->validRow( 44 );
@@ -746,7 +786,7 @@ class ProductImportTest extends TestCase
         $this->assertStringContainsString( $sku . '-2', Storage::disk( 'public' )->get( $errorPath ) );
     }
 
-    public function test_conflicting_sku_across_stores_gets_numbered_suffix(): void
+    public function test_conflicting_sku_across_stores_is_allowed_with_visible_scope(): void
     {
         $firstStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
         $secondStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
@@ -760,17 +800,341 @@ class ProductImportTest extends TestCase
         $second[ 'sku' ] = $sku;
         $second[ 'barcode' ] = '6900000000004';
 
+        $this->withStoreContext( $firstStore );
         $firstResult = $this->import( $this->writeCsv( [ $first ] ), 'store', $firstStore->id );
+        $this->withStoreContext( $secondStore );
         $secondResult = $this->import( $this->writeCsv( [ $second ] ), 'store', $secondStore->id );
 
         $this->assertSame( 1, $firstResult[ 'success' ] );
         $this->assertSame( 1, $secondResult[ 'success' ] );
         $this->assertSame( 0, $secondResult[ 'failed' ] );
-        $this->assertCount( 1, $secondResult[ 'notices' ] );
-        $this->assertStringContainsString( $sku . '-2', $secondResult[ 'notices' ][ 0 ][ 'reason' ] );
+        $this->assertCount( 0, $secondResult[ 'notices' ] );
 
         $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-47' )->firstOrFail();
 
+        $this->assertSame( $sku, $secondProduct->sku );
+    }
+
+    public function test_async_import_rebuilds_context_and_allows_sku_across_stores(): void
+    {
+        $firstStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $secondStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $sku = 'ASYNC-CROSS-SKU-' . uniqid();
+
+        $first = $this->validRow( 48 );
+        $first[ 'sku' ] = $sku;
+        $first[ 'barcode' ] = '6900000000005';
+
+        $second = $this->validRow( 49 );
+        $second[ 'sku' ] = $sku;
+        $second[ 'barcode' ] = '6900000000006';
+
+        $this->withStoreContext( $firstStore );
+        $this->assertSame( 1, $this->import( $this->writeCsv( [ $first ] ), 'store', $firstStore->id )[ 'success' ] );
+
+        $job = new ImportProductsJob(
+            $this->writeCsv( [ $second ] ),
+            'store',
+            $secondStore->id,
+            $this->authorId,
+            $this->authorId
+        );
+        $job->handle( app( ProductImportService::class ), app( NotificationService::class ) );
+
+        $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-49' )->firstOrFail();
+
+        $this->assertSame( $sku, $secondProduct->sku );
+        $this->assertSame( $secondStore->id, (int) $secondProduct->store_id );
+    }
+
+    public function test_platform_import_checks_sku_globally(): void
+    {
+        $operator = User::findOrFail( $this->authorId );
+        $this->withPlatformContext( $operator );
+        $sku = 'PLATFORM-SKU-' . uniqid();
+
+        $first = $this->validRow( 50 );
+        $first[ 'sku' ] = $sku;
+        $first[ 'barcode' ] = '6900000000007';
+
+        $second = $this->validRow( 51 );
+        $second[ 'sku' ] = $sku;
+        $second[ 'barcode' ] = '6900000000008';
+
+        $firstResult = $this->import( $this->writeCsv( [ $first ] ), 'platform', null );
+        $secondResult = $this->import( $this->writeCsv( [ $second ] ), 'platform', null );
+
+        $this->assertSame( 1, $firstResult[ 'success' ] );
+        $this->assertSame( 1, $secondResult[ 'success' ] );
+        $this->assertCount( 1, $secondResult[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-2', $secondResult[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-51' )->firstOrFail();
+
         $this->assertSame( $sku . '-2', $secondProduct->sku );
+    }
+
+    public function test_store_import_deactivates_current_store_platform_listing_only_on_barcode_match(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $otherStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $operator = User::findOrFail( $this->authorId );
+        $sku = 'OVERRIDE-SKU-' . uniqid();
+        $barcode = '6900000000009';
+
+        $platformRow = $this->validRow( 52 );
+        $platformRow[ 'sku' ] = $sku;
+        $platformRow[ 'barcode' ] = $barcode;
+
+        $this->withPlatformContext( $operator );
+        $this->assertSame( 1, $this->import( $this->writeCsv( [ $platformRow ] ), 'platform', null )[ 'success' ] );
+
+        $platformProduct = Product::withoutGlobalScopes()
+            ->where( 'sku', $sku )
+            ->where( 'scope', 'platform' )
+            ->firstOrFail();
+
+        $localRow = $this->validRow( 53 );
+        $localRow[ 'sku' ] = $sku;
+        $localRow[ 'barcode' ] = $barcode;
+
+        $this->withStoreContext( $store );
+        $localResult = $this->import( $this->writeCsv( [ $localRow ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $localResult[ 'success' ] );
+        $this->assertSame( 0, $localResult[ 'skipped' ] );
+        $this->assertCount( 1, $localResult[ 'notices' ] );
+
+        $platformProduct->refresh();
+        $this->assertSame( 'available', $platformProduct->status );
+
+        $currentListing = StoreProduct::withoutGlobalScopes()
+            ->where( 'product_id', $platformProduct->id )
+            ->where( 'store_id', $store->id )
+            ->firstOrFail();
+        $otherListing = StoreProduct::withoutGlobalScopes()
+            ->where( 'product_id', $platformProduct->id )
+            ->where( 'store_id', $otherStore->id )
+            ->firstOrFail();
+
+        $this->assertFalse( $currentListing->is_active );
+        $this->assertTrue( $otherListing->is_active );
+
+        $localProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-53' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $localProduct->sku );
+        $this->assertSame( 'store', $localProduct->scope );
+        $this->assertTrue(
+            StoreProduct::withoutGlobalScopes()
+                ->where( 'product_id', $localProduct->id )
+                ->where( 'store_id', $store->id )
+                ->firstOrFail()
+                ->is_active
+        );
+    }
+
+    public function test_sku_only_match_adds_suffix_without_deactivating_platform_listing(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $operator = User::findOrFail( $this->authorId );
+        $sku = 'SKU-ONLY-' . uniqid();
+
+        $platformRow = $this->validRow( 54 );
+        $platformRow[ 'sku' ] = $sku;
+        $platformRow[ 'barcode' ] = '6900000000010';
+
+        $this->withPlatformContext( $operator );
+        $this->assertSame( 1, $this->import( $this->writeCsv( [ $platformRow ] ), 'platform', null )[ 'success' ] );
+
+        $platformProduct = Product::withoutGlobalScopes()
+            ->where( 'sku', $sku )
+            ->where( 'scope', 'platform' )
+            ->firstOrFail();
+
+        $localRow = $this->validRow( 55 );
+        $localRow[ 'sku' ] = $sku;
+        $localRow[ 'barcode' ] = '6900000000011';
+
+        $this->withStoreContext( $store );
+        $localResult = $this->import( $this->writeCsv( [ $localRow ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $localResult[ 'success' ] );
+        $this->assertCount( 1, $localResult[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-2', $localResult[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $platformProduct->refresh();
+        $this->assertSame( 'available', $platformProduct->status );
+        $this->assertTrue(
+            StoreProduct::withoutGlobalScopes()
+                ->where( 'product_id', $platformProduct->id )
+                ->where( 'store_id', $store->id )
+                ->firstOrFail()
+                ->is_active
+        );
+
+        $localProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-55' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $localProduct->sku );
+    }
+
+    public function test_sku_precheck_still_sees_deactivated_platform_product(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $operator = User::findOrFail( $this->authorId );
+        $sku = 'DEACTIVATED-SKU-' . uniqid();
+
+        $platformRow = $this->validRow( 56 );
+        $platformRow[ 'sku' ] = $sku;
+        $platformRow[ 'barcode' ] = '6900000000012';
+
+        $this->withPlatformContext( $operator );
+        $this->assertSame( 1, $this->import( $this->writeCsv( [ $platformRow ] ), 'platform', null )[ 'success' ] );
+
+        $firstLocal = $this->validRow( 57 );
+        $firstLocal[ 'sku' ] = $sku;
+        $firstLocal[ 'barcode' ] = $platformRow[ 'barcode' ];
+
+        $this->withStoreContext( $store );
+        $this->assertSame( 1, $this->import( $this->writeCsv( [ $firstLocal ] ), 'store', $store->id )[ 'success' ] );
+
+        $secondLocal = $this->validRow( 58 );
+        $secondLocal[ 'sku' ] = $sku;
+        $secondLocal[ 'barcode' ] = '6900000000013';
+
+        $secondResult = $this->import( $this->writeCsv( [ $secondLocal ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $secondResult[ 'success' ] );
+        $this->assertCount( 1, $secondResult[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-3', $secondResult[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-58' )->firstOrFail();
+
+        $this->assertSame( $sku . '-3', $secondProduct->sku );
+    }
+
+    public function test_store_import_sku_conflicts_with_chain_product_gets_suffix(): void
+    {
+        $root = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => null,
+        ] );
+        $branch = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => $root->id,
+        ] );
+        $sku = 'CHAIN-SKU-' . uniqid();
+
+        $this->createChainProduct( $sku, $root->id );
+        $this->withStoreContext( $branch );
+
+        $row = $this->validRow( 59 );
+        $row[ 'sku' ] = $sku;
+        $row[ 'barcode' ] = '6900000000020';
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $branch->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertCount( 1, $result[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-2', $result[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-59' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $product->sku );
+    }
+
+    public function test_store_import_sku_ignores_unavailable_chain_product(): void
+    {
+        $root = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => null,
+        ] );
+        $branch = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => $root->id,
+        ] );
+        $sku = 'CHAIN-OFF-SKU-' . uniqid();
+
+        $this->createChainProduct( $sku, $root->id, 'unavailable' );
+        $this->withStoreContext( $branch );
+
+        $row = $this->validRow( 60 );
+        $row[ 'sku' ] = $sku;
+        $row[ 'barcode' ] = '6900000000021';
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $branch->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertCount( 0, $result[ 'notices' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-60' )->firstOrFail();
+
+        $this->assertSame( $sku, $product->sku );
+    }
+
+    public function test_chain_branch_import_sku_conflicts_with_chain_product_gets_suffix(): void
+    {
+        $root = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => null,
+        ] );
+        $branch = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => $root->id,
+        ] );
+        $sku = 'CHAIN-BRANCH-SKU-' . uniqid();
+
+        $this->createChainProduct( $sku, $branch->id );
+        $this->withStoreContext( $root );
+
+        $row = $this->validRow( 61 );
+        $row[ 'sku' ] = $sku;
+        $row[ 'barcode' ] = '6900000000022';
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'chain', $root->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertCount( 1, $result[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-2', $result[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-61' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $product->sku );
+        $this->assertSame( 'chain', $product->scope );
+    }
+
+    public function test_single_store_import_sku_does_not_check_chain(): void
+    {
+        $singleStore = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_SINGLE,
+        ] );
+        $chainRoot = Store::factory()->create( [
+            'status' => Store::STATUS_ACTIVE,
+            'type' => Store::TYPE_CHAIN,
+            'parent_id' => null,
+        ] );
+        $sku = 'SINGLE-SKU-' . uniqid();
+
+        $this->createChainProduct( $sku, $chainRoot->id );
+        $this->withStoreContext( $singleStore );
+
+        $row = $this->validRow( 62 );
+        $row[ 'sku' ] = $sku;
+        $row[ 'barcode' ] = '6900000000023';
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $singleStore->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertCount( 0, $result[ 'notices' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-62' )->firstOrFail();
+
+        $this->assertSame( $sku, $product->sku );
     }
 }

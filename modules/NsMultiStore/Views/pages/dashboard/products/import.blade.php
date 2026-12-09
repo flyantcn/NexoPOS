@@ -10,7 +10,7 @@
             <div class="ns-box-body p-4">
                 <p class="mb-2">{{ __( 'Upload a CSV file (UTF-8, UTF-16 or GB18030). Required columns:' ) }} {{ $requiredColumns }}</p>
                 <p class="mb-2">{{ __( 'Optional columns:' ) }} {{ $optionalColumns }}</p>
-                <p class="mb-4">{{ __( 'SKU is globally unique across stores. Conflicts are automatically suffixed with -2, -3, and so on.' ) }}</p>
+                <p class="mb-4">{{ __( 'SKU conflicts are checked within the visible store scope and get -2, -3 suffixes. Products from other stores can reuse the same SKU.' ) }}</p>
 
                 <input type="file" id="product-import-file" accept=".csv,text/csv" class="mb-4 w-full rounded border border-input-edge bg-input-background text-fontcolor p-2"/>
                 <div class="flex flex-wrap gap-2">

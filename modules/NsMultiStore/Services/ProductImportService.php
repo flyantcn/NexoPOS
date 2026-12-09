@@ -260,7 +260,8 @@ class ProductImportService
     }
 
     /**
-     * 只按条码判重：同一作用域内条码相同即跳过，SKU 不参与判重。
+     * 只按条码判重：默认查询让 StoreScope 决定可见范围。
+     * 门店/连锁导入排除 platform 商品（由本地商品覆盖）；platform 导入只查 platform 商品。
      *
      * @return array{ column: string, raw: string, reason: string }|null
      */
@@ -272,12 +273,12 @@ class ProductImportService
             return null;
         }
 
-        $query = Product::withoutGlobalScopes()->where( 'barcode', $barcode );
+        $query = Product::where( 'barcode', $barcode );
 
         if ( $scope === 'platform' ) {
             $query->where( 'scope', 'platform' );
         } else {
-            $query->where( 'scope', $scope )->where( 'store_id', $storeId );
+            $query->where( 'scope', '!=', 'platform' );
         }
 
         $product = $query->orderBy( 'id' )->first();
@@ -298,17 +299,45 @@ class ProductImportService
     }
 
     /**
-     * SKU 不参与判重；冲突时按 -2、-3... 追加后缀，并返回可展示的调整提示。
-     * 这里按全局查询而不是按 scope/store_id：核心 ProductService 在 queue worker（CLI）中
-     * 的 StoreScope 会放行全表，导入超过阈值也会走队列，因此 SKU 必须全局不重复。
+     * SKU 冲突预检：门店/连锁导入覆盖本店私有商品、所有 platform 商品（无论 status / is_active），
+     * 以及连锁体系内 status=available 的 chain 商品；platform 导入只查 platform 商品。
+     * 显式构造范围是为了让预检与核心 getProductUsingSKU() 在 StoreScope 下的可见性一致。
      *
      * @return array{ 0: array, 1: array|null }
      */
-    private function resolveSku( array $data, int $lineNumber ): array
+    private function resolveSku( array $data, int $lineNumber, string $scope, ?int $storeId ): array
     {
         $sku = trim( (string) ( $data[ 'sku' ] ?? '' ) );
+        $visibleStoreIds = app()->bound( 'visible_store_ids' ) ? (array) app( 'visible_store_ids' ) : [];
 
-        if ( $sku === '' || ! Product::withoutGlobalScopes()->where( 'sku', $sku )->exists() ) {
+        $exists = function ( string $candidate ) use ( $scope, $storeId, $visibleStoreIds ): bool {
+            $query = Product::withoutGlobalScopes()->where( 'sku', $candidate );
+
+            if ( $scope === 'platform' ) {
+                $query->where( 'scope', 'platform' );
+
+                return $query->exists();
+            }
+
+            $query->where( function ( $subQuery ) use ( $storeId, $visibleStoreIds ): void {
+                $subQuery->where( 'scope', 'store' )
+                    ->where( 'store_id', $storeId );
+
+                $subQuery->orWhere( 'scope', 'platform' );
+
+                if ( ! empty( $visibleStoreIds ) ) {
+                    $subQuery->orWhere( function ( $chainQuery ) use ( $visibleStoreIds ): void {
+                        $chainQuery->where( 'scope', 'chain' )
+                            ->whereIn( 'store_id', $visibleStoreIds )
+                            ->where( 'status', 'available' );
+                    } );
+                }
+            } );
+
+            return $query->exists();
+        };
+
+        if ( $sku === '' || ! $exists( $sku ) ) {
             return [ $data, null ];
         }
 
@@ -317,7 +346,7 @@ class ProductImportService
         do {
             $candidate = $sku . '-' . $suffix;
             $suffix++;
-        } while ( Product::withoutGlobalScopes()->where( 'sku', $candidate )->exists() );
+        } while ( $exists( $candidate ) );
 
         $data[ 'sku' ] = $candidate;
 
@@ -434,7 +463,7 @@ class ProductImportService
             try {
                 $data = $this->resolveReferences( $data, $authorId );
                 $this->validateRow( $data );
-                [ $data, $skuNotice ] = $this->resolveSku( $data, $lineNumber );
+                [ $data, $skuNotice ] = $this->resolveSku( $data, $lineNumber, $scope, $storeId );
 
                 if ( $skuNotice !== null ) {
                     $notices[] = $skuNotice;
@@ -733,6 +762,10 @@ class ProductImportService
                 }
             }
 
+            if ( $scope !== 'platform' ) {
+                $this->deactivateCurrentStorePlatformListing( $fields, $storeId );
+            }
+
             $result = $this->productService->createSimpleProduct( $fields );
             $product = $result[ 'data' ][ 'product' ];
 
@@ -759,6 +792,34 @@ class ProductImportService
                 );
             }
         } );
+    }
+
+    /**
+     * 门店导入仅在条码命中 platform 商品时，停用当前店的上架记录。
+     * 只改 nexopos_store_products.is_active，不改 nexopos_products.status，也不影响其他店铺。
+     */
+    private function deactivateCurrentStorePlatformListing( array $fields, ?int $storeId ): void
+    {
+        $barcode = trim( (string) ( $fields[ 'barcode' ] ?? '' ) );
+
+        if ( $barcode === '' || $storeId === null ) {
+            return;
+        }
+
+        $platformProductIds = Product::withoutGlobalScopes()
+            ->where( 'scope', 'platform' )
+            ->where( 'barcode', $barcode )
+            ->pluck( 'id' );
+
+        if ( $platformProductIds->isEmpty() ) {
+            return;
+        }
+
+        StoreProduct::withoutGlobalScopes()
+            ->where( 'store_id', $storeId )
+            ->whereIn( 'product_id', $platformProductIds )
+            ->where( 'is_active', true )
+            ->update( [ 'is_active' => false ] );
     }
 
     /**

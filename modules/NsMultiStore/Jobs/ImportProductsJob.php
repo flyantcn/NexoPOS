@@ -11,7 +11,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Services\ProductImportService;
+use Modules\NsMultiStore\Services\StoreService;
 use Throwable;
 
 class ImportProductsJob implements ShouldQueue
@@ -31,6 +33,8 @@ class ImportProductsJob implements ShouldQueue
 
     public function handle( ProductImportService $importService, NotificationService $notificationService ): void
     {
+        $this->restoreStoreContext();
+
         $result = $importService->import(
             $this->filePath,
             $this->scope,
@@ -64,6 +68,39 @@ class ImportProductsJob implements ShouldQueue
                 actions: $actions
             )->dispatchForUsers( collect( [ $operator ] ) );
         }
+    }
+
+    /**
+     * queue worker 没有 HTTP 中间件；这里按导入任务携带的店铺/操作者重建 StoreScope 所需上下文，
+     * 使同步导入与异步导入的可见范围、条码判重和 SKU 预检保持一致。
+     */
+    private function restoreStoreContext(): void
+    {
+        $storeService = app( StoreService::class );
+        $operator = User::find( $this->operatorId );
+        $store = $this->storeId !== null ? Store::find( $this->storeId ) : null;
+
+        if ( $store instanceof Store ) {
+            $storeService->defineCurrentStore( $store );
+            $visibleStoreIds = $storeService->getVisibleStoreIds();
+
+            app()->instance( 'current_store_id', $store->id );
+            app()->instance( 'current_store', $store );
+            app()->instance( 'visible_store_ids', $visibleStoreIds );
+
+            return;
+        }
+
+        // platform 超管导入没有 current store；提供非空可见店铺列表即可让 StoreScope 走全局池。
+        $storeService->defineCurrentStore( null );
+        $visibleStoreIds = $operator instanceof User
+            ? $storeService->getUserStores( $operator )->pluck( 'id' )->all()
+            : Store::where( 'status', Store::STATUS_ACTIVE )->pluck( 'id' )->all();
+        $storeService->defineVisibleStoreIds( $visibleStoreIds );
+
+        app()->instance( 'current_store_id', null );
+        app()->instance( 'current_store', null );
+        app()->instance( 'visible_store_ids', $visibleStoreIds );
     }
 
     public function failed( Throwable $exception ): void
