@@ -1,0 +1,305 @@
+<?php
+
+namespace Modules\NsMultiStore\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Models\Role;
+use App\Models\User;
+use App\Services\NotificationService;
+use Exception;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Modules\NsMultiStore\Jobs\ImportProductsJob;
+use Modules\NsMultiStore\Models\Store;
+use Modules\NsMultiStore\Services\ProductImportService;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ProductImportController extends Controller
+{
+    public function showImportPage()
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        return view( 'nsmultistore::pages.dashboard.products.import', [
+            'title' => __( 'Import Products' ),
+            'description' => __( 'Import products from a CSV file' ),
+            'uploadUrl' => ns()->url( '/api/products/import/upload' ),
+            'importUrl' => ns()->url( '/api/products/import' ),
+            'progressUrl' => ns()->url( '/api/products/import/progress/__TOKEN__' ),
+            'templateUrl' => ns()->route( 'ns.dashboard.products.import-template' ),
+            'requiredColumns' => implode( ', ', array_slice(
+                ProductImportService::templateHeaders(),
+                0,
+                count( ProductImportService::REQUIRED_COLUMNS )
+            ) ),
+            'optionalColumns' => implode( ', ', array_slice(
+                ProductImportService::templateHeaders(),
+                count( ProductImportService::REQUIRED_COLUMNS )
+            ) ),
+        ] );
+    }
+
+    /**
+     * 流式下载商品导入 CSV 模板（列头 + 一行示例数据）。
+     */
+    public function downloadTemplate(): StreamedResponse
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $headers = ProductImportService::templateHeaders();
+
+        $example = [
+            '示例商品',
+            '示例分类',
+            '示例单位组',
+            '示例单位',
+            9.99,
+            'code128',
+            'SAMPLE-001',
+            '1234567890123',
+            '示例商品描述',
+            7.99,
+            10,
+            'available',
+            'tangible',
+            'enabled',
+        ];
+
+        return response()->streamDownload( function () use ( $headers, $example ): void {
+            $handle = fopen( 'php://output', 'w' );
+
+            fwrite( $handle, "\xEF\xBB\xBF" );
+            fputcsv( $handle, $headers );
+            fputcsv( $handle, $example );
+
+            fclose( $handle );
+        }, '商品导入模版.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ] );
+    }
+
+    /**
+     * 上传 CSV：自动转码为 UTF-8、剥除 BOM、存 public disk，返回 filePath 与行数。
+     */
+    public function upload( Request $request )
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $request->validate( [
+            'file' => 'required|file|mimes:csv,txt|max:10240',
+        ] );
+
+        $file = $request->file( 'file' );
+        ProductImportService::normalizeFileEncoding( $file->getRealPath() );
+        $handle = fopen( $file->getRealPath(), 'rb' );
+
+        if ( $handle === false ) {
+            throw new Exception( __( 'Unable to open the uploaded file.' ) );
+        }
+
+        if ( fread( $handle, 3 ) !== "\xEF\xBB\xBF" ) {
+            rewind( $handle );
+        }
+
+        $rows = 0;
+        $headers = fgetcsv( $handle );
+
+        if ( ! is_array( $headers ) ) {
+            fclose( $handle );
+
+            throw new Exception( __( 'The CSV file is empty or has an invalid header.' ) );
+        }
+
+        $headers = ProductImportService::canonicalizeHeaders( $headers );
+        $missing = ProductImportService::missingRequiredHeaders( $headers );
+
+        if ( ! empty( $missing ) ) {
+            fclose( $handle );
+
+            throw new Exception( sprintf(
+                __( 'The CSV is missing required columns: %s' ),
+                implode( ', ', $missing )
+            ) );
+        }
+
+        while ( ( $row = fgetcsv( $handle ) ) !== false ) {
+            if ( count( $row ) === 1 && trim( (string) $row[ 0 ] ) === '' ) {
+                continue;
+            }
+
+            if ( ! mb_check_encoding( implode( '', $row ), 'UTF-8' ) ) {
+                fclose( $handle );
+
+                throw new Exception( __( 'The CSV file must be UTF-8 encoded.' ) );
+            }
+
+            $rows++;
+        }
+
+        fclose( $handle );
+
+        $hash = Str::random( 24 );
+        $path = 'imports/' . $hash . '.csv';
+        Storage::disk( 'public' )->put( $path, file_get_contents( $file->getRealPath() ) );
+
+        return [
+            'status' => 'success',
+            'data' => [
+                'filePath' => $path,
+                'rows' => $rows,
+                'async' => $rows > ProductImportService::ASYNC_THRESHOLD,
+            ],
+        ];
+    }
+
+    /**
+     * 提交导入：Controller 根据角色+上下文计算 scope/store_id 后显式传入。
+     */
+    public function import( Request $request, ProductImportService $importService, NotificationService $notificationService )
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $request->validate( [
+            'filePath' => 'required|string',
+            'importToken' => 'nullable|string|max:80',
+        ] );
+
+        $filePath = $request->input( 'filePath' );
+        $progressKey = $request->input( 'importToken' ) ?: Str::random( 24 );
+
+        if ( ! Storage::disk( 'public' )->exists( $filePath ) ) {
+            throw new Exception( __( 'The uploaded file no longer exists.' ) );
+        }
+
+        [ $scope, $storeId ] = $this->resolveScope();
+        $authorId = (int) $request->user()->id;
+        $operatorId = $authorId;
+
+        $handle = fopen( Storage::disk( 'public' )->path( $filePath ), 'rb' );
+
+        if ( fread( $handle, 3 ) !== "\xEF\xBB\xBF" ) {
+            rewind( $handle );
+        }
+
+        fgetcsv( $handle );
+        $rows = 0;
+
+        while ( ( $row = fgetcsv( $handle ) ) !== false ) {
+            if ( count( $row ) === 1 && trim( (string) $row[ 0 ] ) === '' ) {
+                continue;
+            }
+
+            $rows++;
+        }
+
+        fclose( $handle );
+
+        if ( $rows > ProductImportService::ASYNC_THRESHOLD ) {
+            Cache::put( 'product-import-progress:' . $progressKey, [
+                'status' => 'queued',
+                'processed' => 0,
+                'total' => $rows,
+            ], now()->addMinutes( 30 ) );
+
+            ImportProductsJob::dispatch(
+                $filePath,
+                $scope,
+                $storeId,
+                $authorId,
+                $operatorId,
+                $progressKey
+            );
+
+            $notificationService->create(
+                title: __( 'Product import queued' ),
+                description: sprintf( __( '%d product(s) are being imported in the background.' ), $rows ),
+                url: ns()->route( 'ns.dashboard.products' ),
+                identifier: 'product-import-queued-' . md5( $filePath )
+            )->dispatchForUsers( collect( [ $request->user() ] ) );
+
+            return [
+                'status' => 'success',
+                'data' => [
+                    'mode' => 'queued',
+                    'rows' => $rows,
+                    'progressToken' => $progressKey,
+                    'message' => __( 'The import has been queued. You will be notified when it completes.' ),
+                ],
+            ];
+        }
+
+        $result = $importService->import( $filePath, $scope, $storeId, $authorId, $operatorId, $progressKey );
+
+        return [
+            'status' => 'success',
+            'data' => array_merge( [ 'mode' => 'sync' ], $result ),
+        ];
+    }
+
+    /**
+     * 导入进度轮询接口。进度键由提交导入时传入，前端据此显示进度条。
+     */
+    public function progress( string $token ): array
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $state = Cache::get( 'product-import-progress:' . $token );
+
+        if ( ! is_array( $state ) ) {
+            $state = [
+                'status' => 'queued',
+                'processed' => 0,
+                'total' => 0,
+            ];
+        }
+
+        return [
+            'status' => 'success',
+            'data' => $state,
+        ];
+    }
+
+    public function downloadErrors( string $hash ): StreamedResponse
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $relativePath = Cache::get( 'product-import-errors:' . $hash );
+
+        if ( ! is_string( $relativePath ) || ! Storage::disk( 'public' )->exists( $relativePath ) ) {
+            abort( 404 );
+        }
+
+        return Storage::disk( 'public' )->download( $relativePath, 'product-import-errors.csv' );
+    }
+
+    /**
+     * 超管=platform / 连锁总店=chain / 连锁分店=store / 单店=store。
+     * 与 ProductCrud::filterPostInputs 的 isChainHeadquarter() else 分支一致：
+     * 分店走 store scope，store_id = 分店自己。
+     *
+     * @return array{ 0: string, 1: ?int }
+     */
+    private function resolveScope(): array
+    {
+        $user = request()->user();
+
+        if ( $user instanceof User && $user->roles->contains( fn ( $role ) => $role->namespace === Role::ADMIN ) ) {
+            return [ 'platform', null ];
+        }
+
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+        $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
+
+        if ( $currentStoreId === null ) {
+            throw new Exception( __( 'Unable to identify the current store context.' ) );
+        }
+
+        if ( $currentStore instanceof Store && $currentStore->isChainHeadquarter() ) {
+            return [ 'chain', $currentStoreId ];
+        }
+
+        return [ 'store', $currentStoreId ];
+    }
+}

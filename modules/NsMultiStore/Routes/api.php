@@ -1,7 +1,10 @@
 <?php
 
+use App\Http\Middleware\ClearRequestCacheMiddleware;
+use App\Http\Middleware\NsRestrictMiddleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\ProductIsolationController;
 
 Route::prefix( 'ns-multistore' )->middleware( [
@@ -18,3 +21,15 @@ Route::prefix( 'ns-multistore' )->middleware( [
         Route::post( '/{product}/inventory', [ ProductIsolationController::class, 'adjustInventory' ] )->name( ns()->routeName( 'ns.multistore.products.inventory' ) );
     } );
 } );
+
+// Product import API (kept under /api/products/import for backward compatibility)
+// Middleware stack aligned with core api-base.php: auth:sanctum + SubstituteBindings + ClearRequestCache.
+Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCacheMiddleware::class ] )
+    ->group( function (): void {
+        Route::post( 'products/import/upload', [ ProductImportController::class, 'upload' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) );
+        Route::post( 'products/import', [ ProductImportController::class, 'import' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) );
+        Route::get( 'products/import/progress/{token}', [ ProductImportController::class, 'progress' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) );
+    } );

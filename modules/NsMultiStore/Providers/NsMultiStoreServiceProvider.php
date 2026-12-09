@@ -3,6 +3,7 @@
 namespace Modules\NsMultiStore\Providers;
 
 use App\Classes\Hook;
+use App\Crud\ProductCrud;
 use App\Events\CrudHookEvent;
 use App\Models\Customer;
 use App\Models\CustomerAccountHistory;
@@ -11,11 +12,11 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\UserRoleRelation;
 use App\Services\Helper;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
 use Modules\NsMultiStore\Console\Commands\FlushStoreAdminPermissionsCommand;
@@ -94,6 +95,14 @@ class NsMultiStoreServiceProvider extends ServiceProvider
          */
         Event::listen( CrudHookEvent::class, [ ProductCrudFilter::class, 'joinAndFilterProducts' ] );
 
+        Hook::addFilter( ProductCrud::class . '@getHeaderButtons', function ( array $buttons ): array {
+            if ( ns()->allowedTo( 'nexopos.import.products' ) ) {
+                $buttons[] = 'nsProductImportButton';
+            }
+
+            return $buttons;
+        }, 10 );
+
         /**
          * After product creation: if global product, create store_products records for all stores.
          * Note: filterPostInputs is handled in ProductCrud::filterPostInputs() to run before Hook::filter.
@@ -111,7 +120,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                         [ 'store_id' => $storeId, 'product_id' => $product->id ],
                         [
                             'is_active' => true,
-                            'quantity'  => 0,
+                            'quantity' => 0,
                             'author_id' => $authorId,
                         ]
                     );
@@ -145,7 +154,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                         [ 'store_id' => $storeId, 'product_id' => $product->id ],
                         [
                             'is_active' => true,
-                            'quantity'  => 0,
+                            'quantity' => 0,
                             'author_id' => $authorId,
                         ]
                     );
@@ -203,9 +212,9 @@ class NsMultiStoreServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-	
-	$this->loadMigrationsFrom( __DIR__ . '/../Migrations' );
-	
+
+        $this->loadMigrationsFrom( __DIR__ . '/../Migrations' );
+
         /**
          * Member business rules are applied through model events, so every
          * entry point (dashboard CRUD, POS, API) keeps the same behaviour.
@@ -256,7 +265,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                 if ( ! $user instanceof User ) {
                     Log::info( 'NsMultiStore: CLI modified protected store fields', [
                         'store_id' => $store->id,
-                        'fields'   => $attempted,
+                        'fields' => $attempted,
                     ] );
 
                     return;
@@ -271,9 +280,9 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                 }
 
                 Log::warning( 'NsMultiStore: protected store fields reverted', [
-                    'user_id'  => $user->id,
+                    'user_id' => $user->id,
                     'store_id' => $store->id,
-                    'fields'   => $attempted,
+                    'fields' => $attempted,
                 ] );
             } );
         }
@@ -376,9 +385,9 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                     StoreProduct::firstOrCreate(
                         [ 'store_id' => $storeId, 'product_id' => $product->id ],
                         [
-                            'is_active'  => true,
-                            'quantity'   => 0,
-                            'author_id'  => Auth::id(),
+                            'is_active' => true,
+                            'quantity' => 0,
+                            'author_id' => Auth::id(),
                         ]
                     );
                 }
@@ -387,7 +396,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                     'NsMultiStore: failed to auto-publish global product',
                     [
                         'product_id' => $product->id,
-                        'error'      => $e->getMessage(),
+                        'error' => $e->getMessage(),
                     ]
                 );
             }

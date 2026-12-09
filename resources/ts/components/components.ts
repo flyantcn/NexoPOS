@@ -44,6 +44,7 @@ import nsTabs               from  './ns-tabs.vue';
 import nsTabsItem           from  './ns-tabs-item.vue';
 import nsTextarea           from  './ns-textarea.vue';
 import nsReorderButton      from  './ns-reorder-button.vue';
+import nsProductImportButton from './ns-product-import-button.vue';
 import nsWidgetLayoutSelector from './ns-widget-layout-selector.vue';
 
 export { 
@@ -80,6 +81,7 @@ export {
     nsSelectAudio, 
     nsAvatar, 
     nsReorderButton,
+    nsProductImportButton,
     nsDaterangePicker,
     nsNotice, 
     nsPaginate, 

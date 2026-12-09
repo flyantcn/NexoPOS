@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Listeners;
+namespace Modules\NsMultiStore\Listeners;
 
 use App\Crud\OrderCrud;
 use App\Crud\ProductAdjustmentCrud;
@@ -25,7 +25,8 @@ class RenderCrudTableFooterEventListener
     {
         match ( $event->instance::class ) {
             OrderCrud::class => $event->output->addView( 'pages.dashboard.orders.footer' ),
-            ProductCrud::class => $event->output->addView( 'pages.dashboard.products.quantity-popup' ),
+            ProductCrud::class => $event->output
+                ->addView( 'pages.dashboard.products.quantity-popup' ),
             ProductHistoryCrud::class => $event->output->addView( 'pages.dashboard.products.history' ),
             ProductAdjustmentCrud::class => $event->output->addView( 'pages.dashboard.products.adjustment-details-popup' ),
             default => null,

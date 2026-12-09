@@ -1,0 +1,776 @@
+<?php
+
+namespace Modules\NsMultiStore\Tests\Feature;
+
+use App\Models\Permission;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductUnitQuantity;
+use App\Models\Role;
+use App\Models\TaxGroup;
+use App\Models\Unit;
+use App\Models\UnitGroup;
+use App\Models\User;
+use App\Models\UserRoleRelation;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Modules\NsMultiStore\Models\Store;
+use Modules\NsMultiStore\Models\StoreProduct;
+use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
+use Modules\NsMultiStore\Services\ProductImportService;
+use Tests\TestCase;
+
+class ProductImportTest extends TestCase
+{
+    protected int $authorId;
+
+    protected array $existingStoreIds = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        try {
+            Artisan::call( 'modules:migrate', [ 'moduleNamespace' => 'NsMultiStore' ] );
+        } catch ( \Throwable $e ) {
+            // static test database may already hold the module tables
+        }
+
+        Permission::firstOrCreate(
+            [ 'namespace' => 'nexopos.import.products' ],
+            [ 'name' => 'Import Products', 'description' => 'Test permission.' ]
+        );
+
+        ns()->registerGatePermissions();
+
+        $admin = User::whereHas( 'roles', fn ( $query ) => $query->where( 'namespace', Role::ADMIN ) )->first();
+
+        if ( ! $admin instanceof User ) {
+            $attributes = User::factory()->raw();
+            unset( $attributes[ 'email_verified_at' ] );
+            $attributes[ 'username' ] = 'import-admin-' . uniqid();
+            $admin = User::forceCreate( $attributes );
+
+            $relation = new UserRoleRelation;
+            $relation->user_id = $admin->id;
+            $relation->role_id = Role::namespace( Role::ADMIN )->id;
+            $relation->save();
+        }
+
+        $this->authorId = (int) $admin->id;
+        $this->actingAs( $admin );
+
+        if ( UnitGroup::count() === 0 ) {
+            UnitGroup::factory()->create();
+        }
+
+        if ( Unit::count() === 0 ) {
+            Unit::factory()->create( [
+                'group_id' => UnitGroup::first()->id,
+                'base_unit' => true,
+            ] );
+        }
+
+        if ( TaxGroup::count() === 0 ) {
+            TaxGroup::factory()->create();
+        }
+
+        $this->existingStoreIds = Store::query()->pluck( 'id' )->all();
+        $this->cleanImportedProducts();
+
+        Storage::fake( 'public' );
+    }
+
+    protected function tearDown(): void
+    {
+        $this->cleanImportedProducts();
+
+        $newStoreIds = array_diff( Store::query()->pluck( 'id' )->all(), $this->existingStoreIds );
+
+        if ( ! empty( $newStoreIds ) ) {
+            try {
+                StoreProduct::withoutGlobalScopes()->whereIn( 'store_id', $newStoreIds )->delete();
+                Store::query()->whereIn( 'id', $newStoreIds )->delete();
+            } catch ( \Throwable $e ) {
+                // static database may hold relations on these stores
+            }
+        }
+
+        NsMultiStoreServiceProvider::resetScopeBeforeUpdate();
+
+        parent::tearDown();
+    }
+
+    private function cleanImportedProducts(): void
+    {
+        $ids = Product::withoutGlobalScopes()
+            ->where( 'name', 'like', '导入商品-%' )
+            ->pluck( 'id' )
+            ->all();
+
+        if ( empty( $ids ) ) {
+            return;
+        }
+
+        StoreProduct::withoutGlobalScopes()->whereIn( 'product_id', $ids )->delete();
+        ProductUnitQuantity::withoutGlobalScopes()->whereIn( 'product_id', $ids )->delete();
+        Product::withoutGlobalScopes()->whereIn( 'id', $ids )->delete();
+    }
+
+    private function categoryId(): int
+    {
+        return ProductCategory::factory()->create()->id;
+    }
+
+    /**
+     * @param array $rows each row is an associative array of csv columns
+     */
+    private function writeCsv( array $rows, bool $withBom = false ): string
+    {
+        $columns = array_keys( $rows[ 0 ] );
+        $path = 'imports/test-' . uniqid() . '.csv';
+        $absolute = Storage::disk( 'public' )->path( $path );
+
+        if ( ! is_dir( dirname( $absolute ) ) ) {
+            mkdir( dirname( $absolute ), 0755, true );
+        }
+
+        $handle = fopen( $absolute, 'w' );
+
+        if ( $withBom ) {
+            fwrite( $handle, "\xEF\xBB\xBF" );
+        }
+
+        fputcsv( $handle, $columns );
+
+        foreach ( $rows as $row ) {
+            fputcsv( $handle, array_map(
+                fn ( $column ) => $row[ $column ] ?? '',
+                $columns
+            ) );
+        }
+
+        fclose( $handle );
+
+        return $path;
+    }
+
+    /**
+     * Write a CSV in a non-UTF-8 encoding to exercise upload normalization.
+     */
+    private function writeEncodedCsv( array $rows, string $encoding ): string
+    {
+        $columns = array_keys( $rows[ 0 ] );
+        $handle = fopen( 'php://temp', 'w+' );
+
+        fputcsv( $handle, $columns );
+
+        foreach ( $rows as $row ) {
+            fputcsv( $handle, array_map(
+                fn ( $column ) => $row[ $column ] ?? '',
+                $columns
+            ) );
+        }
+
+        rewind( $handle );
+        $content = stream_get_contents( $handle );
+        fclose( $handle );
+
+        $converted = iconv( 'UTF-8', $encoding, $content );
+
+        $path = 'imports/test-' . uniqid() . '.csv';
+        Storage::disk( 'public' )->put( $path, $converted );
+
+        return $path;
+    }
+
+    private function validRow( int $suffix = 1 ): array
+    {
+        return [
+            'name' => '导入商品-' . $suffix,
+            'category_id' => $this->categoryId(),
+            'unit_group' => UnitGroup::first()->id,
+            'unit_id' => Unit::first()->id,
+            'sale_price' => '12.50',
+            'barcode_type' => 'code128',
+            'barcode' => 'IMPORT-BC-' . uniqid(),
+            'sku' => 'IMPORT-SKU-' . uniqid(),
+            'quantity' => '7',
+        ];
+    }
+
+    private function import( string $path, string $scope, ?int $storeId, ?string $progressKey = null ): array
+    {
+        return app( ProductImportService::class )->import(
+            $path,
+            $scope,
+            $storeId,
+            $this->authorId,
+            $this->authorId,
+            $progressKey
+        );
+    }
+
+    public function test_import_sets_scope_store_author_and_both_inventories(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $result = $this->import( $this->writeCsv( [ $this->validRow() ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-1' )->firstOrFail();
+
+        $this->assertSame( 'store', $product->scope );
+        $this->assertSame( $store->id, (int) $product->store_id );
+        $this->assertSame( $this->authorId, (int) $product->author_id );
+
+        $unitQuantity = ProductUnitQuantity::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->firstOrFail();
+
+        $storeProduct = StoreProduct::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->firstOrFail();
+
+        $this->assertEquals( 7, $unitQuantity->quantity );
+        $this->assertEquals( 7, $storeProduct->quantity );
+        $this->assertSame( $store->id, (int) $storeProduct->store_id );
+    }
+
+    public function test_import_skips_bad_rows_and_writes_fixed_format_error_csv(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $valid = $this->validRow();
+        $invalid = $this->validRow( 2 );
+        $invalid[ 'category_id' ] = 999999;
+
+        $result = $this->import( $this->writeCsv( [ $valid, $invalid ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertNotNull( $result[ 'errorCsvHash' ] );
+
+        $errorPath = 'imports/errors/product-import-' . $result[ 'errorCsvHash' ] . '.csv';
+        $this->assertTrue( Storage::disk( 'public' )->exists( $errorPath ) );
+
+        $lines = array_values( array_filter( explode( "\n", Storage::disk( 'public' )->get( $errorPath ) ) ) );
+        $header = str_getcsv( $lines[ 0 ] );
+
+        $this->assertSame( [ '行号', '列名', '原始值', '错误原因' ], array_slice( $header, 0, 4 ) );
+        $this->assertStringContainsString( 'category_id', $lines[ 1 ] );
+    }
+
+    public function test_import_rejects_csv_missing_required_columns(): void
+    {
+        $row = $this->validRow();
+        unset( $row[ 'unit_id' ] );
+
+        $this->expectException( \Exception::class );
+
+        $this->import( $this->writeCsv( [ $row ] ), 'store', 1 );
+    }
+
+    public function test_import_strips_bom_and_accepts_utf8_content(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $result = $this->import( $this->writeCsv( [ $this->validRow() ], true ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+        $this->assertNotNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-1' )->first() );
+    }
+
+    public function test_import_page_is_forbidden_without_import_permission(): void
+    {
+        $attributes = User::factory()->raw();
+        unset( $attributes[ 'email_verified_at' ] );
+        $attributes[ 'username' ] = 'no-import-permission-' . uniqid();
+
+        $user = User::forceCreate( $attributes );
+
+        $relation = new UserRoleRelation;
+        $relation->user_id = $user->id;
+        $relation->role_id = Role::namespace( Role::USER )->id;
+        $relation->save();
+
+        $this->actingAs( $user );
+
+        $this->get( ns()->url( '/dashboard/products/import' ) )->assertStatus( 403 );
+    }
+
+    /**
+     * 模块路由 middleware 已与核心 web-base.php 对齐（Authenticate +
+     * HandleCommonRoutesMiddleware + ClearRequestCache），未登录统一跳登录页。
+     */
+    public function test_guest_access_to_import_page_redirects_to_login(): void
+    {
+        Auth::logout();
+        $this->app[ 'auth' ]->forgetGuards();
+
+        $response = $this->get( ns()->url( '/dashboard/products/import' ) );
+
+        $response->assertStatus( 302 );
+        $this->assertStringContainsString(
+            '/sign-in',
+            (string) $response->headers->get( 'Location' )
+        );
+    }
+
+    public function test_guest_access_to_my_store_page_redirects_to_login(): void
+    {
+        Auth::logout();
+        $this->app[ 'auth' ]->forgetGuards();
+
+        $response = $this->get( ns()->url( '/dashboard/multistore/my-store' ) );
+
+        $response->assertStatus( 302 );
+        $this->assertStringContainsString(
+            '/sign-in',
+            (string) $response->headers->get( 'Location' )
+        );
+    }
+
+    /**
+     * 导入 API 中间件已与核心 api-base.php 对齐（auth:sanctum），
+     * 未登录行为与核心 POST /api/products 一致，返回 401。
+     */
+    public function test_guest_import_api_returns_unauthorized(): void
+    {
+        Auth::logout();
+        $this->app[ 'auth' ]->forgetGuards();
+
+        $this->postJson( '/api/products/import/upload', [] )->assertStatus( 401 );
+    }
+
+    public function test_platform_import_does_not_duplicate_store_products(): void
+    {
+        $stores = Store::factory()->count( 2 )->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $storeIds = $stores->pluck( 'id' )->all();
+
+        $result = $this->import( $this->writeCsv( [ $this->validRow() ] ), 'platform', null );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-1' )->firstOrFail();
+        $rows = StoreProduct::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->whereIn( 'store_id', $storeIds )
+            ->get();
+
+        $this->assertSame( 'platform', $product->scope );
+        $this->assertNull( $product->store_id );
+        $this->assertCount( 2, $rows );
+
+        $unitQuantity = ProductUnitQuantity::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->firstOrFail();
+
+        $this->assertEquals( 7, $unitQuantity->quantity );
+
+        foreach ( $rows as $row ) {
+            $this->assertEquals( 0, $row->quantity );
+        }
+
+        foreach ( $storeIds as $storeId ) {
+            $this->assertSame(
+                1,
+                StoreProduct::withoutGlobalScopes()
+                    ->where( 'product_id', $product->id )
+                    ->where( 'store_id', $storeId )
+                    ->count(),
+                'Each store should have exactly one store_product row.'
+            );
+        }
+    }
+
+    public function test_platform_import_quantity_only_writes_core_inventory(): void
+    {
+        $stores = Store::factory()->count( 2 )->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $storeIds = $stores->pluck( 'id' )->all();
+
+        $row = $this->validRow();
+        $row[ 'name' ] = '导入商品-平台库存';
+        $row[ 'quantity' ] = '100';
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'platform', null );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-平台库存' )->firstOrFail();
+
+        $unitQuantity = ProductUnitQuantity::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->firstOrFail();
+
+        $this->assertEquals( 100, $unitQuantity->quantity );
+
+        $storeProducts = StoreProduct::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->whereIn( 'store_id', $storeIds )
+            ->get();
+
+        $this->assertCount( 2, $storeProducts );
+
+        foreach ( $storeProducts as $storeProduct ) {
+            $this->assertEquals( 0, $storeProduct->quantity );
+        }
+    }
+
+    public function test_import_accepts_chinese_template_headers_with_required_markers(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow();
+        $categoryName = '导入分类-模板-' . uniqid();
+
+        ProductCategory::factory()->create( [
+            'name' => $categoryName,
+            'parent_id' => null,
+        ] );
+
+        $row[ 'category_id' ] = $categoryName;
+        $row[ 'unit_group' ] = '导入单位组-模板-' . uniqid();
+        $row[ 'unit_id' ] = '导入单位-模板-' . uniqid();
+
+        $chineseRow = [];
+
+        foreach ( $row as $column => $value ) {
+            $header = ProductImportService::COLUMN_LABELS[ $column ]
+                . ( in_array( $column, ProductImportService::REQUIRED_COLUMNS, true ) ? '*' : '' );
+
+            $chineseRow[ $header ] = $value;
+        }
+
+        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+        $this->assertNotNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-1' )->first() );
+    }
+
+    public function test_import_counts_blank_required_values_as_failed(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 9 );
+
+        foreach ( [ 'category_id', 'unit_group', 'unit_id', 'barcode' ] as $column ) {
+            $row[ $column ] = '';
+        }
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 0, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-9' )->first() );
+    }
+
+    public function test_import_creates_references_from_chinese_name_columns(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 30 );
+        $categoryName = '导入分类-' . uniqid();
+        $groupName = '导入单位组-' . uniqid();
+        $unitName = '导入单位-' . uniqid();
+        $category = ProductCategory::factory()->create( [
+            'name' => $categoryName,
+            'parent_id' => null,
+        ] );
+
+        $row[ 'category_id' ] = $categoryName;
+        $row[ 'unit_group' ] = $groupName;
+        $row[ 'unit_id' ] = $unitName;
+
+        $chineseRow = [];
+
+        foreach ( $row as $column => $value ) {
+            $header = ProductImportService::COLUMN_LABELS[ $column ]
+                . ( in_array( $column, ProductImportService::REQUIRED_COLUMNS, true ) ? '*' : '' );
+
+            $chineseRow[ $header ] = $value;
+        }
+
+        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $group = UnitGroup::withoutGlobalScopes()->where( 'name', $groupName )->firstOrFail();
+        $unit = Unit::withoutGlobalScopes()->where( 'name', $unitName )->firstOrFail();
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-30' )->firstOrFail();
+        $unitQuantity = ProductUnitQuantity::withoutGlobalScopes()
+            ->where( 'product_id', $product->id )
+            ->firstOrFail();
+
+        $this->assertSame( $category->id, (int) $product->category_id );
+        $this->assertSame( $group->id, (int) $unit->group_id );
+        $this->assertSame( $unit->id, (int) $unitQuantity->unit_id );
+    }
+
+    public function test_import_converts_gb18030_csv_to_utf8(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 31 );
+        $row[ 'name' ] = '导入商品-GB18030';
+        $row[ 'description' ] = '中文描述';
+
+        $result = $this->import( $this->writeEncodedCsv( [ $row ], 'GB18030' ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-GB18030' )->firstOrFail();
+
+        $this->assertSame( '中文描述', $product->description );
+    }
+
+    public function test_import_reports_error_reasons_and_downloads_error_csv(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 32 );
+        $row[ 'category_id' ] = 999999;
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 0, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertNotEmpty( $result[ 'errors' ] );
+        $this->assertSame( 'category_id', $result[ 'errors' ][ 0 ][ 'column' ] );
+        $this->assertNotSame( '', trim( (string) $result[ 'errors' ][ 0 ][ 'reason' ] ) );
+
+        $errorPath = 'imports/errors/product-import-' . $result[ 'errorCsvHash' ] . '.csv';
+        $this->assertStringContainsString(
+            $result[ 'errors' ][ 0 ][ 'reason' ],
+            Storage::disk( 'public' )->get( $errorPath )
+        );
+
+        $response = $this->get( ns()->url( '/dashboard/products/import/errors/' . $result[ 'errorCsvHash' ] ) );
+
+        $response->assertOk();
+        $this->assertStringContainsString( 'text/csv', (string) $response->headers->get( 'Content-Type' ) );
+        $this->assertStringContainsString(
+            $result[ 'errors' ][ 0 ][ 'reason' ],
+            $response->streamedContent()
+        );
+    }
+
+    public function test_import_writes_progress_cache(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $token = 'progress-' . uniqid();
+
+        $this->import( $this->writeCsv( [ $this->validRow( 33 ) ] ), 'store', $store->id, $token );
+
+        $state = Cache::get( 'product-import-progress:' . $token );
+
+        $this->assertIsArray( $state );
+        $this->assertSame( 'done', $state[ 'status' ] );
+        $this->assertSame( 1, $state[ 'processed' ] );
+        $this->assertSame( 1, $state[ 'total' ] );
+        $this->assertSame( 1, $state[ 'success' ] );
+        $this->assertSame( 0, $state[ 'failed' ] );
+    }
+
+    public function test_progress_api_returns_cached_state(): void
+    {
+        $token = 'api-progress-' . uniqid();
+
+        Cache::put( 'product-import-progress:' . $token, [
+            'status' => 'running',
+            'processed' => 2,
+            'total' => 10,
+        ], now()->addMinutes( 5 ) );
+
+        $this->getJson( '/api/products/import/progress/' . $token )
+            ->assertOk()
+            ->assertJsonPath( 'status', 'success' )
+            ->assertJsonPath( 'data.status', 'running' )
+            ->assertJsonPath( 'data.processed', 2 )
+            ->assertJsonPath( 'data.total', 10 );
+    }
+
+    public function test_template_download_uses_chinese_headers_and_expected_filename(): void
+    {
+        $response = $this->get( ns()->url( '/dashboard/products/import/template' ) );
+
+        $response->assertOk();
+
+        $content = $response->streamedContent();
+
+        $this->assertStringStartsWith( "\xEF\xBB\xBF", $content );
+
+        $headers = str_getcsv( ltrim( explode( "\n", $content )[ 0 ], "\xEF\xBB\xBF" ) );
+
+        $this->assertSame( ProductImportService::templateHeaders(), $headers );
+
+        $disposition = (string) $response->headers->get( 'Content-Disposition' );
+
+        $this->assertTrue(
+            str_contains( $disposition, '商品导入模版.csv' )
+            || str_contains( $disposition, rawurlencode( '商品导入模版.csv' ) )
+        );
+    }
+
+    public function test_repeated_import_skips_existing_products_by_barcode(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 40 );
+        $row[ 'barcode' ] = '6901234567890';
+
+        $path = $this->writeCsv( [ $row ] );
+
+        $first = $this->import( $path, 'store', $store->id );
+        $second = $this->import( $path, 'store', $store->id );
+
+        $this->assertSame( 1, $first[ 'success' ] );
+        $this->assertSame( 0, $second[ 'success' ] );
+        $this->assertSame( 1, $second[ 'skipped' ] );
+        $this->assertSame( 0, $second[ 'failed' ] );
+        $this->assertSame( 'barcode', $second[ 'skippedRows' ][ 0 ][ 'column' ] );
+        $this->assertSame(
+            1,
+            Product::withoutGlobalScopes()->where( 'name', '导入商品-40' )->count()
+        );
+    }
+
+    public function test_barcode_type_is_optional_and_inferred_from_barcode(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 41 );
+        $row[ 'barcode' ] = '6901234567892';
+        unset( $row[ 'barcode_type' ] );
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-41' )->firstOrFail();
+
+        $this->assertSame( 'ean13', $product->barcode_type );
+    }
+
+    public function test_import_matches_second_level_category_with_parent_name(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 42 );
+        $parentName = '一级分类-' . uniqid();
+        $childName = '二级分类-' . uniqid();
+
+        $parent = ProductCategory::factory()->create( [
+            'name' => $parentName,
+            'parent_id' => null,
+        ] );
+        $child = ProductCategory::factory()->create( [
+            'name' => $childName,
+            'parent_id' => $parent->id,
+        ] );
+
+        $row[ 'category_id' ] = $childName;
+        $row[ 'parent_category_name' ] = $parentName;
+
+        $chineseRow = [];
+
+        foreach ( $row as $column => $value ) {
+            $header = ProductImportService::COLUMN_LABELS[ $column ]
+                . ( in_array( $column, ProductImportService::REQUIRED_COLUMNS, true ) ? '*' : '' );
+
+            $chineseRow[ $header ] = $value;
+        }
+
+        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-42' )->firstOrFail();
+
+        $this->assertSame( $child->id, (int) $product->category_id );
+    }
+
+    public function test_import_rejects_missing_category_without_creating_it(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 43 );
+        $missingName = '不存在的分类-' . uniqid();
+
+        $row[ 'category_id' ] = $missingName;
+
+        $chineseRow = [];
+
+        foreach ( $row as $column => $value ) {
+            $header = ProductImportService::COLUMN_LABELS[ $column ]
+                . ( in_array( $column, ProductImportService::REQUIRED_COLUMNS, true ) ? '*' : '' );
+
+            $chineseRow[ $header ] = $value;
+        }
+
+        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id );
+
+        $this->assertSame( 0, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertStringContainsString( '不存在', $result[ 'errors' ][ 0 ][ 'reason' ] );
+        $this->assertNull( ProductCategory::withoutGlobalScopes()->where( 'name', $missingName )->first() );
+    }
+
+    public function test_conflicting_sku_gets_numbered_suffix_and_notice(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $sku = 'DUP-SKU-' . uniqid();
+
+        $first = $this->validRow( 44 );
+        $first[ 'sku' ] = $sku;
+        $first[ 'barcode' ] = '6900000000001';
+
+        $second = $this->validRow( 45 );
+        $second[ 'sku' ] = $sku;
+        $second[ 'barcode' ] = '6900000000002';
+
+        $firstResult = $this->import( $this->writeCsv( [ $first ] ), 'store', $store->id );
+        $secondResult = $this->import( $this->writeCsv( [ $second ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $firstResult[ 'success' ] );
+        $this->assertSame( 1, $secondResult[ 'success' ] );
+        $this->assertSame( 0, $secondResult[ 'skipped' ] );
+        $this->assertSame( 0, $secondResult[ 'failed' ] );
+        $this->assertCount( 1, $secondResult[ 'notices' ] );
+        $this->assertSame( 'sku', $secondResult[ 'notices' ][ 0 ][ 'column' ] );
+        $this->assertStringContainsString( $sku . '-2', $secondResult[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-45' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $secondProduct->sku );
+
+        $errorPath = 'imports/errors/product-import-' . $secondResult[ 'errorCsvHash' ] . '.csv';
+
+        $this->assertStringContainsString( $sku . '-2', Storage::disk( 'public' )->get( $errorPath ) );
+    }
+
+    public function test_conflicting_sku_across_stores_gets_numbered_suffix(): void
+    {
+        $firstStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $secondStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $sku = 'CROSS-STORE-SKU-' . uniqid();
+
+        $first = $this->validRow( 46 );
+        $first[ 'sku' ] = $sku;
+        $first[ 'barcode' ] = '6900000000003';
+
+        $second = $this->validRow( 47 );
+        $second[ 'sku' ] = $sku;
+        $second[ 'barcode' ] = '6900000000004';
+
+        $firstResult = $this->import( $this->writeCsv( [ $first ] ), 'store', $firstStore->id );
+        $secondResult = $this->import( $this->writeCsv( [ $second ] ), 'store', $secondStore->id );
+
+        $this->assertSame( 1, $firstResult[ 'success' ] );
+        $this->assertSame( 1, $secondResult[ 'success' ] );
+        $this->assertSame( 0, $secondResult[ 'failed' ] );
+        $this->assertCount( 1, $secondResult[ 'notices' ] );
+        $this->assertStringContainsString( $sku . '-2', $secondResult[ 'notices' ][ 0 ][ 'reason' ] );
+
+        $secondProduct = Product::withoutGlobalScopes()->where( 'name', '导入商品-47' )->firstOrFail();
+
+        $this->assertSame( $sku . '-2', $secondProduct->sku );
+    }
+}

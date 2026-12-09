@@ -1,12 +1,19 @@
 <?php
 
+use App\Http\Middleware\Authenticate;
+use App\Http\Middleware\ClearRequestCacheMiddleware;
+use App\Http\Middleware\HandleCommonRoutesMiddleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\StoreController;
 use Modules\NsMultiStore\Http\Controllers\StoreEmployeeController;
 use Modules\NsMultiStore\Http\Controllers\UserStoreController;
 
 Route::middleware( [
+    Authenticate::class,
+    HandleCommonRoutesMiddleware::class,
+    ClearRequestCacheMiddleware::class,
     SubstituteBindings::class,
 ] )->group( function (): void {
     Route::get( '/dashboard/multistore/stores', [ StoreController::class, 'listStores' ] )
@@ -38,4 +45,13 @@ Route::middleware( [
 
     Route::get( '/dashboard/multistore/users-stores/edit/{relation}', [ UserStoreController::class, 'editUserStore' ] )
         ->name( ns()->routeName( 'ns.multistore.users-stores.edit' ) );
+
+    Route::get( '/dashboard/products/import', [ ProductImportController::class, 'showImportPage' ] )
+        ->name( ns()->routeName( 'ns.dashboard.products.import' ) );
+
+    Route::get( '/dashboard/products/import/template', [ ProductImportController::class, 'downloadTemplate' ] )
+        ->name( ns()->routeName( 'ns.dashboard.products.import-template' ) );
+
+    Route::get( '/dashboard/products/import/errors/{hash}', [ ProductImportController::class, 'downloadErrors' ] )
+        ->name( ns()->routeName( 'ns.dashboard.products.import-errors' ) );
 } );

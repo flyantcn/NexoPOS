@@ -367,6 +367,20 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 - Always use `search-docs` before making code changes. Do not skip this step. It returns version-specific docs based on installed packages automatically.
 - Pass a `packages` array to scope results when you know which packages are relevant.
 - Use multiple broad, topic-based queries: `['rate limiting', 'routing rate limiting', 'routing']`. Expect the most relevant results first.
+
+## Product import temporary files
+
+- 商品导入临时文件无自动清理：上传的原始 CSV 存 `storage/app/public/imports/{hash}.csv`，错误 CSV 存 `storage/app/public/imports/errors/product-import-{hash}.csv`（Cache key `product-import-errors:{hash}` 7 天过期，但文件不会自动删除）。后续加定时任务清理。
+- 商品导入分类隔离风险：`nexopos_products_categories` 没有 `store_id` / `scope`，分类是全局共享；导入按名称严格匹配且**不自动创建**，一级分类限定 `parent_id IS NULL OR parent_id = 0`，二级分类限定 `parent_id = 一级分类ID`；重名时按 `id` 升序取第一条。
+- SKU 全局唯一，跨店不能重复：核心 `ProductService::getProductUsingSKU()` 在 queue worker（CLI）中经 `StoreScope` 放行全表查询，超过 50 行的导入会走队列；`ProductImportService::resolveSku()` 因此按全局查重，冲突时自动加 `-2`、`-3` 后缀并在导入结果/错误 CSV 中给出可见提示。
+- **SKU 全局唯一目前只在导入层强制**：ProductImportService::resolveSku() 用 withoutGlobalScopes 做全局查重，冲突加 -2/-3 后缀。但核心 Web 创建路径（ProductService::getProductUsingSKU）受 StoreScope 过滤，跨店相同 SKU 可能被允许。导入层与核心层行为不一致，后续若要做系统级 SKU 全局唯一，需评估核心 ProductService 的 StoreScope 影响。
+- `resources/ts/components/ns-product-import-button.vue` 硬编码了 `/dashboard/products/import`；改导入路由时必须同步改该 Vue 组件，否则工具栏入口仍指向旧地址。
+
+## 运维坑：pts/0 形态 queue:work 反复重生
+
+- `ps aux` 里看到 `php artisan queue:work` 带 `pts/0` 且 kill 后 PID 变化、形态不变，通常是 podman 容器 worker（`nexopos-worker` / `nexopos-prod-worker`）的 `conmon --full-attach -t` 伪终端表现，不是宿主机 wrapper 循环。
+- 排查顺序：`pstree -p <pid>` → `ps -o pid,ppid,user,tty,cmd -p <pid>`；若 PPID 是 `conmon`，用 `podman ps --format '{{.Names}} {{.Pid}}'` 对上容器名，**不要盲目反复 kill 宿主机 PID**。
+- 这类 worker 用 dev .env（mysql jobs 表），不写 `tests/database.sqlite`，不阻塞测试库重建；真正常见损坏原因是 PHPUnit 并发或中断。重建前只需确认 `ps aux | grep -E 'phpunit|multistore\.xml' | grep -v grep` 为空。
 - Do not add package names to queries because package info is already shared. Use `test resource table`, not `filament 4 test resource table`.
 
 ### Search Syntax
