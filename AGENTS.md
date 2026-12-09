@@ -377,6 +377,11 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 - chain 商品不支持门店覆盖：门店/连锁导入的条码判重仍按 `StoreScope` 可见范围包含 chain 商品，命中同条码即跳过；SKU 预检范围与条码判重一致：本店私有商品 + 所有 platform 商品 + 连锁体系内 chain 商品（`store_id IN visible_store_ids`）。platform 超管导入只查 platform 商品。
 - `resources/ts/components/ns-product-import-button.vue` 硬编码了 `/dashboard/products/import`；改导入路由时必须同步改该 Vue 组件，否则工具栏入口仍指向旧地址。
 
+## 本轮验证记录与遗留待办
+
+- `RenderCrudTableFooterEventListener` 是核心 Listener：`app/Listeners/RenderCrudTableFooterEventListener.php` 必须保留。曾误迁到 `modules/NsMultiStore/Listeners/`，导致模块禁用时订单 footer、商品数量弹窗、商品历史、库存调整详情消失。多店铺功能增强不应把核心 Listener 搬进模块；正确做法是核心保留，模块如需扩展则新建独立 Listener 监听同一事件。
+- SKU/barcode 查重范围随上下文变化：导入层已统一按可见范围（本店 + platform + chain）处理；核心 Web 路径仍受 `StoreScope` 影响，后续做架构调整统一。
+
 ## 运维坑：pts/0 形态 queue:work 反复重生
 
 - `ps aux` 里看到 `php artisan queue:work` 带 `pts/0` 且 kill 后 PID 变化、形态不变，通常是 podman 容器 worker（`nexopos-worker` / `nexopos-prod-worker`）的 `conmon --full-attach -t` 伪终端表现，不是宿主机 wrapper 循环。
