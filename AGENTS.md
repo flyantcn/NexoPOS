@@ -132,6 +132,55 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 - try-catch + `Log::error` 兜底，上架失败不阻塞商品创建
 - 历史孤儿商品用 `ns-multistore:sync-global-products` 回填
 
+## 第二期 B 方案：分类隔离决策（Step 1 固化）
+
+状态：2026-12-10 已固化 10 项拍板；本步只写文档，不改代码、不 migrate、不 commit。Step 2 等待用户对隐藏问题 1（店长删除权限）最终拍板。
+
+### 已拍板的 10 项决策
+
+1. 平台商品分类下拉：仅显示 `store_id IS NULL` 的公共分类。
+2. 店铺商品分类下拉：`store_id IS NULL OR store_id = current_store_id`。
+3. 店长建分类的 `store_id`：`filterPostInputs()` + 模型 `creating` 事件双保险。
+4. PUT 编辑冻结 `store_id`，忽略前端传值。
+5. 平台公共分类由应用层禁止重名；DB 索引 `(store_id, parent_id, name)` 仅用于加速查询，非唯一。
+6. 现有 10 条分类全部回填 `store_id = NULL`（平台公共）。
+7. 店长不能编辑/删除平台公共分类。
+8. chain 分类本期不做。
+9. 导入解析去掉 `withoutGlobalScopes()`，只命中公共分类 + 当前店私有分类。
+10. CLI/queue 创建分类默认 `store_id = NULL`。
+
+### 隐藏问题 1：店长删除自有分类（待用户最终拍板）
+
+推荐方案 A：恢复店长 `nexopos.delete.categories` 权限，但写入归属守卫。
+
+- 第一阶段已撤销该权限（`modules/NsMultiStore/Migrations/2026_12_10_000100_revoke_store_admin_category_delete_permission.php`）。仅改 `database/permissions/store-admin-role.php` 不足以影响已有数据库，必须新增 migration 重新授予权限并清 `ns-all-permissions-{user_id}` 缓存；`down()` 再撤销。
+- `ProductCategoryCrud::beforeDelete()`：店长只能删 `store_id = current_store_id` 的分类；公共分类或其他店分类抛 `NotAllowedException`（CRUD 映射 403）。
+- 有商品引用时拒绝删除：先 `Product::withoutGlobalScopes()->where( 'category_id', $id )->count()`，按用户要求提示“该分类下有 N 个商品，请先移动商品”。
+- `ProductCategory::setDependencies()` 已声明 `Product` 与 `self` 依赖，`NsDependable::delete()` 会拦截有依赖的删除，但通用文案不含精确 N；因此在 `beforeDelete()` 主动计数以获得精确提示。
+- `setActions()` 的 delete 按钮仅对 `store_id === current_store_id` 显示；公共分类/其他店分类隐藏按钮。
+- 可选模型 `deleting` 事件兜底，覆盖 MCP/直接 Eloquent 删除路径。
+- 在用户拍板前，不实施 Step 2/3 中任何权限恢复代码。
+
+### 隐藏问题 2：子分类可见性
+
+- Eloquent 关系闭包在查询执行时才解析，不是关系定义时；所以 `subCategories()` 可安全使用读取容器的统一 scope。
+- 新增统一可见范围：`ProductCategory::scopeVisibleToCurrentStore()`。规则：平台超管不过滤；店长 `whereNull( 'store_id' )->orWhere( 'store_id', current_store_id )`；无店铺上下文的 Web 请求返回空集；CLI/queue 仅公共分类。
+- `subCategories()` 关系应用该 scope，POS 的 `with( 'subCategories' )` 自动继承；CRUD 列表、`ProductCategoryService` 子级查询、商品表单下拉共用该 scope，避免多处重复条件。
+- 商品表单下拉需区分场景：`FormInput::searchSelectOptions()` 第 5 个参数 `$query` 会被 `ns-search-select.vue` 拼到 `/api/crud/ns.products-categories` 查询串（`resources/ts/components/ns-search-select.vue:226-238`）。平台商品传 `category_context=platform`（只看公共），店铺商品传 `category_context=store`（公共+本店）；`ProductCategoryCrud::hook()` 读取该参数。
+
+### 隐藏问题 3：边缘调用点
+
+- `CouponCrud.php:282`：优惠券表无 `store_id`/`scope`，`Coupon` 模型也无 `StoreScoped`，当前是平台级；分类下拉只显示公共分类，避免全局券引用店铺私有分类。若未来优惠券改为店铺级，再切到“公共+本店”。
+- `ProductCrudBulkConfig.php:25`：批量编辑作用于商品，必须隔离；改为统一可见范围（公共+本店），不做平台-only。
+- `ReportService.php:781`：`Order` 模型已使用 `StoreScoped`，订单数据已按当前店铺可见；分类查询复用统一可见 scope（超管全量、店长可见范围），防止报表里出现不可见分类名称。
+- MCP：`routes/ai.php:11-12` 使用 `auth:sanctum` + `throttle:mcp`，调用者有用户身份；`UpdateCategoryTool` / `CreateCategoryTool` 当前直接 Eloquent 写入，需改继承 `AuthorizedTool` 并复用可见/写权限守卫，禁止店长改公共或其他店分类。
+- `ProductCategoryService::getUsingName()`：仓库内除定义外无调用点（仅 `TaxService::getUsingName()` 是另一方法），可安全改为“按当前可见范围查找”；无认证上下文时只查公共分类。
+
+### 隐藏问题 4：CLI 创建分类
+
+- `GenerateCategoriesCommand::parentCategory()` 在 CLI 查找 `--parent` 时应只查 `store_id IS NULL` 的公共父分类，避免公共分类挂到某店私有父级下。
+- 创建通过 `ProductCategoryGeneratorService` → `ProductCategoryService::create()`；模型 `creating` 事件按决策 10 兜底 `store_id = NULL`，CLI 不报错。
+
 ## 队列 worker
 
 改代码后重启 worker，否则加载旧代码：
