@@ -134,7 +134,7 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 
 ## 第二期 B 方案：分类隔离决策（Step 1 固化）
 
-状态：2026-12-10 已固化 10 项拍板；本步只写文档，不改代码、不 migrate、不 commit。Step 2 等待用户对隐藏问题 1（店长删除权限）最终拍板。
+状态：2026-12-10 已固化 10 项拍板；隐藏问题 1 已拍板方案 B（专用权限 `nexopos.delete.own-store.categories`）。Step 2 等待执行前 SELECT 二次确认。
 
 ### 已拍板的 10 项决策
 
@@ -149,17 +149,15 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 9. 导入解析去掉 `withoutGlobalScopes()`，只命中公共分类 + 当前店私有分类。
 10. CLI/queue 创建分类默认 `store_id = NULL`。
 
-### 隐藏问题 1：店长删除自有分类（待用户最终拍板）
+### 隐藏问题 1：店长删除自有分类（已拍板方案 B）
 
-推荐方案 A：恢复店长 `nexopos.delete.categories` 权限，但写入归属守卫。
+方案 B：不恢复店长 `nexopos.delete.categories`；新增专用权限 `nexopos.delete.own-store.categories`，仅允许删除 `store_id = current_store_id` 的本店私有分类。
 
-- 第一阶段已撤销该权限（`modules/NsMultiStore/Migrations/2026_12_10_000100_revoke_store_admin_category_delete_permission.php`）。仅改 `database/permissions/store-admin-role.php` 不足以影响已有数据库，必须新增 migration 重新授予权限并清 `ns-all-permissions-{user_id}` 缓存；`down()` 再撤销。
-- `ProductCategoryCrud::beforeDelete()`：店长只能删 `store_id = current_store_id` 的分类；公共分类或其他店分类抛 `NotAllowedException`（CRUD 映射 403）。
-- 有商品引用时拒绝删除：先 `Product::withoutGlobalScopes()->where( 'category_id', $id )->count()`，按用户要求提示“该分类下有 N 个商品，请先移动商品”。
-- `ProductCategory::setDependencies()` 已声明 `Product` 与 `self` 依赖，`NsDependable::delete()` 会拦截有依赖的删除，但通用文案不含精确 N；因此在 `beforeDelete()` 主动计数以获得精确提示。
-- `setActions()` 的 delete 按钮仅对 `store_id === current_store_id` 显示；公共分类/其他店分类隐藏按钮。
-- 可选模型 `deleting` 事件兜底，覆盖 MCP/直接 Eloquent 删除路径。
-- 在用户拍板前，不实施 Step 2/3 中任何权限恢复代码。
+- 权限定义：`database/permissions/categories.php` 新增 `nexopos.delete.own-store.categories`（名称 `Delete Own Store Categories`，描述 `允许店长删除本店私有分类`）；`database/permissions/store-admin-role.php` 授予该新权限，继续不授予 `nexopos.delete.categories`（第一阶段撤销保持）。
+- 新 migration：`modules/NsMultiStore/Migrations/2026_12_11_000100_grant_delete_own_store_categories_permission.php`，`firstOrCreate` 权限、授予 `nexopos.store.administrator`、清所有 storeadmin 用户缓存；`down()` 移除关联 + 权限 + 清缓存。
+- `ProductCategoryCrud` 采用 `$permissions['delete'] = false`，在 `beforeDelete()` 显式判断：`nexopos.delete.categories` 放行任意（超管）；`nexopos.delete.own-store.categories` 且 `store_id = current_store_id` 放行；其余抛 `NotAllowedException`。理由：把所有删除授权集中在一个守卫中，避免 CRUD 自带权限检查在 hook 之前把仅有旧权限的超管挡掉，也避免两个权限源的优先级隐式耦合。
+- 有商品引用时拒绝删除：`Product::withoutGlobalScopes()->where( 'category_id', $id )->count()`，>0 时提示“该分类下有 N 个商品，请先移动商品”。`ProductCategory::setDependencies()` 的通用拦截保留作兜底。
+- `setActions()` 的 delete 按钮：超管（有 `nexopos.delete.categories`）所有分类都显示；店长仅 `store_id === current_store_id` 显示。
 
 ### 隐藏问题 2：子分类可见性
 
