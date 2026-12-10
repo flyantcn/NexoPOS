@@ -1,1 +1,0 @@
-import{_ as e}from"./_plugin-vue_export-helper-DlAUqK2U.js";import{o,c as t}from"./runtime-core.esm-bundler-BGNTA-4d.js";const s={name:"NsWireLessBarcodeSettingsTab",mounted(){this.initialize()},methods:{initialize(){}}};function r(n,a,i,c,l,d){return o(),t("h1",null,"Hello World")}const _=e(s,[["render",r]]);export{_ as default};
