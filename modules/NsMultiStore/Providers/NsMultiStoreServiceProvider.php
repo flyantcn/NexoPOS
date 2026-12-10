@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
+use Modules\NsMultiStore\Console\Commands\CleanupImportFilesCommand;
 use Modules\NsMultiStore\Console\Commands\FlushStoreAdminPermissionsCommand;
 use Modules\NsMultiStore\Console\Commands\SyncGlobalProductsCommand;
 use Modules\NsMultiStore\Filters\CustomerCrudFilter;
@@ -420,6 +421,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
             $this->commands( [
                 SyncGlobalProductsCommand::class,
                 FlushStoreAdminPermissionsCommand::class,
+                CleanupImportFilesCommand::class,
             ] );
         }
     }

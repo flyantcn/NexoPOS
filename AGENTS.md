@@ -370,12 +370,12 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 
 ## Product import temporary files
 
-- 商品导入临时文件无自动清理：上传的原始 CSV 存 `storage/app/public/imports/{hash}.csv`，错误 CSV 存 `storage/app/public/imports/errors/product-import-{hash}.csv`（Cache key `product-import-errors:{hash}` 7 天过期，但文件不会自动删除）。后续加定时任务清理。
+- 导入临时文件自动清理：`ns-multistore:cleanup-import-files`，由 `modules/NsMultiStore/Console/Kernel.php` 调度，每天 03:00（Asia/Shanghai）清理 7 天前的 `imports/*.csv` 和 `imports/errors/*.csv`。手动执行：`--days=N` 指定天数，`--dry-run` 只列不删。
 - 商品导入分类隔离风险：`nexopos_products_categories` 没有 `store_id` / `scope`，分类是全局共享；导入按名称严格匹配且**不自动创建**，一级分类限定 `parent_id IS NULL OR parent_id = 0`，二级分类限定 `parent_id = 一级分类ID`；重名时按 `id` 升序取第一条。
 - 导入判重与 SKU 预检统一走 `StoreScope` 默认查询：同店/连锁可见范围内条码相同则跳过；SKU 冲突加 `-2`、`-3` 后缀并在导入结果/错误 CSV 中提示。跨店本地商品互不可见，SKU 可以重复；platform 超管导入按全局池查重。
 - 门店导入不把 platform 商品当作条码重复：仅当条码命中 platform 商品时，停用当前店对应的 `nexopos_store_products.is_active=false`，不改 `nexopos_products.status`，也不影响其他店铺；SKU 预检显式覆盖本店私有商品与 platform 商品（无论 `status` / `is_active`），命中只加 `-2/-3` 后缀，不下架。`ImportProductsJob::handle()` 会按任务携带的店铺/操作者重建 `current_store_id` / `current_store` / `visible_store_ids`，保证同步与异步导入行为一致。
 - chain 商品不支持门店覆盖：门店/连锁导入的条码判重仍按 `StoreScope` 可见范围包含 chain 商品，命中同条码即跳过；SKU 预检范围与条码判重一致：本店私有商品 + 所有 platform 商品 + 连锁体系内 chain 商品（`store_id IN visible_store_ids`）。platform 超管导入只查 platform 商品。
-- `resources/ts/components/ns-product-import-button.vue` 硬编码了 `/dashboard/products/import`；改导入路由时必须同步改该 Vue 组件，否则工具栏入口仍指向旧地址。
+- `resources/ts/components/ns-product-import-button.vue` 的 `importUrl` 由后端 `ProductCrud@getCrudConfig` filter 注入到 `crudConfig.productImportUrl`，组件从 `config` prop 读取；改导入路由时只需改后端路由名解析，不再改 Vue 组件。
 
 ## 本轮验证记录与遗留待办
 
