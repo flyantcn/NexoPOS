@@ -103,6 +103,14 @@ class NsMultiStoreServiceProvider extends ServiceProvider
             return $buttons;
         }, 10 );
 
+        Hook::addFilter( ProductCrud::class . '@getCrudConfig', function ( array $config ): array {
+            if ( ns()->allowedTo( 'nexopos.import.products' ) ) {
+                $config[ 'productImportUrl' ] = ns()->route( 'ns.dashboard.products.import' );
+            }
+
+            return $config;
+        }, 10 );
+
         /**
          * After product creation: if global product, create store_products records for all stores.
          * Note: filterPostInputs is handled in ProductCrud::filterPostInputs() to run before Hook::filter.

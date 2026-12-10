@@ -8,11 +8,10 @@ import { __ } from '~/libraries/lang';
 
 export default {
     name: 'nsProductImportButton',
+    props: [ 'config' ],
     computed: {
         importUrl() {
-            const base = window.ns && window.ns.base_url ? window.ns.base_url.replace( /\/$/, '' ) : '';
-
-            return base + '/dashboard/products/import';
+            return this.config?.productImportUrl || '#';
         },
     },
     methods: {
