@@ -382,6 +382,7 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 
 - `RenderCrudTableFooterEventListener` 是核心 Listener：`app/Listeners/RenderCrudTableFooterEventListener.php` 必须保留。曾误迁到 `modules/NsMultiStore/Listeners/`，导致模块禁用时订单 footer、商品数量弹窗、商品历史、库存调整详情消失。多店铺功能增强不应把核心 Listener 搬进模块；正确做法是核心保留，模块如需扩展则新建独立 Listener 监听同一事件。
 - SKU/barcode 查重范围随上下文变化：导入层已统一按可见范围（本店 + platform + chain）处理；核心 Web 路径仍受 `StoreScope` 影响，后续做架构调整统一。
+- `StoreOwnershipTest::test_store_admin_can_open_own_store_settings` 偶发失败是测试自身 flaky：`assertSee( $store->name )` 默认按 HTML 转义，期望 `O&#039;Conner-Hauck`，而 JSON form-config 响应里是原始 `O'Conner-Hauck`；只有 Faker 生成含撇号的店铺名时触发，与分类权限/多店隔离无关。后续可改成 `assertSee( $store->name, false )` 消除抖动。
 
 ## 运维坑：pts/0 形态 queue:work 反复重生
 
