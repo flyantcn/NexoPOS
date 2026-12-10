@@ -15,6 +15,8 @@ use App\Services\CrudService;
 use App\Services\Helper;
 use App\Services\UsersService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Modules\NsMultiStore\Services\StoreService;
 use TorMorten\Eventy\Facades\Events as Hook;
 
 class ProductCategoryCrud extends CrudService
@@ -308,18 +310,37 @@ class ProductCategoryCrud extends CrudService
      */
     public function afterPut( $request, ProductCategory $entry )
     {
-        /**
-         * If the category is not visible on the POS
-         * This products aren't available either.
-         */
-        if ( ! (bool) $entry->displays_on_pos ) {
-            Product::where( 'category_id', $entry->id )->update( [
-                'status' => 'unavailable',
-            ] );
-        } else {
-            Product::where( 'category_id', $entry->id )->update( [
-                'status' => 'available',
-            ] );
+        if ( $entry->wasChanged( 'displays_on_pos' ) ) {
+            $status = (bool) $entry->displays_on_pos
+                ? Product::STATUS_AVAILABLE
+                : Product::STATUS_UNAVAILABLE;
+
+            $query = null;
+            $scope = null;
+
+            if ( app( StoreService::class )->currentUserIsSuperAdmin() ) {
+                $query = Product::where( 'category_id', $entry->id )
+                    ->where( 'scope', 'platform' );
+                $scope = 'platform';
+            } elseif ( app()->bound( 'current_store_id' ) && app( 'current_store_id' ) !== null ) {
+                $currentStoreId = (int) app( 'current_store_id' );
+                $query = Product::where( 'category_id', $entry->id )
+                    ->where( 'scope', 'store' )
+                    ->where( 'store_id', $currentStoreId );
+                $scope = 'store:' . $currentStoreId;
+            }
+
+            if ( $query !== null ) {
+                $affected = $query->update( [ 'status' => $status ] );
+
+                Log::info( 'Product category displays_on_pos updated', [
+                    'operator_id' => auth()->id(),
+                    'category_id' => $entry->id,
+                    'new_value' => (bool) $entry->displays_on_pos,
+                    'affected_count' => $affected,
+                    'scope' => $scope,
+                ] );
+            }
         }
 
         ProductCategoryAfterUpdatedEvent::dispatch( $entry );
@@ -400,15 +421,17 @@ class ProductCategoryCrud extends CrudService
             url: ns()->url( '/dashboard/' . 'products/categories' . '/compute-products/' . $entry->id ),
         );
 
-        $entry->action(
-            identifier: 'delete',
-            label: __( 'Delete' ),
-            type: 'DELETE',
-            url: ns()->url( '/api/crud/ns.products-categories/' . $entry->id ),
-            confirm: [
-                'message' => __( 'Would you like to delete this ?' ),
-            ],
-        );
+        if ( ns()->allowedTo( 'nexopos.delete.categories' ) ) {
+            $entry->action(
+                identifier: 'delete',
+                label: __( 'Delete' ),
+                type: 'DELETE',
+                url: ns()->url( '/api/crud/ns.products-categories/' . $entry->id ),
+                confirm: [
+                    'message' => __( 'Would you like to delete this ?' ),
+                ],
+            );
+        }
 
         return $entry;
     }
