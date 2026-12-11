@@ -121,6 +121,52 @@ class ProductCategoryCrud extends CrudService
     }
 
     /**
+     * Apply the same visibility rule used by POS and product forms to the
+     * CRUD list/search endpoint. Platform product forms opt into public-only
+     * categories with category_context=platform.
+     */
+    public function hook( $query ): void
+    {
+        $storeColumn = $this->hookTableName( $this->table ) . '.store_id';
+
+        if ( request()->query( 'category_context' ) === 'platform' ) {
+            $query->whereNull( $storeColumn );
+
+            return;
+        }
+
+        if ( app( StoreService::class )->currentUserIsSuperAdmin() ) {
+            return;
+        }
+
+        $user = Auth::user();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        if ( $user instanceof User ) {
+            if ( $currentStoreId === null ) {
+                $query->whereRaw( '1 = 0' );
+
+                return;
+            }
+
+            $query->where( function ( $builder ) use ( $storeColumn, $currentStoreId ) {
+                $builder->whereNull( $storeColumn )
+                    ->orWhere( $storeColumn, $currentStoreId );
+            } );
+
+            return;
+        }
+
+        if ( app()->runningInConsole() ) {
+            $query->whereNull( $storeColumn );
+
+            return;
+        }
+
+        $query->whereRaw( '1 = 0' );
+    }
+
+    /**
      * Return the label used for the crud
      * instance
      *

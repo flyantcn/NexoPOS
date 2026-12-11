@@ -368,6 +368,191 @@ class ProductCategoryIsolationTest extends TestCase
         $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => $category->id ] );
     }
 
+    public function test_store_admin_sees_public_and_own_categories(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Visible Public Category', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Visible Own Category', 'store_id' => $store->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=Visible' );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertContains( $own->id, $ids );
+    }
+
+    public function test_store_admin_does_not_see_other_store_categories(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $other = $this->makeCategory( [ 'name' => 'Hidden Other Store Category', 'store_id' => $storeB->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=Hidden Other Store Category' );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertNotContains( $other->id, $ids );
+    }
+
+    public function test_pos_category_tree_filters_private_categories(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $previousHideEmptyCategories = ns()->option->get( 'ns_pos_hide_empty_categories' );
+        ns()->option->set( 'ns_pos_hide_empty_categories', 'no' );
+
+        $public = $this->makeCategory( [
+            'name' => 'POS Public Category',
+            'store_id' => null,
+            'parent_id' => null,
+            'displays_on_pos' => 1,
+        ] );
+        $own = $this->makeCategory( [
+            'name' => 'POS Own Category',
+            'store_id' => $storeA->id,
+            'parent_id' => null,
+            'displays_on_pos' => 1,
+        ] );
+        $other = $this->makeCategory( [
+            'name' => 'POS Other Category',
+            'store_id' => $storeB->id,
+            'parent_id' => null,
+            'displays_on_pos' => 1,
+        ] );
+
+        $response = $this->getJson( 'api/categories/pos' );
+        $response->assertStatus( 200 );
+
+        $payload = $response->json( 'data' ) ?? $response->json();
+        $ids = collect( $payload[ 'categories' ] ?? [] )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertContains( $own->id, $ids );
+        $this->assertNotContains( $other->id, $ids );
+
+        ns()->option->set( 'ns_pos_hide_empty_categories', $previousHideEmptyCategories );
+    }
+
+    public function test_product_form_platform_context_shows_only_public(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Context Public Category', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Context Own Category', 'store_id' => $store->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?category_context=platform&search=Context' );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertNotContains( $own->id, $ids );
+    }
+
+    public function test_product_form_store_context_shows_public_and_own(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $public = $this->makeCategory( [ 'name' => 'Store Context Public Category', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Store Context Own Category', 'store_id' => $storeA->id ] );
+        $other = $this->makeCategory( [ 'name' => 'Store Context Other Category', 'store_id' => $storeB->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?category_context=store&search=Store Context' );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertContains( $own->id, $ids );
+        $this->assertNotContains( $other->id, $ids );
+    }
+
+    public function test_subcategories_respect_visibility(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $previousHideEmptyCategories = ns()->option->get( 'ns_pos_hide_empty_categories' );
+        ns()->option->set( 'ns_pos_hide_empty_categories', 'no' );
+
+        $parent = $this->makeCategory( [
+            'name' => 'Parent For Subcategory Visibility',
+            'store_id' => null,
+            'parent_id' => null,
+            'displays_on_pos' => 1,
+        ] );
+        $publicChild = $this->makeCategory( [
+            'name' => 'Public Child',
+            'store_id' => null,
+            'parent_id' => $parent->id,
+        ] );
+        $ownChild = $this->makeCategory( [
+            'name' => 'Own Child',
+            'store_id' => $storeA->id,
+            'parent_id' => $parent->id,
+        ] );
+        $otherChild = $this->makeCategory( [
+            'name' => 'Other Child',
+            'store_id' => $storeB->id,
+            'parent_id' => $parent->id,
+        ] );
+
+        $response = $this->getJson( 'api/categories/pos/' . $parent->id );
+        $response->assertStatus( 200 );
+
+        $payload = $response->json( 'data' ) ?? $response->json();
+        $childIds = collect( $payload[ 'currentCategory' ][ 'sub_categories' ] ?? [] )->pluck( 'id' )->all();
+
+        $this->assertContains( $publicChild->id, $childIds );
+        $this->assertContains( $ownChild->id, $childIds );
+        $this->assertNotContains( $otherChild->id, $childIds );
+
+        ns()->option->set( 'ns_pos_hide_empty_categories', $previousHideEmptyCategories );
+    }
+
+    public function test_super_admin_sees_all_categories(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $store = $this->makeStore();
+        $public = $this->makeCategory( [ 'name' => 'Admin Scope Public Category', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Admin Scope Store Category', 'store_id' => $store->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=Admin Scope' );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertContains( $own->id, $ids );
+    }
+
     private function makeCategory( array $attributes = [] ): ProductCategory
     {
         return ProductCategory::forceCreate( array_merge( [

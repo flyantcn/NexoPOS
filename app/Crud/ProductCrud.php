@@ -19,6 +19,7 @@ use App\Services\Helper;
 use App\Services\TaxService;
 use Illuminate\Http\Request;
 use Modules\BulkEditor\Classes\BulkEditor;
+use Modules\NsMultiStore\Services\StoreService;
 use TorMorten\Eventy\Facades\Events as Hook;
 
 #[ BulkEditor( config: ProductCrudBulkConfig::class ) ]
@@ -293,6 +294,14 @@ class ProductCrud extends CrudService
             ),
         ) );
 
+        $categoryContext = 'store';
+
+        if ( $entry instanceof Product ) {
+            $categoryContext = $entry->scope === 'platform' ? 'platform' : 'store';
+        } elseif ( request()->boolean( 'is_global_product' ) || app( StoreService::class )->currentUserIsSuperAdmin() ) {
+            $categoryContext = 'platform';
+        }
+
         return Hook::filter( 'ns-products-crud-form', [
             'main' => [
                 'label' => __( 'Name' ),
@@ -321,6 +330,7 @@ class ProductCrud extends CrudService
                                             limit: 10,
                                             moreLabel: __( '+{count} more searchable categories. Type to search.' ),
                                             minLength: 1,
+                                            query: [ 'category_context' => $categoryContext ],
                                         ),
                                     ],
                                     'name' => 'category_id',

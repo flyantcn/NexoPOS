@@ -269,12 +269,23 @@ class CategoryController extends DashboardController
 
         if ( $id !== '0' ) {
             $category = ProductCategory::where( 'id', $id )
+                ->visibleToCurrentStore()
                 ->displayOnPOS()
                 ->where( function ( $query ) {
                     $this->applyHideCategories( $query );
                 } )
                 ->with( 'subCategories' )
                 ->first();
+
+            if ( $category === null ) {
+                return [
+                    'products' => [],
+                    'categories' => [],
+                    'previousCategory' => false,
+                    'currentCategory' => false,
+                    'pinnedProducts' => $this->pinnedProductService->get(),
+                ];
+            }
 
             $productsQuery = $category->products()
                 ->with( 'galleries', 'tax_group.taxes' )
@@ -302,6 +313,9 @@ class CategoryController extends DashboardController
                 $categoriesQuery->orderBy( 'created_at', 'asc' );
             }
 
+            $subCategories = $categoriesQuery->get();
+            $category->setRelation( 'subCategories', $subCategories );
+
             return [
                 'products' => $productsQuery
                     ->get()
@@ -314,7 +328,7 @@ class CategoryController extends DashboardController
 
                         return $product;
                     } ),
-                'categories' => $categoriesQuery->get(),
+                'categories' => $subCategories,
                 'previousCategory' => ProductCategory::find( $category->parent_id ) ?? null,
                 'currentCategory' => $category,
                 'pinnedProducts' => $this->pinnedProductService->get(),
@@ -325,6 +339,7 @@ class CategoryController extends DashboardController
             $query->where( 'parent_id', null )
                 ->orWhere( 'parent_id', 0 );
         } )
+            ->visibleToCurrentStore()
             ->where( function ( $query ) {
                 $this->applyHideCategories( $query );
             } )

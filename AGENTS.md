@@ -445,6 +445,12 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 3. Combine words and phrases for mixed queries: `middleware "rate limit"`.
 4. Use multiple queries for OR logic: `queries=["authentication", "middleware"]`.
 
+## Podman 4.9.3 rootless 运行时坑
+
+1. `podman exec` 报 `crun: error opening file .../status: No such file or directory` 时，先检查 `XDG_RUNTIME_DIR` 是否被错误指到类似 `.../deepseek-harness/.../.xdg-runtime` 的路径。所有 podman 命令前内联 `XDG_RUNTIME_DIR=/run/user/1000` 即可绕过，例如 `XDG_RUNTIME_DIR=/run/user/1000 timeout 30 podman exec -u www-data nexopos-php php -v`。只有宿主机终端也报同样错误时，才需要 `sudo reboot`。
+2. 绝对不要运行 `podman system migrate`：在 rootless 下它会停止所有容器（包括生产容器），且卡死容器对 SIGKILL 也可能无响应。
+3. `nexopos-worker` 的 `stdin_open/tty` 会让 `podman start` 卡住。临时方案是在 php 容器内后台跑队列：`podman exec -d -u www-data nexopos-php php artisan queue:work --sleep=3 --tries=3 --max-time=3600`，并确认只有 1 个进程。根本解决是移除 worker 的 `stdin_open/tty` 或升级 Podman；实施前需用户确认。
+
 ## Artisan
 
 - Run Artisan commands directly via the command line (e.g., `php artisan route:list`). Use `php artisan list` to discover available commands and `php artisan [command] --help` to check parameters.

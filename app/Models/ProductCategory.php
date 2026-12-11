@@ -91,6 +91,42 @@ class ProductCategory extends NsModel
         return $query->where( 'displays_on_pos', $attribute );
     }
 
+    /**
+     * Limit a query to categories visible in the current context:
+     * - platform super admins see every category;
+     * - authenticated non-admins see public categories plus their own store;
+     * - web requests without store context see nothing (fail closed);
+     * - CLI/queue jobs see only platform public categories.
+     */
+    public function scopeVisibleToCurrentStore( $query )
+    {
+        if ( ns()->allowedTo( 'nexopos.read.categories' ) && app( StoreService::class )->currentUserIsSuperAdmin() ) {
+            return $query;
+        }
+
+        $column = $this->qualifyColumn( 'store_id' );
+        $user = Auth::user();
+
+        if ( $user instanceof User ) {
+            $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+            if ( $currentStoreId === null ) {
+                return $query->whereRaw( '1 = 0' );
+            }
+
+            return $query->where( function ( $builder ) use ( $column, $currentStoreId ) {
+                $builder->whereNull( $column )
+                    ->orWhere( $column, $currentStoreId );
+            } );
+        }
+
+        if ( app()->runningInConsole() ) {
+            return $query->whereNull( $column );
+        }
+
+        return $query->whereRaw( '1 = 0' );
+    }
+
     public function products()
     {
         return $this->hasMany( Product::class, 'category_id' );
@@ -118,6 +154,6 @@ class ProductCategory extends NsModel
      */
     public function subCategories()
     {
-        return $this->hasMany( self::class, 'parent_id' );
+        return $this->hasMany( self::class, 'parent_id' )->visibleToCurrentStore();
     }
 }
