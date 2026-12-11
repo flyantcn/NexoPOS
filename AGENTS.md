@@ -165,6 +165,8 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 - 新增统一可见范围：`ProductCategory::scopeVisibleToCurrentStore()`。规则：平台超管不过滤；店长 `whereNull( 'store_id' )->orWhere( 'store_id', current_store_id )`；无店铺上下文的 Web 请求返回空集；CLI/queue 仅公共分类。
 - `subCategories()` 关系应用该 scope，POS 的 `with( 'subCategories' )` 自动继承；CRUD 列表、`ProductCategoryService` 子级查询、商品表单下拉共用该 scope，避免多处重复条件。
 - 商品表单下拉需区分场景：`FormInput::searchSelectOptions()` 第 5 个参数 `$query` 会被 `ns-search-select.vue` 拼到 `/api/crud/ns.products-categories` 查询串（`resources/ts/components/ns-search-select.vue:226-238`）。平台商品传 `category_context=platform`（只看公共），店铺商品传 `category_context=store`（公共+本店）；`ProductCategoryCrud::hook()` 读取该参数。
+- POS 验收注意：`ns_pos_hide_empty_categories=yes` 时 `applyHideCategories()` 会隐藏没有任何可售商品的分类，即使可见性 scope 正确也会看不到；浏览器验收需给分类绑定 `status=available`、`stock_management=disabled` 的商品，或临时把设置改成 `no`，验证后恢复。
+- 后台分类编辑路由实际为 `/dashboard/products/categories/edit/{id}`（不是 `/categories/{id}/edit`）。店长访问公共/他店分类编辑页由 `CategoryController::editCategory()` 显式调用 `ProductCategoryCrud::assertCanUpdateCategory()` 返回 403，避免用 404 掩盖越权。
 
 ### 隐藏问题 3：边缘调用点
 
@@ -176,6 +178,7 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 - `tests/Feature/Mcp/CategoriesMcpTest.php` 与 `tests/Unit/McpAuthorizationSecurityTest.php` 的属主为 `UNKNOWN:UNKNOWN`，当前开发用户只有读执行权限；MCP 分类归属守卫测试因此放在 `modules/NsMultiStore/Tests/Feature/ProductCategoryIsolationTest.php`，后续修正属主后可迁回。
 - `app/BulkEditor/ProductCrudBulkConfig.php` 存在，但本代码库没有 BulkEditor 模块类（`Modules\BulkEditor\Contracts\BulkEditorConfiguration` 缺失），类加载即失败；BulkConfig 行为测试未覆盖，当前只有源码断言，待 BulkEditor 模块可用后补行为测试。
 - Coupon 是平台级资源：分类下拉、保存校验均只允许 `store_id IS NULL` 的公共分类；`filterPostInputs()` / `filterPutInputs()` 与 `beforePost()` / `beforePut()` 双重校验。
+- `CrudService::getEntries()` 遍历 join relation 时不可复用基础表名变量 `$table`；否则带别名的 relation（如 `nexopos_products_categories as parent`）会覆盖基础表，后续 `exclude_id` 拼出 `nexopos_products_categories as parent.id <> ?` 并触发 MariaDB 1064/500。relation 局部变量使用 `$relationTable`，基础 `$table` 保留给 `exclude_id` 等主表条件。
 
 ### 隐藏问题 4：CLI 创建分类
 

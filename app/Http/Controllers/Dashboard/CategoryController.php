@@ -252,6 +252,8 @@ class CategoryController extends DashboardController
      */
     public function editCategory( ProductCategory $category )
     {
+        ( new ProductCategoryCrud )->assertCanUpdateCategory( $category );
+
         return ProductCategoryCrud::form( $category );
     }
 

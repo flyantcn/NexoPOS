@@ -4,9 +4,9 @@ namespace App\Crud;
 
 use App\Classes\FormInput;
 use App\Events\ProductCategoryAfterCreatedEvent;
-use App\Exceptions\NotAllowedException;
 use App\Events\ProductCategoryAfterUpdatedEvent;
 use App\Events\ProductCategoryBeforeDeletedEvent;
+use App\Exceptions\NotAllowedException;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ScaleRange;
@@ -336,7 +336,7 @@ class ProductCategoryCrud extends CrudService
      * Super admins may update any category. Store admins may only update
      * their own store's private categories, never public or other stores'.
      */
-    private function assertCanUpdateCategory( ProductCategory $entry ): void
+    public function assertCanUpdateCategory( ProductCategory $entry ): void
     {
         if ( ns()->allowedTo( 'nexopos.update.categories' ) && app( StoreService::class )->currentUserIsSuperAdmin() ) {
             return;

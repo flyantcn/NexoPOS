@@ -897,6 +897,45 @@ class ProductCategoryIsolationTest extends TestCase
         }
     }
 
+    public function test_category_crud_list_with_exclude_id_uses_base_table(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $token = 'ExcludeId' . uniqid();
+        $excluded = $this->makeCategory( [ 'name' => $token . 'Excluded', 'store_id' => null ] );
+        $visible = $this->makeCategory( [ 'name' => $token . 'Visible', 'store_id' => $store->id ] );
+
+        $response = $this->getJson(
+            'api/crud/ns.products-categories?exclude_id=' . $excluded->id . '&search=' . $token
+        );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $visible->id, $ids );
+        $this->assertNotContains( $excluded->id, $ids );
+    }
+
+    public function test_store_admin_cannot_open_inaccessible_category_edit_pages(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $public = $this->makeCategory( [ 'name' => 'Edit Page Public ' . uniqid(), 'store_id' => null ] );
+        $other = $this->makeCategory( [ 'name' => 'Edit Page Other ' . uniqid(), 'store_id' => $storeB->id ] );
+
+        foreach ( [ $public, $other ] as $category ) {
+            $this->get( '/dashboard/products/categories/edit/' . $category->id )
+                ->assertStatus( 403 );
+        }
+    }
+
     private function makeCategory( array $attributes = [] ): ProductCategory
     {
         return ProductCategory::forceCreate( array_merge( [
