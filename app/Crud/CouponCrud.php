@@ -279,7 +279,7 @@ class CouponCrud extends CrudService
                     fields: CrudForm::fields(
                         FormInput::multiselect(
                             name: 'categories',
-                            options: Helper::toJsOptions( ProductCategory::get(), [ 'id', 'name' ] ),
+                            options: Helper::toJsOptions( ProductCategory::whereNull( 'store_id' )->get(), [ 'id', 'name' ] ),
                             label: __( 'Select Categories' ),
                             value: $entry instanceof Coupon ? $entry->categories->map( fn( $category ) => $category->category_id )->toArray() : [],
                             description: __( 'The products assigned to one of these categories should be on the cart, in order for this coupon to be valid.' ),
@@ -406,7 +406,7 @@ class CouponCrud extends CrudService
 
         if ( isset( $inputs[ 'categories' ] ) && ! empty( $inputs[ 'categories' ] ) ) {
             foreach ( $inputs[ 'categories' ] as $category_id ) {
-                $category = ProductCategory::find( $category_id );
+                $category = ProductCategory::whereNull( 'store_id' )->find( $category_id );
                 if ( ! $category instanceof ProductCategory ) {
                     throw new Exception( __( 'Unable to save the coupon category as this category doens\'t exists.' ) );
                 }
@@ -502,7 +502,7 @@ class CouponCrud extends CrudService
         }
 
         foreach ( $inputs[ 'categories' ] ?? [] as $category_id ) {
-            $category = ProductCategory::find( $category_id );
+            $category = ProductCategory::whereNull( 'store_id' )->find( $category_id );
             if ( ! $category instanceof ProductCategory ) {
                 throw new Exception( __( 'Unable to save the coupon as this category doens\'t exists.' ) );
             }

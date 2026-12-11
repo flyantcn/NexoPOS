@@ -461,7 +461,7 @@ class ProductImportService
             }
 
             try {
-                $data = $this->resolveReferences( $data, $authorId );
+                $data = $this->resolveReferences( $data, $authorId, $scope, $storeId );
                 $this->validateRow( $data );
                 [ $data, $skuNotice ] = $this->resolveSku( $data, $lineNumber, $scope, $storeId );
 
@@ -525,19 +525,39 @@ class ProductImportService
     /**
      * 分类严格按名称匹配、不存在即报错；单位组/单位找不到时自动新建。
      * 二级分类必须先匹配一级分类（parent_id 为空或 0），再限定 parent_id 匹配二级分类。
+     * 分类可见范围由导入的 scope/storeId 显式决定，不依赖请求上下文。
      */
-    private function resolveReferences( array $data, int $authorId ): array
+    private function resolveReferences( array $data, int $authorId, string $scope, ?int $storeId ): array
     {
+        $applyCategoryVisibility = function ( $query ) use ( $scope, $storeId ): void {
+            if ( $scope === 'platform' ) {
+                $query->whereNull( 'store_id' );
+
+                return;
+            }
+
+            if ( $storeId === null ) {
+                $query->whereRaw( '1 = 0' );
+
+                return;
+            }
+
+            $query->where( function ( $builder ) use ( $storeId ): void {
+                $builder->whereNull( 'store_id' )
+                    ->orWhere( 'store_id', $storeId );
+            } );
+        };
+
         $categoryName = trim( (string) ( $data[ 'category_name' ] ?? '' ) );
         $parentName = trim( (string) ( $data[ 'parent_category_name' ] ?? '' ) );
         $parentId = null;
 
         if ( $parentName !== '' ) {
-            $parent = ProductCategory::withoutGlobalScopes()
-                ->where( 'name', $parentName )
+            $parent = ProductCategory::where( 'name', $parentName )
                 ->where( function ( $query ): void {
                     $query->whereNull( 'parent_id' )->orWhere( 'parent_id', 0 );
                 } )
+                ->where( $applyCategoryVisibility )
                 ->orderBy( 'id' )
                 ->first();
 
@@ -553,7 +573,8 @@ class ProductImportService
         }
 
         if ( $categoryName !== '' ) {
-            $categoryQuery = ProductCategory::withoutGlobalScopes()->where( 'name', $categoryName );
+            $categoryQuery = ProductCategory::where( 'name', $categoryName )
+                ->where( $applyCategoryVisibility );
 
             if ( $parentId !== null ) {
                 $categoryQuery->where( 'parent_id', $parentId );

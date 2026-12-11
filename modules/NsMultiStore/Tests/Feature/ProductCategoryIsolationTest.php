@@ -2,7 +2,10 @@
 
 namespace Modules\NsMultiStore\Tests\Feature;
 
+use App\Crud\CouponCrud;
 use App\Crud\ProductCategoryCrud;
+use App\Mcp\Tools\CreateCategoryTool;
+use App\Mcp\Tools\UpdateCategoryTool;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -11,6 +14,7 @@ use App\Models\TaxGroup;
 use App\Models\Unit;
 use App\Models\UnitGroup;
 use App\Models\User;
+use App\Services\ProductCategoryService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -20,10 +24,11 @@ use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
 use Modules\NsMultiStore\Services\StoreService;
 use Modules\NsMultiStore\Tests\Traits\WithEmployees;
 use Tests\TestCase;
+use Tests\Traits\TestsMcpTools;
 
 class ProductCategoryIsolationTest extends TestCase
 {
-    use WithEmployees;
+    use WithEmployees, TestsMcpTools;
 
     protected function setUp(): void
     {
@@ -551,6 +556,109 @@ class ProductCategoryIsolationTest extends TestCase
 
         $this->assertContains( $public->id, $ids );
         $this->assertContains( $own->id, $ids );
+    }
+
+    public function test_coupon_category_options_only_include_public_categories(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Coupon Public ' . uniqid(), 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Coupon Own ' . uniqid(), 'store_id' => $store->id ] );
+        $other = $this->makeCategory( [ 'name' => 'Coupon Other ' . uniqid(), 'store_id' => $this->makeStore()->id ] );
+
+        $form = ( new CouponCrud )->getForm();
+        $options = $form[ 'tabs' ][ 'selected_categories' ][ 'fields' ][ 0 ][ 'options' ];
+        $ids = collect( $options )->pluck( 'value' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertNotContains( $own->id, $ids );
+        $this->assertNotContains( $other->id, $ids );
+    }
+
+    public function test_bulk_editor_category_options_use_visible_scope(): void
+    {
+        $source = file_get_contents( base_path( 'app/BulkEditor/ProductCrudBulkConfig.php' ) );
+
+        $this->assertStringContainsString( 'ProductCategory::visibleToCurrentStore()->get()', $source );
+    }
+
+    public function test_get_using_name_respects_store_visibility(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Lookup Public ' . uniqid(), 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Lookup Own ' . uniqid(), 'store_id' => $store->id ] );
+        $other = $this->makeCategory( [ 'name' => 'Lookup Other ' . uniqid(), 'store_id' => $this->makeStore()->id ] );
+
+        $service = app( ProductCategoryService::class );
+
+        $this->assertSame( $public->id, (int) $service->getUsingName( $public->name )->id );
+        $this->assertSame( $own->id, (int) $service->getUsingName( $own->name )->id );
+        $this->assertNull( $service->getUsingName( $other->name ) );
+    }
+
+    public function test_mcp_update_category_tool_rejects_other_store_category(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $own = $this->makeCategory( [ 'name' => 'MCP Own ' . uniqid(), 'store_id' => $storeA->id ] );
+        $other = $this->makeCategory( [ 'name' => 'MCP Other ' . uniqid(), 'store_id' => $storeB->id ] );
+
+        $rejected = $this->runMcpTool( UpdateCategoryTool::class, [
+            'id' => $other->id,
+            'name' => 'Should Not Change',
+        ] );
+
+        $this->assertTrue( $rejected[ 'error' ] ?? false );
+        $this->assertNotSame( 'Should Not Change', $other->fresh()->name );
+
+        $accepted = $this->runMcpTool( UpdateCategoryTool::class, [
+            'id' => $own->id,
+            'name' => 'MCP Own Renamed',
+        ] );
+
+        $this->assertArrayNotHasKey( 'error', $accepted );
+        $this->assertSame( 'MCP Own Renamed', $own->fresh()->name );
+    }
+
+    public function test_mcp_create_category_tool_rejects_other_store_parent(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $otherParent = $this->makeCategory( [ 'name' => 'MCP Parent Other ' . uniqid(), 'store_id' => $storeB->id ] );
+        $ownParent = $this->makeCategory( [ 'name' => 'MCP Parent Own ' . uniqid(), 'store_id' => $storeA->id ] );
+
+        $rejected = $this->runMcpTool( CreateCategoryTool::class, [
+            'name' => 'MCP Rejected Child',
+            'parent_id' => $otherParent->id,
+        ] );
+
+        $this->assertTrue( $rejected[ 'error' ] ?? false );
+
+        $accepted = $this->runMcpTool( CreateCategoryTool::class, [
+            'name' => 'MCP Accepted Child',
+            'parent_id' => $ownParent->id,
+        ] );
+
+        $this->assertArrayNotHasKey( 'error', $accepted );
+
+        $created = ProductCategory::find( $accepted[ 'id' ] );
+        $this->assertSame( $storeA->id, (int) $created->store_id );
+        $this->assertSame( $ownParent->id, (int) $created->parent_id );
     }
 
     private function makeCategory( array $attributes = [] ): ProductCategory

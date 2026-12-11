@@ -779,6 +779,7 @@ class ReportService
          * on the product sold
          */
         $categories = ProductCategory::whereIn( 'id', $unitIds )
+            ->visibleToCurrentStore()
             ->orderBy( $orderAttribute, $orderDirection )
             ->get();
 

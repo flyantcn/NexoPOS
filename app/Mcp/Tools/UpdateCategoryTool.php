@@ -6,10 +6,11 @@ use App\Models\ProductCategory;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
-use Laravel\Mcp\Server\Tool;
 
-class UpdateCategoryTool extends Tool
+class UpdateCategoryTool extends AuthorizedTool
 {
+    protected array $permissions = [ 'nexopos.update.categories' ];
+
     public string $name = 'update_product_category';
 
     public string $description = 'Update an existing product category. Requires category id.';
@@ -17,6 +18,9 @@ class UpdateCategoryTool extends Tool
     public function schema( JsonSchema $schema ): array
     {
         return [
+            'id' => $schema->number()
+                ->description( 'The id of the category to update.' )
+                ->required(),
             'name' => $schema->string()
                 ->description( 'The new name of the category.' )
                 ->nullable(),
@@ -38,9 +42,9 @@ class UpdateCategoryTool extends Tool
             return Response::error( 'The id parameter is required.' );
         }
 
-        $category = ProductCategory::find( $request->get( 'id' ) );
+        $category = ProductCategory::visibleToCurrentStore()->find( $request->get( 'id' ) );
 
-        if ( ! $category ) {
+        if ( ! $category instanceof ProductCategory ) {
             return Response::error( 'Category not found.' );
         }
 
@@ -53,8 +57,16 @@ class UpdateCategoryTool extends Tool
         if ( ( $request->get( 'displays_on_pos' ) !== null ) ) {
             $category->displays_on_pos = $request->get( 'displays_on_pos' );
         }
-        if ( array_key_exists( 'parent_id', $request->all() ) ) {
-            $category->parent_id = $request->get( 'parent_id' );
+        if ( array_key_exists( 'parent_id', $request->all() ) && $request->get( 'parent_id' ) !== null ) {
+            $parent = ProductCategory::visibleToCurrentStore()->find( $request->get( 'parent_id' ) );
+
+            if ( ! $parent instanceof ProductCategory ) {
+                return Response::error( 'Parent category is not available.' );
+            }
+
+            $category->parent_id = $parent->id;
+        } elseif ( array_key_exists( 'parent_id', $request->all() ) ) {
+            $category->parent_id = null;
         }
 
         $category->save();

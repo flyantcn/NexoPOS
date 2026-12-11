@@ -22,7 +22,7 @@ class ProductCrudBulkConfig implements BulkEditorConfiguration
                     FormInput::select(
                         label: __( 'Category' ),
                         name: 'category_id',
-                        options: Helper::toJsOptions( ProductCategory::get(), [ 'id', 'name' ] ),
+                        options: Helper::toJsOptions( ProductCategory::visibleToCurrentStore()->get(), [ 'id', 'name' ] ),
                         description: __( 'Select the category to which the product belongs.' ),
                     ),
                     FormInput::select(

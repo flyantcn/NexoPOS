@@ -35,7 +35,7 @@ class ProductCategoryService
      */
     public function getUsingName( $name )
     {
-        return ProductCategory::where( 'name', $name )->first();
+        return ProductCategory::where( 'name', $name )->visibleToCurrentStore()->first();
     }
 
     /**

@@ -6,10 +6,12 @@ use App\Models\ProductCategory;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
-use Laravel\Mcp\Server\Tool;
+use Modules\NsMultiStore\Services\StoreService;
 
-class CreateCategoryTool extends Tool
+class CreateCategoryTool extends AuthorizedTool
 {
+    protected array $permissions = [ 'nexopos.create.categories' ];
+
     public string $name = 'create_product_category';
 
     public string $description = 'Create a new product category in NexoPOS.';
@@ -38,6 +40,10 @@ class CreateCategoryTool extends Tool
             return Response::error( 'The name parameter is required.' );
         }
 
+        if ( auth()->check() && ! app( StoreService::class )->currentUserIsSuperAdmin() && app( 'current_store_id' ) === null ) {
+            return Response::error( 'Unable to determine the current store.' );
+        }
+
         $userId = auth()->id() ?? 1;
 
         $category = new ProductCategory;
@@ -50,8 +56,14 @@ class CreateCategoryTool extends Tool
         } else {
             $category->displays_on_pos = true;
         }
-        if ( ( $request->get( 'parent_id' ) !== null ) ) {
-            $category->parent_id = $request->get( 'parent_id' );
+        if ( $request->get( 'parent_id' ) !== null ) {
+            $parent = ProductCategory::visibleToCurrentStore()->find( $request->get( 'parent_id' ) );
+
+            if ( ! $parent instanceof ProductCategory ) {
+                return Response::error( 'Parent category is not available.' );
+            }
+
+            $category->parent_id = $parent->id;
         }
         $category->author_id = $userId;
 

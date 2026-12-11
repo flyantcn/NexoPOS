@@ -1137,4 +1137,74 @@ class ProductImportTest extends TestCase
 
         $this->assertSame( $sku, $product->sku );
     }
+
+    private function rowWithCategoryName( int $suffix, string $categoryName ): array
+    {
+        $row = $this->validRow( $suffix );
+        $row[ 'category_name' ] = $categoryName;
+
+        return $row;
+    }
+
+    private function makeImportCategory( string $name, ?int $storeId ): ProductCategory
+    {
+        return ProductCategory::forceCreate( [
+            'name' => $name,
+            'description' => '',
+            'author_id' => $this->authorId,
+            'parent_id' => null,
+            'store_id' => $storeId,
+            'displays_on_pos' => 1,
+        ] );
+    }
+
+    public function test_store_import_resolves_public_category_by_name(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $category = $this->makeImportCategory( '导入公共分类-' . uniqid(), null );
+        $row = $this->rowWithCategoryName( 70, $category->name );
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-70' )->firstOrFail();
+        $this->assertSame( $category->id, (int) $product->category_id );
+    }
+
+    public function test_store_import_resolves_own_private_category_by_name(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $category = $this->makeImportCategory( '导入本店分类-' . uniqid(), $store->id );
+        $row = $this->rowWithCategoryName( 71, $category->name );
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+
+        $product = Product::withoutGlobalScopes()->where( 'name', '导入商品-71' )->firstOrFail();
+        $this->assertSame( $category->id, (int) $product->category_id );
+    }
+
+    public function test_store_import_cannot_resolve_other_store_private_category(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $otherStore = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $category = $this->makeImportCategory( '导入他店分类-' . uniqid(), $otherStore->id );
+        $row = $this->rowWithCategoryName( 72, $category->name );
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 0, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-72' )->first() );
+    }
 }
