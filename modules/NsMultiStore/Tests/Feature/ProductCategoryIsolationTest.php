@@ -143,7 +143,7 @@ class ProductCategoryIsolationTest extends TestCase
         $this->assertDatabaseHas( 'nexopos_products_categories', [ 'id' => $category->id ] );
     }
 
-    public function test_store_admin_category_list_has_no_delete_action(): void
+    public function test_store_admin_category_list_has_no_edit_or_delete_action_for_public_category(): void
     {
         $store = $this->makeStore();
         $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
@@ -159,7 +159,7 @@ class ProductCategoryIsolationTest extends TestCase
             ->flatMap( fn ( $row ) => array_column( $row[ '$actions' ] ?? [], 'identifier' ) )
             ->all();
 
-        $this->assertContains( 'edit', $identifiers );
+        $this->assertNotContains( 'edit', $identifiers );
         $this->assertNotContains( 'delete', $identifiers );
     }
 
@@ -659,6 +659,119 @@ class ProductCategoryIsolationTest extends TestCase
         $created = ProductCategory::find( $accepted[ 'id' ] );
         $this->assertSame( $storeA->id, (int) $created->store_id );
         $this->assertSame( $ownParent->id, (int) $created->parent_id );
+    }
+
+    public function test_store_admin_cannot_put_public_category(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [ 'name' => 'Put Public ' . uniqid(), 'store_id' => null ] );
+
+        $this->json( 'PUT', 'api/crud/ns.products-categories/' . $category->id, [
+            'name' => 'Should Not Change',
+            'general' => [ 'displays_on_pos' => 1 ],
+        ] )->assertStatus( 403 );
+
+        $this->assertNotSame( 'Should Not Change', $category->fresh()->name );
+    }
+
+    public function test_store_admin_cannot_put_other_store_category(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $category = $this->makeCategory( [ 'name' => 'Put Other ' . uniqid(), 'store_id' => $storeB->id ] );
+
+        $this->json( 'PUT', 'api/crud/ns.products-categories/' . $category->id, [
+            'name' => 'Should Not Change',
+            'general' => [ 'displays_on_pos' => 1 ],
+        ] )->assertStatus( 403 );
+
+        $this->assertNotSame( 'Should Not Change', $category->fresh()->name );
+    }
+
+    public function test_store_admin_can_put_own_category(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [ 'name' => 'Put Own ' . uniqid(), 'store_id' => $store->id ] );
+
+        $this->json( 'PUT', 'api/crud/ns.products-categories/' . $category->id, [
+            'name' => 'Put Own Renamed',
+            'general' => [ 'displays_on_pos' => 1 ],
+            'store_id' => null,
+        ] )->assertStatus( 200 );
+
+        $fresh = $category->fresh();
+        $this->assertSame( 'Put Own Renamed', $fresh->name );
+        $this->assertSame( $store->id, (int) $fresh->store_id );
+    }
+
+    public function test_super_admin_can_put_any_category(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $store = $this->makeStore();
+        $category = $this->makeCategory( [ 'name' => 'Put Admin ' . uniqid(), 'store_id' => $store->id ] );
+
+        $this->json( 'PUT', 'api/crud/ns.products-categories/' . $category->id, [
+            'name' => 'Put Admin Renamed',
+            'general' => [ 'displays_on_pos' => 1 ],
+        ] )->assertStatus( 200 );
+
+        $this->assertSame( 'Put Admin Renamed', $category->fresh()->name );
+    }
+
+    public function test_mcp_update_category_tool_rejects_public_category(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'MCP Public ' . uniqid(), 'store_id' => null ] );
+
+        $rejected = $this->runMcpTool( UpdateCategoryTool::class, [
+            'id' => $public->id,
+            'name' => 'Should Not Change',
+        ] );
+
+        $this->assertTrue( $rejected[ 'error' ] ?? false );
+        $this->assertNotSame( 'Should Not Change', $public->fresh()->name );
+    }
+
+    public function test_coupon_filters_reject_private_categories(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Coupon Filter Public ' . uniqid(), 'store_id' => null ] );
+        $private = $this->makeCategory( [ 'name' => 'Coupon Filter Private ' . uniqid(), 'store_id' => $store->id ] );
+
+        $crud = new CouponCrud;
+
+        $this->assertIsArray(
+            $crud->filterPostInputs( [ 'categories' => [ $public->id ] ] )
+        );
+
+        try {
+            $crud->filterPostInputs( [ 'categories' => [ $private->id ] ] );
+            $this->fail( 'A private category must not be accepted by CouponCrud.' );
+        } catch ( \Exception $exception ) {
+            $this->assertStringContainsString( 'public categories', $exception->getMessage() );
+        }
     }
 
     private function makeCategory( array $attributes = [] ): ProductCategory

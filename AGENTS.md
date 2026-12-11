@@ -173,6 +173,9 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 - `ReportService.php:781`：`Order` 模型已使用 `StoreScoped`，订单数据已按当前店铺可见；分类查询复用统一可见 scope（超管全量、店长可见范围），防止报表里出现不可见分类名称。
 - MCP：`routes/ai.php:11-12` 使用 `auth:sanctum` + `throttle:mcp`，调用者有用户身份；`UpdateCategoryTool` / `CreateCategoryTool` 当前直接 Eloquent 写入，需改继承 `AuthorizedTool` 并复用可见/写权限守卫，禁止店长改公共或其他店分类。
 - `ProductCategoryService::getUsingName()`：仓库内除定义外无调用点（仅 `TaxService::getUsingName()` 是另一方法），可安全改为“按当前可见范围查找”；无认证上下文时只查公共分类。
+- `tests/Feature/Mcp/CategoriesMcpTest.php` 与 `tests/Unit/McpAuthorizationSecurityTest.php` 的属主为 `UNKNOWN:UNKNOWN`，当前开发用户只有读执行权限；MCP 分类归属守卫测试因此放在 `modules/NsMultiStore/Tests/Feature/ProductCategoryIsolationTest.php`，后续修正属主后可迁回。
+- `app/BulkEditor/ProductCrudBulkConfig.php` 存在，但本代码库没有 BulkEditor 模块类（`Modules\BulkEditor\Contracts\BulkEditorConfiguration` 缺失），类加载即失败；BulkConfig 行为测试未覆盖，当前只有源码断言，待 BulkEditor 模块可用后补行为测试。
+- Coupon 是平台级资源：分类下拉、保存校验均只允许 `store_id IS NULL` 的公共分类；`filterPostInputs()` / `filterPutInputs()` 与 `beforePost()` / `beforePut()` 双重校验。
 
 ### 隐藏问题 4：CLI 创建分类
 

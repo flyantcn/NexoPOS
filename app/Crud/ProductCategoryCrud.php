@@ -327,7 +327,30 @@ class ProductCategoryCrud extends CrudService
         // The store owner is immutable. Move/merge operations need a dedicated flow.
         unset( $inputs[ 'store_id' ] );
 
+        $this->assertCanUpdateCategory( $entry );
+
         return $inputs;
+    }
+
+    /**
+     * Super admins may update any category. Store admins may only update
+     * their own store's private categories, never public or other stores'.
+     */
+    private function assertCanUpdateCategory( ProductCategory $entry ): void
+    {
+        if ( ns()->allowedTo( 'nexopos.update.categories' ) && app( StoreService::class )->currentUserIsSuperAdmin() ) {
+            return;
+        }
+
+        if ( ! ns()->allowedTo( 'nexopos.update.categories' ) ) {
+            throw new NotAllowedException( __( '您没有修改分类的权限。' ) );
+        }
+
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        if ( $currentStoreId === null || $entry->store_id === null || (int) $entry->store_id !== (int) $currentStoreId ) {
+            throw new NotAllowedException( __( '只能修改本店私有分类。' ) );
+        }
     }
 
     /**
@@ -525,12 +548,26 @@ class ProductCategoryCrud extends CrudService
         $entry->parent_name = $entry->parent_name === null ? __( 'No Parent' ) : $entry->parent_name;
         $entry->displays_on_pos = (int) $entry->displays_on_pos === 1 ? __( 'Yes' ) : __( 'No' );
 
-        $entry->action(
-            identifier: 'edit',
-            label: __( 'Edit' ),
-            type: 'GOTO',
-            url: ns()->url( '/dashboard/' . 'products/categories' . '/edit/' . $entry->id ),
-        );
+        $user = Auth::user();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+        $entryStoreId = $entry->store_id ?? null;
+
+        $canUpdate = ns()->allowedTo( 'nexopos.update.categories' );
+        $canEdit = $canUpdate && app( StoreService::class )->currentUserIsSuperAdmin();
+        $canEditOwnStore = $canUpdate
+            && $user instanceof User
+            && $currentStoreId !== null
+            && $entryStoreId !== null
+            && (int) $entryStoreId === (int) $currentStoreId;
+
+        if ( $canEdit || $canEditOwnStore ) {
+            $entry->action(
+                identifier: 'edit',
+                label: __( 'Edit' ),
+                type: 'GOTO',
+                url: ns()->url( '/dashboard/' . 'products/categories' . '/edit/' . $entry->id ),
+            );
+        }
 
         $entry->action(
             identifier: 'compute',
@@ -538,10 +575,6 @@ class ProductCategoryCrud extends CrudService
             type: 'GOTO',
             url: ns()->url( '/dashboard/' . 'products/categories' . '/compute-products/' . $entry->id ),
         );
-
-        $user = Auth::user();
-        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
-        $entryStoreId = $entry->store_id ?? null;
 
         $isSuperAdmin = ns()->allowedTo( 'nexopos.delete.categories' );
 

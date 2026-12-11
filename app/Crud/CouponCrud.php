@@ -311,6 +311,8 @@ class CouponCrud extends CrudService
      */
     public function filterPostInputs( array $inputs ): array
     {
+        $this->assertOnlyPublicCategories( $inputs );
+
         $inputs = collect( $inputs )->map( function ( $field, $key ) {
             if ( ( in_array( $key, [
                 'minimum_cart_value',
@@ -353,6 +355,8 @@ class CouponCrud extends CrudService
      */
     public function filterPutInputs( array $inputs, Coupon $entry ): array
     {
+        $this->assertOnlyPublicCategories( $inputs );
+
         $inputs = collect( $inputs )->map( function ( $field, $key ) {
             if ( ( in_array( $key, [
                 'minimum_cart_value',
@@ -388,6 +392,30 @@ class CouponCrud extends CrudService
         }
 
         return $inputs;
+    }
+
+    /**
+     * Coupons are platform-level and may only reference public categories.
+     */
+    private function assertOnlyPublicCategories( array $inputs ): void
+    {
+        $categoryIds = collect( $inputs[ 'categories' ] ?? [] )
+            ->filter( fn ( $id ) => $id !== null && $id !== '' )
+            ->unique()
+            ->values()
+            ->all();
+
+        if ( $categoryIds === [] ) {
+            return;
+        }
+
+        $publicCount = ProductCategory::whereNull( 'store_id' )
+            ->whereIn( 'id', $categoryIds )
+            ->count();
+
+        if ( $publicCount !== count( $categoryIds ) ) {
+            throw new Exception( __( 'Coupons can only reference public categories.' ) );
+        }
     }
 
     /**

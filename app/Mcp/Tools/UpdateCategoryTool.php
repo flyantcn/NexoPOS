@@ -6,6 +6,7 @@ use App\Models\ProductCategory;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
+use Modules\NsMultiStore\Services\StoreService;
 
 class UpdateCategoryTool extends AuthorizedTool
 {
@@ -48,6 +49,10 @@ class UpdateCategoryTool extends AuthorizedTool
             return Response::error( 'Category not found.' );
         }
 
+        if ( ! $this->canManage( $category ) ) {
+            return Response::error( 'You cannot update this category.' );
+        }
+
         if ( ( $request->get( 'name' ) !== null ) ) {
             $category->name = $request->get( 'name' );
         }
@@ -76,5 +81,18 @@ class UpdateCategoryTool extends AuthorizedTool
             'name' => $category->name,
             'message' => 'Product category updated successfully.',
         ] );
+    }
+
+    private function canManage( ProductCategory $category ): bool
+    {
+        if ( app( StoreService::class )->currentUserIsSuperAdmin() ) {
+            return true;
+        }
+
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        return $currentStoreId !== null
+            && $category->store_id !== null
+            && (int) $category->store_id === (int) $currentStoreId;
     }
 }
