@@ -6,6 +6,7 @@ use App\Crud\CouponCrud;
 use App\Crud\ProductCategoryCrud;
 use App\Mcp\Tools\CreateCategoryTool;
 use App\Mcp\Tools\UpdateCategoryTool;
+use App\Models\Coupon;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -28,7 +29,7 @@ use Tests\Traits\TestsMcpTools;
 
 class ProductCategoryIsolationTest extends TestCase
 {
-    use WithEmployees, TestsMcpTools;
+    use TestsMcpTools, WithEmployees;
 
     protected function setUp(): void
     {
@@ -771,6 +772,128 @@ class ProductCategoryIsolationTest extends TestCase
             $this->fail( 'A private category must not be accepted by CouponCrud.' );
         } catch ( \Exception $exception ) {
             $this->assertStringContainsString( 'public categories', $exception->getMessage() );
+        }
+    }
+
+    public function test_cli_reads_only_public_categories(): void
+    {
+        $public = $this->makeCategory( [ 'name' => 'CLI Read Public ' . uniqid(), 'store_id' => null ] );
+        $store = $this->makeStore();
+        $own = $this->makeCategory( [ 'name' => 'CLI Read Store ' . uniqid(), 'store_id' => $store->id ] );
+        $other = $this->makeCategory( [ 'name' => 'CLI Read Other ' . uniqid(), 'store_id' => $this->makeStore()->id ] );
+
+        $ids = ProductCategory::visibleToCurrentStore()->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertNotContains( $own->id, $ids );
+        $this->assertNotContains( $other->id, $ids );
+    }
+
+    public function test_authenticated_context_without_store_sees_no_categories(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $token = 'NoStore' . uniqid();
+        $public = $this->makeCategory( [ 'name' => $token . 'Public', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => $token . 'Own', 'store_id' => $store->id ] );
+        $other = $this->makeCategory( [ 'name' => $token . 'Other', 'store_id' => $this->makeStore()->id ] );
+
+        $scopeIds = ProductCategory::visibleToCurrentStore()->pluck( 'id' )->all();
+        $query = ProductCategory::query();
+        ( new ProductCategoryCrud )->hook( $query );
+        $hookIds = $query->pluck( 'id' )->all();
+
+        foreach ( [ $scopeIds, $hookIds ] as $ids ) {
+            $this->assertCount( 0, $ids );
+            $this->assertNotContains( $public->id, $ids );
+            $this->assertNotContains( $own->id, $ids );
+            $this->assertNotContains( $other->id, $ids );
+        }
+    }
+
+    public function test_super_admin_sees_public_and_both_store_private_categories(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $token = 'AdminMatrix' . uniqid();
+        $public = $this->makeCategory( [ 'name' => $token . 'Public', 'store_id' => null ] );
+        $storeACategory = $this->makeCategory( [ 'name' => $token . 'A', 'store_id' => $storeA->id ] );
+        $storeBCategory = $this->makeCategory( [ 'name' => $token . 'B', 'store_id' => $storeB->id ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=' . $token );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $public->id, $ids );
+        $this->assertContains( $storeACategory->id, $ids );
+        $this->assertContains( $storeBCategory->id, $ids );
+    }
+
+    public function test_super_admin_can_put_and_delete_public_and_other_store_categories(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $store = $this->makeStore();
+        $public = $this->makeCategory( [ 'name' => 'Admin Write Public ' . uniqid(), 'store_id' => null ] );
+        $other = $this->makeCategory( [ 'name' => 'Admin Write Other ' . uniqid(), 'store_id' => $store->id ] );
+
+        foreach ( [ $public, $other ] as $category ) {
+            $renamed = $category->name . ' Renamed';
+
+            $this->json( 'PUT', 'api/crud/ns.products-categories/' . $category->id, [
+                'name' => $renamed,
+                'general' => [ 'displays_on_pos' => 1 ],
+            ] )->assertStatus( 200 );
+
+            $this->assertSame( $renamed, $category->fresh()->name );
+        }
+
+        foreach ( [ $public, $other ] as $category ) {
+            $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
+                ->assertStatus( 200 );
+
+            $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => $category->id ] );
+        }
+    }
+
+    public function test_coupon_filters_reject_other_store_and_put_private_categories(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $public = $this->makeCategory( [ 'name' => 'Coupon Matrix Public ' . uniqid(), 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => 'Coupon Matrix Own ' . uniqid(), 'store_id' => $store->id ] );
+        $other = $this->makeCategory( [ 'name' => 'Coupon Matrix Other ' . uniqid(), 'store_id' => $this->makeStore()->id ] );
+
+        $crud = new CouponCrud;
+
+        $this->assertIsArray( $crud->filterPostInputs( [ 'categories' => [ $public->id ] ] ) );
+        $this->assertIsArray( $crud->filterPutInputs( [ 'categories' => [ $public->id ] ], new Coupon ) );
+
+        foreach ( [ $own, $other ] as $privateCategory ) {
+            try {
+                $crud->filterPostInputs( [ 'categories' => [ $privateCategory->id ] ] );
+                $this->fail( 'A private category must not be accepted by CouponCrud POST.' );
+            } catch ( \Exception $exception ) {
+                $this->assertStringContainsString( 'public categories', $exception->getMessage() );
+            }
+
+            try {
+                $crud->filterPutInputs( [ 'categories' => [ $privateCategory->id ] ], new Coupon );
+                $this->fail( 'A private category must not be accepted by CouponCrud PUT.' );
+            } catch ( \Exception $exception ) {
+                $this->assertStringContainsString( 'public categories', $exception->getMessage() );
+            }
         }
     }
 
