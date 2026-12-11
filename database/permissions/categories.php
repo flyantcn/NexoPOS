@@ -15,6 +15,12 @@ if ( defined( 'NEXO_CREATE_PERMISSIONS' ) ) {
     $category->description = __( 'Let the user delete products categories.' );
     $category->save();
 
+    $category = Permission::firstOrNew( [ 'namespace' => 'nexopos.delete.own-store.categories' ] );
+    $category->name = __( 'Delete Own Store Categories' );
+    $category->namespace = 'nexopos.delete.own-store.categories';
+    $category->description = __( '允许店长删除本店私有分类' );
+    $category->save();
+
     $category = Permission::firstOrNew( [ 'namespace' => 'nexopos.update.categories' ] );
     $category->name = __( 'Update Categories' );
     $category->namespace = 'nexopos.update.categories';

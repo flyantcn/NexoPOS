@@ -3,6 +3,7 @@
 namespace Modules\NsMultiStore\Tests\Feature;
 
 use App\Crud\ProductCategoryCrud;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Role;
@@ -11,6 +12,8 @@ use App\Models\Unit;
 use App\Models\UnitGroup;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreProduct;
 use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
@@ -127,7 +130,7 @@ class ProductCategoryIsolationTest extends TestCase
         $this->actingAs( $storeAdmin );
         app( StoreService::class )->defineCurrentStore( $store );
 
-        $category = ProductCategory::factory()->create();
+        $category = ProductCategory::factory()->create( [ 'store_id' => null ] );
 
         $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
             ->assertStatus( 403 );
@@ -142,7 +145,7 @@ class ProductCategoryIsolationTest extends TestCase
         $this->actingAs( $storeAdmin );
         app( StoreService::class )->defineCurrentStore( $store );
 
-        ProductCategory::factory()->create();
+        ProductCategory::factory()->create( [ 'store_id' => null ] );
 
         $response = $this->getJson( 'api/crud/ns.products-categories' );
         $response->assertStatus( 200 );
@@ -166,6 +169,227 @@ class ProductCategoryIsolationTest extends TestCase
             ->assertStatus( 200 );
 
         $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    public function test_store_admin_creates_category_with_current_store_id(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $inputs = ( new ProductCategoryCrud )->filterPostInputs( [ 'name' => 'Own Category' ] );
+        $category = $this->makeCategory( $inputs );
+
+        $this->assertSame( $store->id, (int) $category->store_id );
+        $this->assertDatabaseHas( 'nexopos_products_categories', [
+            'id' => $category->id,
+            'store_id' => $store->id,
+        ] );
+    }
+
+    public function test_super_admin_creates_category_with_null_store_id(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $inputs = ( new ProductCategoryCrud )->filterPostInputs( [
+            'name' => 'Public Category',
+            'store_id' => 999,
+        ] );
+
+        $this->assertNull( $inputs[ 'store_id' ] );
+
+        $category = $this->makeCategory( $inputs );
+
+        $this->assertNull( $category->store_id );
+    }
+
+    public function test_constructed_post_store_id_is_ignored(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $inputs = ( new ProductCategoryCrud )->filterPostInputs( [
+            'name' => 'Ignored Store Id',
+            'store_id' => $storeB->id,
+        ] );
+
+        $this->assertSame( $storeA->id, (int) $inputs[ 'store_id' ] );
+
+        $category = $this->makeCategory( $inputs );
+
+        $this->assertDatabaseHas( 'nexopos_products_categories', [
+            'id' => $category->id,
+            'store_id' => $storeA->id,
+        ] );
+    }
+
+    public function test_put_cannot_change_store_id(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [
+            'name' => 'Frozen Owner',
+            'store_id' => $store->id,
+        ] );
+
+        $filtered = ( new ProductCategoryCrud )->filterPutInputs( [
+            'name' => 'Renamed',
+            'store_id' => null,
+        ], $category );
+
+        $this->assertArrayNotHasKey( 'store_id', $filtered );
+
+        $category->fill( $filtered );
+        $category->save();
+
+        $this->assertSame( $store->id, (int) $category->fresh()->store_id );
+    }
+
+    public function test_cli_creates_category_with_null_store_id(): void
+    {
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $category = $this->makeCategory( [ 'name' => 'CLI Category' ] );
+
+        $this->assertNull( $category->store_id );
+    }
+
+    public function test_store_admin_can_delete_own_category(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->grantOwnStoreDelete( $storeAdmin );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [
+            'name' => 'Deletable Own Category',
+            'store_id' => $store->id,
+        ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=Deletable Own Category' );
+        $identifiers = collect( $response->json( 'data' ) )
+            ->flatMap( fn ( $row ) => array_column( $row[ '$actions' ] ?? [], 'identifier' ) )
+            ->all();
+        $this->assertContains( 'delete', $identifiers );
+
+        $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
+            ->assertStatus( 200 );
+
+        $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    public function test_store_admin_cannot_delete_public_category(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->grantOwnStoreDelete( $storeAdmin );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [
+            'name' => 'Public Category',
+            'store_id' => null,
+        ] );
+
+        $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
+            ->assertStatus( 403 );
+
+        $this->assertDatabaseHas( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    public function test_store_admin_cannot_delete_other_store_category(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->grantOwnStoreDelete( $storeAdmin );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $category = $this->makeCategory( [
+            'name' => 'Other Store Category',
+            'store_id' => $storeB->id,
+        ] );
+
+        $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
+            ->assertStatus( 403 );
+
+        $this->assertDatabaseHas( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    public function test_delete_category_with_products_is_rejected(): void
+    {
+        $store = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->grantOwnStoreDelete( $storeAdmin );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $store );
+
+        $category = $this->makeCategory( [
+            'name' => 'Category With Products',
+            'store_id' => $store->id,
+        ] );
+        $this->makeProduct( 'store', $store->id, $category->id );
+
+        $response = $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id );
+        $response->assertStatus( 403 );
+        $message = json_decode( $response->getContent(), true )[ 'message' ] ?? '';
+        $this->assertStringContainsString(
+            '该分类下有 1 个商品，请先移动商品',
+            $message
+        );
+
+        $this->assertDatabaseHas( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    public function test_super_admin_can_delete_any_category(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $store = $this->makeStore();
+        $category = $this->makeCategory( [
+            'name' => 'Any Category',
+            'store_id' => $store->id,
+        ] );
+
+        $this->json( 'DELETE', 'api/crud/ns.products-categories/' . $category->id )
+            ->assertStatus( 200 );
+
+        $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => $category->id ] );
+    }
+
+    private function makeCategory( array $attributes = [] ): ProductCategory
+    {
+        return ProductCategory::forceCreate( array_merge( [
+            'author_id' => Auth::id() ?? User::query()->first()->id,
+        ], $attributes ) );
+    }
+
+    private function grantOwnStoreDelete( User $user ): void
+    {
+        $permission = Permission::firstOrCreate(
+            [ 'namespace' => 'nexopos.delete.own-store.categories' ],
+            [
+                'name' => 'Delete Own Store Categories',
+                'description' => '允许店长删除本店私有分类',
+            ]
+        );
+
+        $role = Role::namespace( Role::STOREADMIN );
+        $role->addPermissions( [ $permission->namespace ] );
+
+        Cache::forget( 'ns-all-permissions-' . $user->id );
+        ns()->registerGatePermissions();
     }
 
     private function makeStore(): Store

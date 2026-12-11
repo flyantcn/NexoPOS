@@ -155,7 +155,7 @@ php artisan migrate --path=database/migrations/update/<文件名>.php --force
 
 - 权限定义：`database/permissions/categories.php` 新增 `nexopos.delete.own-store.categories`（名称 `Delete Own Store Categories`，描述 `允许店长删除本店私有分类`）；`database/permissions/store-admin-role.php` 授予该新权限，继续不授予 `nexopos.delete.categories`（第一阶段撤销保持）。
 - 新 migration：`modules/NsMultiStore/Migrations/2026_12_11_000100_grant_delete_own_store_categories_permission.php`，`firstOrCreate` 权限、授予 `nexopos.store.administrator`、清所有 storeadmin 用户缓存；`down()` 移除关联 + 权限 + 清缓存。
-- `ProductCategoryCrud` 采用 `$permissions['delete'] = false`，在 `beforeDelete()` 显式判断：`nexopos.delete.categories` 放行任意（超管）；`nexopos.delete.own-store.categories` 且 `store_id = current_store_id` 放行；其余抛 `NotAllowedException`。理由：把所有删除授权集中在一个守卫中，避免 CRUD 自带权限检查在 hook 之前把仅有旧权限的超管挡掉，也避免两个权限源的优先级隐式耦合。
+- `ProductCategoryCrud` 采用 `$permissions['delete'] = true`，在 `beforeDelete()` 显式判断：`nexopos.delete.categories` 放行任意（超管）；`nexopos.delete.own-store.categories` 且 `store_id = current_store_id` 放行；其余抛 `NotAllowedException`。理由：`CrudService::allowedTo()` 把 `false` 解释为无条件拒绝、把字符串解释为在 `beforeDelete()` 之前的硬门禁；`true` 才是“跳过框架检查”，让单一守卫完整处理两种权限。`beforeDelete()` 必须返回空值，返回 `$id` 会被 CRUD 控制器当作提前响应而跳过删除。
 - 有商品引用时拒绝删除：`Product::withoutGlobalScopes()->where( 'category_id', $id )->count()`，>0 时提示“该分类下有 N 个商品，请先移动商品”。`ProductCategory::setDependencies()` 的通用拦截保留作兜底。
 - `setActions()` 的 delete 按钮：超管（有 `nexopos.delete.categories`）所有分类都显示；店长仅 `store_id === current_store_id` 显示。
 

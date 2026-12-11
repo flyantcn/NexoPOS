@@ -4,6 +4,7 @@ namespace App\Crud;
 
 use App\Classes\FormInput;
 use App\Events\ProductCategoryAfterCreatedEvent;
+use App\Exceptions\NotAllowedException;
 use App\Events\ProductCategoryAfterUpdatedEvent;
 use App\Events\ProductCategoryBeforeDeletedEvent;
 use App\Models\Product;
@@ -15,6 +16,7 @@ use App\Services\CrudService;
 use App\Services\Helper;
 use App\Services\UsersService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Modules\NsMultiStore\Services\StoreService;
 use TorMorten\Eventy\Facades\Events as Hook;
@@ -74,7 +76,12 @@ class ProductCategoryCrud extends CrudService
         'create' => 'nexopos.create.categories',
         'read' => 'nexopos.read.categories',
         'update' => 'nexopos.update.categories',
-        'delete' => 'nexopos.delete.categories',
+        /**
+         * true disables the framework-level check in CrudService::allowedTo().
+         * All delete authorization is enforced explicitly in beforeDelete(),
+         * which handles both the global and the own-store permissions.
+         */
+        'delete' => true,
     ];
 
     /**
@@ -99,6 +106,7 @@ class ProductCategoryCrud extends CrudService
         'preview_url',
         'description',
         'parent_id',
+        'store_id',
         'displays_on_pos',
         'scale_range_id',
         'author_id',
@@ -238,6 +246,28 @@ class ProductCategoryCrud extends CrudService
      */
     public function filterPostInputs( $inputs )
     {
+        $storeService = app( StoreService::class );
+        $user = Auth::user();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        // Never trust a store_id submitted by the client.
+        unset( $inputs[ 'store_id' ] );
+
+        if ( $storeService->currentUserIsSuperAdmin() ) {
+            $inputs[ 'store_id' ] = null;
+        } elseif ( $user instanceof User ) {
+            if ( $currentStoreId === null ) {
+                throw new \Exception( __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) );
+            }
+
+            $inputs[ 'store_id' ] = $currentStoreId;
+        } elseif ( app()->runningInConsole() ) {
+            // CLI / queue jobs create platform public categories by default.
+            $inputs[ 'store_id' ] = null;
+        } else {
+            throw new \Exception( __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) );
+        }
+
         return $inputs;
     }
 
@@ -248,6 +278,9 @@ class ProductCategoryCrud extends CrudService
      */
     public function filterPutInputs( $inputs, ProductCategory $entry )
     {
+        // The store owner is immutable. Move/merge operations need a dedicated flow.
+        unset( $inputs[ 'store_id' ] );
+
         return $inputs;
     }
 
@@ -355,8 +388,47 @@ class ProductCategoryCrud extends CrudService
      */
     public function beforeDelete( $namespace, $id, $model )
     {
-        if ( $namespace == 'ns.products-categories' ) {
-            ProductCategoryBeforeDeletedEvent::dispatch( $model );
+        if ( $namespace !== 'ns.products-categories' ) {
+            return;
+        }
+
+        $this->assertDeleteAllowed( $model );
+
+        ProductCategoryBeforeDeletedEvent::dispatch( $model );
+    }
+
+    /**
+     * Enforce delete authorization in one place. Returning nothing lets the
+     * CRUD controller continue with $model->delete(); a non-empty return would
+     * be treated as an early response and skip the deletion.
+     */
+    private function assertDeleteAllowed( ProductCategory $category ): void
+    {
+        $isSuperAdmin = ns()->allowedTo( 'nexopos.delete.categories' );
+
+        if ( ! $isSuperAdmin ) {
+            if ( ! ns()->allowedTo( 'nexopos.delete.own-store.categories' ) ) {
+                throw new NotAllowedException( __( '您没有删除分类的权限。' ) );
+            }
+
+            $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+            if ( $currentStoreId === null || (int) $category->store_id !== (int) $currentStoreId ) {
+                throw new NotAllowedException( __( '只能删除本店私有分类。' ) );
+            }
+        }
+
+        // Defensive count across every store: a category must not be removed
+        // while any product still references it, even from another store.
+        $productCount = Product::withoutGlobalScopes()
+            ->where( 'category_id', $category->id )
+            ->count();
+
+        if ( $productCount > 0 ) {
+            throw new NotAllowedException( sprintf(
+                '该分类下有 %d 个商品，请先移动商品',
+                $productCount
+            ) );
         }
     }
 
@@ -421,7 +493,19 @@ class ProductCategoryCrud extends CrudService
             url: ns()->url( '/dashboard/' . 'products/categories' . '/compute-products/' . $entry->id ),
         );
 
-        if ( ns()->allowedTo( 'nexopos.delete.categories' ) ) {
+        $user = Auth::user();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+        $entryStoreId = $entry->store_id ?? null;
+
+        $isSuperAdmin = ns()->allowedTo( 'nexopos.delete.categories' );
+
+        $canDeleteOwnStore = $user instanceof User
+            && ns()->allowedTo( 'nexopos.delete.own-store.categories' )
+            && $currentStoreId !== null
+            && $entryStoreId !== null
+            && (int) $entryStoreId === (int) $currentStoreId;
+
+        if ( $isSuperAdmin || $canDeleteOwnStore ) {
             $entry->action(
                 identifier: 'delete',
                 label: __( 'Delete' ),

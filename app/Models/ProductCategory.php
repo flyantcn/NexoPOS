@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Classes\Model;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Support\Facades\Auth;
+use Modules\NsMultiStore\Services\StoreService;
 
 /**
  * @property int    $id
@@ -18,6 +20,49 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class ProductCategory extends NsModel
 {
     use HasFactory;
+
+    /**
+     * Default the store owner when a creation path did not set it explicitly.
+     * filterPostInputs() already sets store_id (including null for platform
+     * admins and CLI), so an existing attribute is never overwritten here.
+     */
+    protected static function booted(): void
+    {
+        static::creating( function ( self $category ): void {
+            if ( array_key_exists( 'store_id', $category->getAttributes() ) ) {
+                return;
+            }
+
+            $storeService = app( StoreService::class );
+            $user = Auth::user();
+
+            if ( $storeService->currentUserIsSuperAdmin() ) {
+                $category->store_id = null;
+
+                return;
+            }
+
+            if ( $user instanceof User ) {
+                $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+                if ( $currentStoreId === null ) {
+                    throw new \Exception( __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) );
+                }
+
+                $category->store_id = $currentStoreId;
+
+                return;
+            }
+
+            if ( app()->runningInConsole() ) {
+                $category->store_id = null;
+
+                return;
+            }
+
+            throw new \Exception( __( '无法识别当前店铺上下文，请刷新页面后重新选择店铺。' ) );
+        } );
+    }
 
     protected $guarded = [];
 
