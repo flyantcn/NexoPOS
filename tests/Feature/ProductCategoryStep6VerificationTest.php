@@ -243,9 +243,10 @@ class ProductCategoryStep6VerificationTest extends TestCase
         $this->assertDatabaseMissing( 'nexopos_products_categories', [ 'id' => 15 ] );
     }
 
-    public function test_super_admin_category_list_sees_all_store_categories(): void
+    public function test_super_admin_category_list_follows_current_store(): void
     {
         $this->actingAsSuperAdmin();
+        app( StoreService::class )->defineCurrentStore( $this->storeA );
 
         $this->get( '/dashboard/products/categories' )->assertOk();
 
@@ -254,8 +255,12 @@ class ProductCategoryStep6VerificationTest extends TestCase
 
         $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
 
-        foreach ( [ 12, 13, 14, 15, 16 ] as $id ) {
+        foreach ( [ 12, 14, 15 ] as $id ) {
             $this->assertContains( $id, $ids );
+        }
+
+        foreach ( [ 13, 16 ] as $id ) {
+            $this->assertNotContains( $id, $ids );
         }
     }
 

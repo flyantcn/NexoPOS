@@ -541,22 +541,26 @@ class ProductCategoryIsolationTest extends TestCase
         ns()->option->set( 'ns_pos_hide_empty_categories', $previousHideEmptyCategories );
     }
 
-    public function test_super_admin_sees_all_categories(): void
+    public function test_super_admin_sees_public_and_current_store_categories(): void
     {
         $this->actingAs( $this->platformAdmin() );
-        app( StoreService::class )->defineCurrentStore( null );
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        app( StoreService::class )->defineCurrentStore( $storeA );
 
-        $store = $this->makeStore();
-        $public = $this->makeCategory( [ 'name' => 'Admin Scope Public Category', 'store_id' => null ] );
-        $own = $this->makeCategory( [ 'name' => 'Admin Scope Store Category', 'store_id' => $store->id ] );
+        $token = 'Admin Scope ' . uniqid();
+        $public = $this->makeCategory( [ 'name' => $token . 'Public', 'store_id' => null ] );
+        $own = $this->makeCategory( [ 'name' => $token . 'Own', 'store_id' => $storeA->id ] );
+        $other = $this->makeCategory( [ 'name' => $token . 'Other', 'store_id' => $storeB->id ] );
 
-        $response = $this->getJson( 'api/crud/ns.products-categories?search=Admin Scope' );
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=' . $token );
         $response->assertStatus( 200 );
 
         $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
 
         $this->assertContains( $public->id, $ids );
         $this->assertContains( $own->id, $ids );
+        $this->assertNotContains( $other->id, $ids );
     }
 
     public function test_coupon_category_options_only_include_public_categories(): void
@@ -814,7 +818,7 @@ class ProductCategoryIsolationTest extends TestCase
         }
     }
 
-    public function test_super_admin_sees_public_and_both_store_private_categories(): void
+    public function test_super_admin_without_store_context_sees_all_categories(): void
     {
         $this->actingAs( $this->platformAdmin() );
         app( StoreService::class )->defineCurrentStore( null );
@@ -826,14 +830,26 @@ class ProductCategoryIsolationTest extends TestCase
         $storeACategory = $this->makeCategory( [ 'name' => $token . 'A', 'store_id' => $storeA->id ] );
         $storeBCategory = $this->makeCategory( [ 'name' => $token . 'B', 'store_id' => $storeB->id ] );
 
-        $response = $this->getJson( 'api/crud/ns.products-categories?search=' . $token );
-        $response->assertStatus( 200 );
+        $scopeQuery = ProductCategory::query()->whereIn( 'id', [
+            $public->id,
+            $storeACategory->id,
+            $storeBCategory->id,
+        ] );
+        $scopeIds = $scopeQuery->visibleToCurrentStore()->pluck( 'id' )->all();
 
-        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+        $hookQuery = ProductCategory::query()->whereIn( 'id', [
+            $public->id,
+            $storeACategory->id,
+            $storeBCategory->id,
+        ] );
+        ( new ProductCategoryCrud )->hook( $hookQuery );
+        $hookIds = $hookQuery->pluck( 'id' )->all();
 
-        $this->assertContains( $public->id, $ids );
-        $this->assertContains( $storeACategory->id, $ids );
-        $this->assertContains( $storeBCategory->id, $ids );
+        foreach ( [ $scopeIds, $hookIds ] as $ids ) {
+            $this->assertContains( $public->id, $ids );
+            $this->assertContains( $storeACategory->id, $ids );
+            $this->assertContains( $storeBCategory->id, $ids );
+        }
     }
 
     public function test_super_admin_can_put_and_delete_public_and_other_store_categories(): void

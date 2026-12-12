@@ -93,17 +93,13 @@ class ProductCategory extends NsModel
 
     /**
      * Limit a query to categories visible in the current context:
-     * - platform super admins see every category;
-     * - authenticated non-admins see public categories plus their own store;
-     * - web requests without store context see nothing (fail closed);
+     * - every authenticated user sees public categories plus the current store;
+     * - a platform super admin without a selected store sees every category;
+     * - non-admins without store context see nothing (fail closed);
      * - CLI/queue jobs see only platform public categories.
      */
     public function scopeVisibleToCurrentStore( $query )
     {
-        if ( ns()->allowedTo( 'nexopos.read.categories' ) && app( StoreService::class )->currentUserIsSuperAdmin() ) {
-            return $query;
-        }
-
         $column = $this->qualifyColumn( 'store_id' );
         $user = Auth::user();
 
@@ -111,6 +107,10 @@ class ProductCategory extends NsModel
             $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
 
             if ( $currentStoreId === null ) {
+                if ( ns()->allowedTo( 'nexopos.read.categories' ) && app( StoreService::class )->currentUserIsSuperAdmin() ) {
+                    return $query;
+                }
+
                 return $query->whereRaw( '1 = 0' );
             }
 

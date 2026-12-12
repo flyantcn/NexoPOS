@@ -122,8 +122,11 @@ class ProductCategoryCrud extends CrudService
 
     /**
      * Apply the same visibility rule used by POS and product forms to the
-     * CRUD list/search endpoint. Platform product forms opt into public-only
-     * categories with category_context=platform.
+     * CRUD list/search endpoint. Every authenticated user, including a
+     * platform super admin, sees public categories plus the current store.
+     * A super admin without a selected store falls back to every category.
+     * Platform product forms opt into public-only categories with
+     * category_context=platform.
      */
     public function hook( $query ): void
     {
@@ -135,15 +138,15 @@ class ProductCategoryCrud extends CrudService
             return;
         }
 
-        if ( app( StoreService::class )->currentUserIsSuperAdmin() ) {
-            return;
-        }
-
         $user = Auth::user();
         $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
 
         if ( $user instanceof User ) {
             if ( $currentStoreId === null ) {
+                if ( app( StoreService::class )->currentUserIsSuperAdmin() ) {
+                    return;
+                }
+
                 $query->whereRaw( '1 = 0' );
 
                 return;
