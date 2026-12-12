@@ -217,7 +217,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-l83BxQJC.css",
+    "file": "assets/app-7jpn9mwU.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -226,7 +226,7 @@
     ]
   },
   "resources/css/dark.css": {
-    "file": "assets/dark-BeCDUY9d.css",
+    "file": "assets/dark-D-BWIXFr.css",
     "src": "resources/css/dark.css",
     "isEntry": true,
     "name": "dark",
@@ -244,7 +244,7 @@
     ]
   },
   "resources/css/grid.css": {
-    "file": "assets/grid-BwNavtNZ.css",
+    "file": "assets/grid-C-eoIlGU.css",
     "src": "resources/css/grid.css",
     "isEntry": true,
     "name": "grid",
@@ -253,7 +253,7 @@
     ]
   },
   "resources/css/light.css": {
-    "file": "assets/light-BAwb_CR4.css",
+    "file": "assets/light-CfB7sMr3.css",
     "src": "resources/css/light.css",
     "isEntry": true,
     "name": "light",
@@ -262,7 +262,7 @@
     ]
   },
   "resources/css/phosphor.css": {
-    "file": "assets/phosphor-5kIPG5ly.css",
+    "file": "assets/phosphor-BKl76xBK.css",
     "src": "resources/css/phosphor.css",
     "isEntry": true,
     "name": "phosphor",
@@ -830,7 +830,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-grid.vue": {
-    "file": "assets/ns-pos-grid-CDa8oMsl.js",
+    "file": "assets/ns-pos-grid-D6TyEWTT.js",
     "name": "ns-pos-grid",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-grid.vue",
     "isDynamicEntry": true,
@@ -840,16 +840,16 @@
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "_product-unit-GXk_DnDg.js",
+      "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
-      "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
       "_browser-DP6ZXyFS.js"
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos.vue": {
-    "file": "assets/ns-pos-Bzlab5Zo.js",
+    "file": "assets/ns-pos-BkZLhWFl.js",
     "name": "ns-pos",
     "src": "resources/ts/pages/dashboard/pos/ns-pos.vue",
     "isDynamicEntry": true,
@@ -1331,7 +1331,7 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-C8DZjXaZ.js",
+    "file": "assets/pos-7-aOLADK.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
