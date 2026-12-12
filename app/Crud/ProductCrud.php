@@ -413,6 +413,13 @@ class ProductCrud extends CrudService
                                     'label' => __( 'Pin Product' ),
                                     'value' => $entry->pinned ?? false,
                                 ], [
+                                    'type' => 'number',
+                                    'description' => __( 'Lower values are displayed first in the POS product grid.' ),
+                                    'name' => 'position',
+                                    'label' => __( 'Position' ),
+                                    'validation' => 'numeric|min:0',
+                                    'value' => $entry->position ?? 0,
+                                ], [
                                     'type' => 'ckeditor',
                                     'name' => 'description',
                                     'label' => __( 'Description' ),
@@ -714,6 +721,11 @@ class ProductCrud extends CrudService
         // Remove helper field not in model
         unset( $inputs[ 'is_global_product' ] );
 
+        // Older clients don't submit position; keep the current value instead of writing NULL.
+        if ( array_key_exists( 'position', $inputs ) && ( $inputs[ 'position' ] === null || $inputs[ 'position' ] === '' ) ) {
+            $inputs[ 'position' ] = $entry->position ?? 0;
+        }
+
         return $inputs;
     }
 
@@ -812,6 +824,16 @@ class ProductCrud extends CrudService
     }
 
     /**
+     * Get Header Buttons
+     *
+     * @return array of header buttons
+     */
+    public function getHeaderButtons(): array
+    {
+        return [ 'nsReorderButton' ];
+    }
+
+    /**
      * Define Columns
      */
     public function getColumns(): array
@@ -825,6 +847,11 @@ class ProductCrud extends CrudService
                 label: __( 'Type' ),
                 identifier: 'type',
                 width: '150px',
+            ),
+            CrudTable::column(
+                label: __( 'Position' ),
+                identifier: 'position',
+                width: '100px',
             ),
             CrudTable::column(
                 label: __( 'Sku' ),

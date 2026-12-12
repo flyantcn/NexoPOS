@@ -10,43 +10,129 @@
             </div>
         </div>
         <div id="grid-container" class="rounded shadow  overflow-hidden flex-auto flex flex-col">
-            <div id="grid-header" class="p-2 border-b ">
+            <div id="grid-header" class="p-2 border-b flex items-center justify-between gap-2">
                 <ns-pos-product-entry-toolbar></ns-pos-product-entry-toolbar>
+                <div id="grid-sort-control" class="flex items-center flex-shrink-0">
+                    <label for="pos-product-sort" class="text-sm mr-2">{{ __( 'Sort' ) }}</label>
+                    <select
+                        id="pos-product-sort"
+                        v-model="sortBy"
+                        @change="applySort"
+                        class="border rounded px-2 py-1 text-sm"
+                    >
+                        <option value="default">{{ __( 'Default' ) }}</option>
+                        <option value="price_asc">{{ __( 'Price: Low to High' ) }}</option>
+                    </select>
+                </div>
             </div>
             <div style="height: 0px">
                 <div v-if="isLoading" class="fade-in-entrance ns-loader">
                     <div class="bar"></div>
                 </div>
             </div>
-            <div id="grid-breadcrumb" class="p-2">
-                <ul class="flex">
-                    <li><a @click="loadCategories()" href="javascript:void(0)" class="px-3 ">{{ __( 'Home' ) }} </a> <i class="las la-angle-right"></i> </li>
-                    <li><a @click="loadCategories( bread )" v-for="bread of breadcrumbs" :key="bread.id" href="javascript:void(0)" class="px-3">{{ bread.name }} <i class="las la-angle-right"></i></a></li>
-                </ul>
+            <div id="pos-category-tabs" class="border-b p-2" v-if="level1Categories.length > 0">
+                <div class="flex items-center gap-2 overflow-x-auto pb-2">
+                    <button
+                        v-for="category of level1Categories"
+                        :key="`level1-${ category.id }`"
+                        type="button"
+                        @click="loadCategories( category )"
+                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-2 text-sm"
+                        :class="categoryTabClass( isActiveLevel1( category ) )"
+                    >
+                        {{ category.name }}
+                    </button>
+                </div>
+                <div v-if="level2Categories.length > 0" class="flex items-center gap-2 overflow-x-auto pt-1">
+                    <button
+                        type="button"
+                        @click="loadCategories( currentCategory )"
+                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-1 text-sm"
+                        :class="categoryTabClass( isAllLevel2Selected() )"
+                    >
+                        {{ __( 'All' ) }}
+                    </button>
+                    <button
+                        v-for="category of level2Categories"
+                        :key="`level2-${ category.id }`"
+                        type="button"
+                        @click="loadCategories( category )"
+                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-1 text-sm"
+                        :class="categoryTabClass( isSelectedCategory( category ) )"
+                    >
+                        {{ category.name }}
+                    </button>
+                </div>
             </div>
-            
-            <div v-if="options.ns_pos_enable_pinned_products && pinnedProducts.length > 0" id="pinned-products">
-                <div class="overflow-x-hidden pinned-wrapper">
-                    <div class="shadow-sm grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 divide-x-1 divide-y-1 divide-solid divide-pos-button-edge flex-nowrap flex items-center">
-                        <div @click="addToTheCart( product )" v-for="product of pinnedProducts" :key="product.id" 
-                            :class="options.ns_pos_show_preview_pinned_products ? 'h-36' : 'h-20 small-pinned-product'"
-                            class="cursor-pointer flex flex-col items-center relativ justify-center overflow-hidden relative flex-shrink-0">
-                            <div v-if="options.ns_pos_show_preview_pinned_products" class="h-full w-full flex items-center justify-center overflow-hidden">
-                                <img v-if="product.galleries && product.galleries.filter( i => i.featured ).length > 0" :src="product.galleries.filter( i => i.featured )[0].url" class="object-cover h-full" :alt="product.name"/>
-                                <img v-else-if="hasNoFeatured( product )" :src="product.galleries[0].url" class="object-cover h-full" :alt="product.name"/>
+
+            <div id="grid-products" class="flex-auto flex flex-col overflow-hidden">
+                <div v-if="options && options.ns_pos_enable_pinned_products && pinnedProducts.length > 0" id="pinned-products">
+                    <div class="overflow-x-hidden pinned-wrapper">
+                        <div class="shadow-sm grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 divide-x-1 divide-y-1 divide-solid divide-pos-button-edge flex-nowrap flex items-center">
+                            <div @click="addToTheCart( product )" v-for="product of pinnedProducts" :key="`pinned-${ product.id }`"
+                                :class="options.ns_pos_show_preview_pinned_products ? 'h-36' : 'h-20 small-pinned-product'"
+                                class="cursor-pointer flex flex-col items-center relativ justify-center overflow-hidden relative flex-shrink-0">
+                                <div v-if="options.ns_pos_show_preview_pinned_products" class="h-full w-full flex items-center justify-center overflow-hidden">
+                                    <img v-if="product.galleries && product.galleries.filter( i => i.featured ).length > 0" :src="product.galleries.filter( i => i.featured )[0].url" class="object-cover h-full" :alt="product.name"/>
+                                    <img v-else-if="hasNoFeatured( product )" :src="product.galleries[0].url" class="object-cover h-full" :alt="product.name"/>
+                                    <i v-else="! product.galleries || product.galleries.filter( i => i.featured ).length === 0" class="las la-image text-6xl"></i>
+                                </div>
+                                <div class="w-full absolute z-10 -bottom-10">
+                                    <div class="cell-item-label relative w-full flex flex-col items-center justify-center -top-10 h-20 p-2">
+                                        <h3 class="text-sm text-center w-full">{{ product.name }}</h3>
+                                        <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
+                                            <template v-if="options.ns_pos_vat === 'disabled'">
+                                                <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
+                                                    {{ nsCurrency( product.unit_quantities[0].sale_price ) }}
+                                                </span>
+                                            </template>
+                                            <template v-else>
+                                                <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
+                                                    {{ nsCurrency( product.unit_quantities[0].sale_price_gross ) }}
+                                                </span>
+                                                <span v-else class="text-sm">
+                                                    {{ nsCurrency( product.unit_quantities[0].sale_price_net ) }}
+                                                </span>
+                                            </template>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="grid-items" class="overflow-y-auto h-full flex-col flex">
+                    <div v-if="! hasProducts && ! isLoading" class="h-full w-full flex flex-col items-center justify-center">
+                        <i class="las la-frown-open text-8xl text-font"></i>
+                        <p class="w-1/2 md:w-2/3 text-center text-font">
+                            {{ __( 'Looks like there is either no products and no categories. How about creating those first to get started ?' ) }}
+                        </p>
+                        <template v-if="! hasCategories">
+                            <br>
+                            <ns-link target="blank" type="info" :href="createCategoryUrl">{{ __( 'Create Categories' ) }}</ns-link>
+                        </template>
+                    </div>
+
+                    <div v-if="hasProducts" id="pos-product-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                        <div @click="addToTheCart( product )" v-for="product of products" :key="product.id"
+                            class="cell-item w-full h-36 cursor-pointer border flex flex-col items-center justify-center overflow-hidden relative">
+                            <div class="h-full w-full flex items-center justify-center overflow-hidden">
+                                <img v-if="product.galleries && product.galleries.filter( i => i.featured ).length > 0" :src="product.galleries.filter( i => i.featured )[0].url" class="object-cover h-full w-full" :alt="product.name"/>
+                                <img v-else-if="hasNoFeatured( product )" :src="product.galleries[0].url" class="object-cover h-full w-full" :alt="product.name"/>
                                 <i v-else="! product.galleries || product.galleries.filter( i => i.featured ).length === 0" class="las la-image text-6xl"></i>
                             </div>
                             <div class="w-full absolute z-10 -bottom-10">
                                 <div class="cell-item-label relative w-full flex flex-col items-center justify-center -top-10 h-20 p-2">
                                     <h3 class="text-sm text-center w-full">{{ product.name }}</h3>
                                     <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
-                                        <template v-if="options.ns_pos_vat === 'disabled'">
+                                        <template v-if="options && options.ns_pos_vat === 'disabled'">
                                             <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
                                                 {{ nsCurrency( product.unit_quantities[0].sale_price ) }}
                                             </span>
                                         </template>
                                         <template v-else>
-                                            <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
+                                            <span v-if="options && options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
                                                 {{ nsCurrency( product.unit_quantities[0].sale_price_gross ) }}
                                             </span>
                                             <span v-else class="text-sm">
@@ -55,62 +141,6 @@
                                         </template>
                                     </template>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div id="grid-items" class="overflow-y-auto h-full flex-col flex">
-                <div v-if="hasCategories" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                    <div @click="loadCategories( category )" v-for="category of categories" :key="category.id" 
-                        class="cell-item w-full h-36 cursor-pointer border flex flex-col items-center justify-center overflow-hidden relative">
-                        <div class="h-full w-full flex items-center justify-center">
-                            <img v-if="category.preview_url" :src="category.preview_url" class="object-cover h-full w-full" :alt="category.name">
-                            <i class="las la-image text-6xl" v-if="! category.preview_url"></i>
-                        </div>
-                        <div class="w-full absolute z-10 -bottom-10">
-                            <div class="cell-item-label relative w-full flex items-center justify-center -top-10 h-20 py-2">
-                                <h3 class="text-sm font-bold py-2 text-center">{{ category.name }}</h3>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div v-if="! hasCategories && ! hasProducts && ! isLoading" class="h-full w-full flex flex-col items-center justify-center">
-                    <i class="las la-frown-open text-8xl text-font"></i>
-                    <p class="w-1/2 md:w-2/3 text-center text-font">
-                        {{ __( 'Looks like there is either no products and no categories. How about creating those first to get started ?' ) }}
-                    </p>
-                    <br>
-                    <ns-link target="blank" type="info" :href="createCategoryUrl">{{ __( 'Create Categories' ) }}</ns-link>
-                </div>
-
-                <div  v-if="! hasCategories" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                    <div @click="addToTheCart( product )" v-for="product of products" :key="product.id" 
-                        class="cell-item w-full h-36 cursor-pointer border flex flex-col items-center justify-center overflow-hidden relative">
-                        <div class="h-full w-full flex items-center justify-center overflow-hidden">
-                            <img v-if="product.galleries && product.galleries.filter( i => i.featured ).length > 0" :src="product.galleries.filter( i => i.featured )[0].url" class="object-cover h-full w-full" :alt="product.name"/>
-                            <img v-else-if="hasNoFeatured( product )" :src="product.galleries[0].url" class="object-cover h-full w-full" :alt="product.name"/>
-                            <i v-else="! product.galleries || product.galleries.filter( i => i.featured ).length === 0" class="las la-image text-6xl"></i>
-                        </div>
-                        <div class="w-full absolute z-10 -bottom-10">
-                            <div class="cell-item-label relative w-full flex flex-col items-center justify-center -top-10 h-20 p-2">
-                                <h3 class="text-sm text-center w-full">{{ product.name }}</h3>
-                                <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
-                                    <template v-if="options.ns_pos_vat === 'disabled'">
-                                        <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
-                                            {{ nsCurrency( product.unit_quantities[0].sale_price ) }}
-                                        </span>
-                                    </template>
-                                    <template v-else>
-                                        <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
-                                            {{ nsCurrency( product.unit_quantities[0].sale_price_gross ) }}
-                                        </span>
-                                        <span v-else class="text-sm">
-                                            {{ nsCurrency( product.unit_quantities[0].sale_price_net ) }}
-                                        </span>
-                                    </template>
-                                </template>
                             </div>
                         </div>
                     </div>
@@ -140,6 +170,10 @@ export default {
             cartProductsSubscribe: null,
             cartProducts: [],
             categories: [],
+            level1Categories: [],
+            level2Categories: [],
+            selectedCategory: null,
+            sortBy: 'default',
             breadcrumbs: [],
             barcode: '',
             previousCategory: null,
@@ -165,7 +199,7 @@ export default {
     },
     computed: {
         hasCategories() {
-            return this.categories.length > 0;
+            return this.level1Categories.length > 0 || this.level2Categories.length > 0;
         },
         hasProducts() {
             return this.products.length > 0;
@@ -215,8 +249,8 @@ export default {
             this.$forceUpdate();
         });
 
-        this.breadcrumbsSubsribe        =   POS.breadcrumbs.subscribe( ( breadcrumbs ) => {
-            this.breadcrumbs            =   breadcrumbs;
+        this.breadcrumbssSubsribe        =   POS.breadcrumbs.subscribe( ( breadcrumbs ) => {
+            this.breadcrumbss            =   breadcrumbs;
             this.$forceUpdate();
         });
         this.visibleSectionSubscriber   =   POS.visibleSection.subscribe( section => {
@@ -234,7 +268,7 @@ export default {
     },
     unmounted() {
         this.orderSubscription.unsubscribe();
-        this.breadcrumbsSubsribe.unsubscribe();
+        this.breadcrumbssSubsribe.unsubscribe();
         this.visibleSectionSubscriber.unsubscribe();
         this.settingsSubscriber.unsubscribe();
         this.optionsSubscriber.unsubscribe();
@@ -415,18 +449,30 @@ export default {
             }
         },
 
-        loadCategories( parent ) {
+        loadCategories( parent, sortBy = null ) {
             this.isLoading  =   true;
-            nsHttpClient.get( `/api/categories/pos/${ parent ? parent.id : ''}` )
+
+            const requestedSort   =   sortBy || this.sortBy || 'default';
+            const categoryId      =   parent && parent.id ? parent.id : '';
+            const baseUrl         =   categoryId ? `/api/categories/pos/${ categoryId }` : '/api/categories/pos';
+            const url             =   requestedSort === 'default'
+                ? baseUrl
+                : `${ baseUrl }?sort_by=${ encodeURIComponent( requestedSort ) }`;
+
+            nsHttpClient.get( url )
                 .subscribe({
-                    next: (result ) => {
-                        this.categories         =   result.categories;
-                        this.products           =   result.products;
+                    next: ( result ) => {
+                        this.level1Categories   =   result.level1Categories || [];
+                        this.level2Categories   =   result.level2Categories || result.categories || [];
+                        this.categories         =   result.categories || this.level2Categories;
+                        this.products           =   result.products || [];
                         this.pinnedProducts     =   result.pinnedProducts || [];
-                        this.previousCategory   =   result.previousCategory;
-                        this.currentCategory    =   result.currentCategory;
+                        this.previousCategory   =   result.previousCategory || null;
+                        this.currentCategory    =   result.currentCategory || null;
+                        this.selectedCategory   =   result.selectedCategory || null;
+                        this.sortBy             =   requestedSort;
                         this.updateBreadCrumb( this.currentCategory );
-                        this.isLoading  =   false;
+                        this.isLoading          =   false;
                     },
                     error: ( error ) => {
                         this.isLoading  =   false;
@@ -435,9 +481,31 @@ export default {
                 });
         },
 
+        applySort() {
+            this.loadCategories( this.selectedCategory || this.currentCategory, this.sortBy );
+        },
+
+        isActiveLevel1( category ) {
+            return !! this.currentCategory && this.currentCategory.id === category.id;
+        },
+
+        isSelectedCategory( category ) {
+            return !! this.selectedCategory && this.selectedCategory.id === category.id;
+        },
+
+        isAllLevel2Selected() {
+            return ! this.selectedCategory || ( !! this.currentCategory && this.selectedCategory.id === this.currentCategory.id );
+        },
+
+        categoryTabClass( active ) {
+            return active
+                ? 'border-blue-500 bg-blue-50 text-blue-700 font-semibold'
+                : 'border-gray-300 bg-white text-gray-700';
+        },
+
         updateBreadCrumb( parent ) {
             if ( parent ) {
-                const index     =   this.breadcrumb.filter( bread => bread.id === parent.id );
+                const index     =   this.breadcrumbs.filter( bread => bread.id === parent.id );
 
                 /**
                  * this means, we're trying to navigate
@@ -446,7 +514,7 @@ export default {
                  */
                 if ( index.length > 0 ) {
                     let allow       =   true;
-                    const prior     =   this.breadcrumb.filter( bread => {
+                    const prior     =   this.breadcrumbs.filter( bread => {
                         if ( bread.id === index[0].id && allow ) {
                             allow   =   false;
                             return true;
@@ -454,16 +522,16 @@ export default {
 
                         return allow;
                     });
-                    this.breadcrumb     =   prior;
+                    this.breadcrumbs     =   prior;
                 } else {
-                    this.breadcrumb.push( parent );
+                    this.breadcrumbs.push( parent );
                 }
 
             } else {
-                this.breadcrumb     =   [];
+                this.breadcrumbs     =   [];
             }
 
-            POS.breadcrumbs.next( this.breadcrumb );
+            POS.breadcrumbs.next( this.breadcrumbs );
         },
 
         addToTheCart( product ) {

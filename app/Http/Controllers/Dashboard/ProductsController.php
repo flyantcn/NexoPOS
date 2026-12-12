@@ -33,8 +33,10 @@ use App\Services\PosPinnedProductService;
 use App\Services\ProductService;
 use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\View;
+use Modules\NsMultiStore\Services\StoreService;
 
 class ProductsController extends DashboardController
 {
@@ -731,13 +733,44 @@ class ProductsController extends DashboardController
     {
         $items = $request->input( 'items', [] );
 
-        foreach ( $items as $index => $item ) {
-            $product = Product::find( $item['id'] );
-            if ( $product instanceof Product ) {
+        Validator::make( [ 'items' => $items ], [
+            'items' => 'array',
+            'items.*.id' => 'required|integer',
+        ] )->validate();
+
+        $ids = collect( $items )->pluck( 'id' )->map( fn ( $id ) => (int) $id )->all();
+
+        if ( count( $ids ) !== count( array_unique( $ids ) ) ) {
+            throw new NotAllowedException( __( 'A product cannot be reordered twice.' ) );
+        }
+
+        $products = Product::withoutGlobalScopes()
+            ->whereIn( 'id', $ids )
+            ->get()
+            ->keyBy( 'id' );
+
+        $isSuperAdmin = app( StoreService::class )->currentUserIsSuperAdmin();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        foreach ( $ids as $id ) {
+            $product = $products->get( $id );
+
+            if ( ! $product instanceof Product ) {
+                throw new NotAllowedException( __( 'One of the requested products does not exist.' ) );
+            }
+
+            if ( ! $isSuperAdmin && ( $currentStoreId === null || (int) $product->store_id !== (int) $currentStoreId ) ) {
+                throw new NotAllowedException( __( 'You are not allowed to reorder this product.' ) );
+            }
+        }
+
+        DB::transaction( function () use ( $items, $products ) {
+            foreach ( $items as $index => $item ) {
+                $product = $products->get( (int) $item[ 'id' ] );
                 $product->position = $index;
                 $product->save();
             }
-        }
+        } );
 
         return [
             'status' => 'success',

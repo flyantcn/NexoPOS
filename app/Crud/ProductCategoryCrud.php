@@ -110,6 +110,7 @@ class ProductCategoryCrud extends CrudService
         'displays_on_pos',
         'scale_range_id',
         'author_id',
+        'position',
     ];
 
     /**
@@ -277,6 +278,13 @@ class ProductCategoryCrud extends CrudService
                             'description' => __( 'Select a PLU range to automatically assign PLU codes to weighable products in this category.' ),
                             'value' => $entry->scale_range_id ?? '',
                         ], [
+                            'type' => 'number',
+                            'name' => 'position',
+                            'label' => __( 'Position' ),
+                            'description' => __( 'Lower values are displayed first in the POS category list.' ),
+                            'validation' => 'numeric|min:0',
+                            'value' => $entry->position ?? 0,
+                        ], [
                             'type' => 'ckeditor',
                             'name' => 'description',
                             'label' => __( 'Description' ),
@@ -329,6 +337,11 @@ class ProductCategoryCrud extends CrudService
     {
         // The store owner is immutable. Move/merge operations need a dedicated flow.
         unset( $inputs[ 'store_id' ] );
+
+        // Older clients don't submit position; keep the current value instead of writing NULL.
+        if ( array_key_exists( 'position', $inputs ) && ( $inputs[ 'position' ] === null || $inputs[ 'position' ] === '' ) ) {
+            $inputs[ 'position' ] = $entry->position ?? 0;
+        }
 
         $this->assertCanUpdateCategory( $entry );
 
@@ -522,6 +535,11 @@ class ProductCategoryCrud extends CrudService
             ],
             'total_items' => [
                 'label' => __( 'Total Products' ),
+                '$direction' => '',
+                '$sort' => true,
+            ],
+            'position' => [
+                'label' => __( 'Position' ),
                 '$direction' => '',
                 '$sort' => true,
             ],

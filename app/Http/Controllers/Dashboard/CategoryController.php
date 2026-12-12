@@ -11,6 +11,7 @@ namespace App\Http\Controllers\Dashboard;
 use App\Crud\GlobalProductHistoryCrud;
 use App\Crud\ProductCategoryCrud;
 use App\Events\ApplyHideCategoriesEvent;
+use App\Exceptions\NotAllowedException;
 use App\Exceptions\NotFoundException;
 use App\Http\Controllers\DashboardController;
 use App\Models\Product;
@@ -22,6 +23,9 @@ use Exception;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Modules\NsMultiStore\Services\StoreService;
 
 class CategoryController extends DashboardController
 {
@@ -168,13 +172,44 @@ class CategoryController extends DashboardController
     {
         $items = $request->input( 'items', [] );
 
-        foreach ( $items as $index => $item ) {
-            $category = ProductCategory::find( $item['id'] );
-            if ( $category instanceof ProductCategory ) {
+        Validator::make( [ 'items' => $items ], [
+            'items' => 'array',
+            'items.*.id' => 'required|integer',
+        ] )->validate();
+
+        $ids = collect( $items )->pluck( 'id' )->map( fn ( $id ) => (int) $id )->all();
+
+        if ( count( $ids ) !== count( array_unique( $ids ) ) ) {
+            throw new NotAllowedException( __( 'A category cannot be reordered twice.' ) );
+        }
+
+        $categories = ProductCategory::withoutGlobalScopes()
+            ->whereIn( 'id', $ids )
+            ->get()
+            ->keyBy( 'id' );
+
+        $isSuperAdmin = app( StoreService::class )->currentUserIsSuperAdmin();
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        foreach ( $ids as $id ) {
+            $category = $categories->get( $id );
+
+            if ( ! $category instanceof ProductCategory ) {
+                throw new NotAllowedException( __( 'One of the requested categories does not exist.' ) );
+            }
+
+            if ( ! $isSuperAdmin && ( $currentStoreId === null || (int) $category->store_id !== (int) $currentStoreId ) ) {
+                throw new NotAllowedException( __( 'You are not allowed to reorder this category.' ) );
+            }
+        }
+
+        DB::transaction( function () use ( $items, $categories ) {
+            foreach ( $items as $index => $item ) {
+                $category = $categories->get( (int) $item[ 'id' ] );
                 $category->position = $index;
                 $category->save();
             }
-        }
+        } );
 
         return [
             'status' => 'success',
@@ -265,79 +300,72 @@ class CategoryController extends DashboardController
             ->with( 'message', __( 'The category products has been refreshed' ) );
     }
 
-    public function getCategories( $id = '0' )
+    public function getCategories( Request $request, $id = '0' )
     {
-        $enableReordering = ns()->option->get( 'ns_pos_enable_reordering' ) === 'yes';
+        $sortBy = $request->query( 'sort_by', 'default' );
+
+        if ( ! in_array( $sortBy, [ 'default', 'price_asc' ], true ) ) {
+            $sortBy = 'default';
+        }
+
+        $level1Categories = $this->rootCategoriesQuery()->get();
+        $selectedCategory = null;
 
         if ( $id !== '0' ) {
-            $category = ProductCategory::where( 'id', $id )
+            $selectedCategory = ProductCategory::where( 'id', $id )
                 ->visibleToCurrentStore()
                 ->displayOnPOS()
                 ->where( function ( $query ) {
                     $this->applyHideCategories( $query );
                 } )
-                ->with( 'subCategories' )
                 ->first();
-
-            if ( $category === null ) {
-                return [
-                    'products' => [],
-                    'categories' => [],
-                    'previousCategory' => false,
-                    'currentCategory' => false,
-                    'pinnedProducts' => $this->pinnedProductService->get(),
-                ];
-            }
-
-            $productsQuery = $category->products()
-                ->with( 'galleries', 'tax_group.taxes' )
-                ->onSale()
-                ->where( function ( $query ) {
-                    $this->applyHideProducts( $query );
-                } )
-                ->trackingDisabled();
-
-            // Apply ordering based on feature toggle
-            if ( $enableReordering ) {
-                $productsQuery->orderBy( 'position', 'asc' );
-            } else {
-                $productsQuery->orderBy( 'created_at', 'asc' );
-            }
-
-            $categoriesQuery = $category
-                ->subCategories()
-                ->displayOnPOS();
-
-            // Apply ordering based on feature toggle
-            if ( $enableReordering ) {
-                $categoriesQuery->orderBy( 'position', 'asc' );
-            } else {
-                $categoriesQuery->orderBy( 'created_at', 'asc' );
-            }
-
-            $subCategories = $categoriesQuery->get();
-            $category->setRelation( 'subCategories', $subCategories );
-
-            return [
-                'products' => $productsQuery
-                    ->get()
-                    ->map( function ( $product ) {
-                        if ( $product->unit_quantities()->where( 'visible', true )->count() === 1 ) {
-                            $product->load( [ 'unit_quantities' => function ( $query ) {
-                                $query->where( 'visible', true )->with( 'unit' );
-                            } ] );
-                        }
-
-                        return $product;
-                    } ),
-                'categories' => $subCategories,
-                'previousCategory' => ProductCategory::find( $category->parent_id ) ?? null,
-                'currentCategory' => $category,
-                'pinnedProducts' => $this->pinnedProductService->get(),
-            ];
         }
 
-        $categoriesQuery = ProductCategory::where( function ( $query ) {
+        if ( $selectedCategory instanceof ProductCategory ) {
+            $parentCategory = (int) $selectedCategory->parent_id > 0
+                ? ProductCategory::where( 'id', $selectedCategory->parent_id )
+                    ->visibleToCurrentStore()
+                    ->first()
+                : null;
+            $currentCategory = $parentCategory instanceof ProductCategory ? $parentCategory : $selectedCategory;
+        } else {
+            $currentCategory = $level1Categories->first();
+            $selectedCategory = $currentCategory;
+            $parentCategory = null;
+        }
+
+        $level2Categories = $currentCategory instanceof ProductCategory
+            ? $currentCategory->subCategories()->displayOnPOS()->orderBy( 'position', 'asc' )->get()
+            : collect();
+
+        if ( $currentCategory instanceof ProductCategory ) {
+            $currentCategory->setRelation( 'subCategories', $level2Categories );
+        }
+
+        $categories = $id === '0' ? $level1Categories : $level2Categories;
+
+        $products = $selectedCategory instanceof ProductCategory
+            ? $this->mapProducts( $this->categoryProductsQuery( $selectedCategory, $sortBy )->get() )
+            : collect();
+
+        return [
+            'products' => $products,
+            'categories' => $categories,
+            'level1Categories' => $level1Categories,
+            'level2Categories' => $level2Categories,
+            'currentCategory' => $currentCategory ?: false,
+            'selectedCategory' => $selectedCategory ?: false,
+            'previousCategory' => $parentCategory ?: false,
+            'pinnedProducts' => $this->pinnedProductService->get(),
+        ];
+    }
+
+    /**
+     * Query the categories displayed on the first POS level.
+     */
+    private function rootCategoriesQuery(): Builder
+    {
+        return ProductCategory::where( function ( $query ) {
             $query->where( 'parent_id', null )
                 ->orWhere( 'parent_id', 0 );
         } )
@@ -345,22 +373,55 @@ class CategoryController extends DashboardController
             ->where( function ( $query ) {
                 $this->applyHideCategories( $query );
             } )
-            ->displayOnPOS();
+            ->displayOnPOS()
+            ->orderBy( 'position', 'asc' );
+    }
 
-        // Apply ordering based on feature toggle
-        if ( $enableReordering ) {
-            $categoriesQuery->orderBy( 'position', 'asc' );
+    /**
+     * Query the products displayed for a selected category.
+     */
+    private function categoryProductsQuery( ProductCategory $category, string $sortBy )
+    {
+        $query = $category->products()
+            ->with( 'galleries', 'tax_group.taxes' )
+            ->onSale()
+            ->where( function ( $query ) {
+                $this->applyHideProducts( $query );
+            } )
+            ->trackingDisabled();
+
+        if ( $sortBy === 'price_asc' ) {
+            $column = ns()->option->get( 'ns_pos_vat' ) === 'disabled'
+                ? 'sale_price'
+                : ( ns()->option->get( 'ns_pos_prefered_price' ) === 'gross_prices' ? 'sale_price_gross' : 'sale_price_net' );
+            $prefix = DB::getTablePrefix();
+            $productsTable = $prefix . 'nexopos_products';
+            $unitQuantitiesTable = $prefix . 'nexopos_products_unit_quantities';
+
+            $query->orderBy( DB::raw(
+                "(select min( `{$column}` ) from `{$unitQuantitiesTable}` where `{$unitQuantitiesTable}`.`product_id` = `{$productsTable}`.`id` and `{$unitQuantitiesTable}`.`visible` = 1)"
+            ), 'asc' );
         } else {
-            $categoriesQuery->orderBy( 'created_at', 'asc' );
+            $query->orderBy( 'position', 'asc' );
         }
 
-        return [
-            'products' => [],
-            'previousCategory' => false,
-            'currentCategory' => false,
-            'categories' => $categoriesQuery->get(),
-            'pinnedProducts' => $this->pinnedProductService->get(),
-        ];
+        return $query;
+    }
+
+    /**
+     * Keep the unit quantity payload compatible with the POS grid.
+     */
+    private function mapProducts( $products )
+    {
+        return $products->map( function ( $product ) {
+            if ( $product->unit_quantities()->where( 'visible', true )->count() === 1 ) {
+                $product->load( [ 'unit_quantities' => function ( $query ) {
+                    $query->where( 'visible', true )->with( 'unit' );
+                } ] );
+            }
+
+            return $product;
+        } );
     }
 
     private function applyHideProducts( $query )
