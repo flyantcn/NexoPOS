@@ -4,6 +4,7 @@ namespace Modules\NsMultiStore\Tests\Feature;
 
 use App\Crud\CouponCrud;
 use App\Crud\ProductCategoryCrud;
+use App\Crud\ProductCrud;
 use App\Mcp\Tools\CreateCategoryTool;
 use App\Mcp\Tools\UpdateCategoryTool;
 use App\Models\Coupon;
@@ -493,6 +494,127 @@ class ProductCategoryIsolationTest extends TestCase
         $this->assertContains( $public->id, $ids );
         $this->assertContains( $own->id, $ids );
         $this->assertNotContains( $other->id, $ids );
+    }
+
+    public function test_product_form_search_finds_visible_second_level_categories(): void
+    {
+        $storeA = $this->makeStore();
+        $storeB = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $token = 'Search L2 ' . uniqid();
+        $publicParent = $this->makeCategory( [
+            'name' => $token . ' Public Parent',
+            'store_id' => null,
+            'parent_id' => null,
+        ] );
+        $publicChild = $this->makeCategory( [
+            'name' => $token . ' Public Child',
+            'store_id' => null,
+            'parent_id' => $publicParent->id,
+        ] );
+        $ownChild = $this->makeCategory( [
+            'name' => $token . ' Own Child',
+            'store_id' => $storeA->id,
+            'parent_id' => $publicParent->id,
+        ] );
+        $otherChild = $this->makeCategory( [
+            'name' => $token . ' Other Child',
+            'store_id' => $storeB->id,
+            'parent_id' => $publicParent->id,
+        ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?category_context=store&search=' . urlencode( $token ) );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+
+        $this->assertContains( $publicChild->id, $ids );
+        $this->assertContains( $ownChild->id, $ids );
+        $this->assertNotContains( $otherChild->id, $ids );
+    }
+
+    public function test_store_admin_editing_platform_product_searches_store_categories(): void
+    {
+        $storeA = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $parent = $this->makeCategory( [
+            'name' => 'Platform Parent ' . uniqid(),
+            'store_id' => null,
+            'parent_id' => null,
+        ] );
+        $child = $this->makeCategory( [
+            'name' => 'Platform Child ' . uniqid(),
+            'store_id' => $storeA->id,
+            'parent_id' => $parent->id,
+        ] );
+        $product = $this->makeProduct( 'platform', null, $parent->id );
+
+        $form = ( new ProductCrud )->getForm( $product );
+        $categoryField = collect( $form[ 'variations' ][ 0 ][ 'tabs' ][ 'identification' ][ 'fields' ] )
+            ->firstWhere( 'name', 'category_id' );
+
+        $this->assertNotNull( $categoryField );
+        $search = $categoryField[ 'options' ][ 'search' ];
+        $this->assertSame( 'store', $search[ 'query' ][ 'category_context' ] );
+        $this->assertSame( 50, $search[ 'limit' ] );
+
+        $response = $this->getJson(
+            'api/crud/ns.products-categories?search=' . urlencode( $child->name ) .
+            '&category_context=' . $search[ 'query' ][ 'category_context' ] .
+            '&per_page=' . $search[ 'limit' ]
+        );
+        $response->assertStatus( 200 );
+
+        $ids = collect( $response->json( 'data' ) )->pluck( 'id' )->all();
+        $this->assertContains( $child->id, $ids );
+    }
+
+    public function test_product_form_category_picker_requests_tree_with_parent_fields(): void
+    {
+        $storeA = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $storeA ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $storeA );
+
+        $parent = $this->makeCategory( [
+            'name' => 'Tree Parent ' . uniqid(),
+            'store_id' => null,
+            'parent_id' => null,
+        ] );
+        $child = $this->makeCategory( [
+            'name' => 'Tree Child ' . uniqid(),
+            'store_id' => $storeA->id,
+            'parent_id' => $parent->id,
+        ] );
+        $product = $this->makeProduct( 'platform', null, $parent->id );
+
+        $form = ( new ProductCrud )->getForm( $product );
+        $categoryField = collect( $form[ 'variations' ][ 0 ][ 'tabs' ][ 'identification' ][ 'fields' ] )
+            ->firstWhere( 'name', 'category_id' );
+
+        $this->assertNotNull( $categoryField );
+        $search = $categoryField[ 'options' ][ 'search' ];
+        $this->assertTrue( $search[ 'tree' ] );
+        $this->assertSame( 'parent_id', $search[ 'parentAttribute' ] );
+        $this->assertSame( 'parent_name', $search[ 'parentLabelAttribute' ] );
+
+        $response = $this->getJson(
+            'api/crud/ns.products-categories?search=' . urlencode( $child->name ) .
+            '&category_context=' . $search[ 'query' ][ 'category_context' ] .
+            '&per_page=' . $search[ 'limit' ]
+        );
+        $response->assertStatus( 200 );
+
+        $result = collect( $response->json( 'data' ) )->firstWhere( 'id', $child->id );
+        $this->assertNotNull( $result );
+        $this->assertEquals( $parent->id, $result[ 'parent_id' ] );
+        $this->assertSame( $parent->name, $result[ 'parent_name' ] );
     }
 
     public function test_subcategories_respect_visibility(): void

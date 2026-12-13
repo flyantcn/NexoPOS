@@ -261,8 +261,17 @@ class FormInput
     /**
      * Configure a search-select to retrieve options from a CRUD resource.
      */
-    public static function searchSelectOptions( string $identifier, int $limit = 10, string $moreLabel = '', int $minLength = 1, array $query = [], array $staticOptions = [] ): array
-    {
+    public static function searchSelectOptions(
+        string $identifier,
+        int $limit = 10,
+        string $moreLabel = '',
+        int $minLength = 1,
+        array $query = [],
+        array $staticOptions = [],
+        bool $tree = false,
+        string $parentAttribute = 'parent_id',
+        string $parentLabelAttribute = 'parent_name'
+    ): array {
         return [
             'identifier' => $identifier,
             'limit' => $limit,
@@ -272,6 +281,9 @@ class FormInput
             'options' => [],
             'staticOptions' => $staticOptions,
             'remaining' => 0,
+            'tree' => $tree,
+            'parentAttribute' => $parentAttribute,
+            'parentLabelAttribute' => $parentLabelAttribute,
         ];
     }
 

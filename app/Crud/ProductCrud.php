@@ -294,12 +294,22 @@ class ProductCrud extends CrudService
             ),
         ) );
 
+        $storeService = app( StoreService::class );
         $categoryContext = 'store';
 
         if ( $entry instanceof Product ) {
             $categoryContext = $entry->scope === 'platform' ? 'platform' : 'store';
-        } elseif ( request()->boolean( 'is_global_product' ) || app( StoreService::class )->currentUserIsSuperAdmin() ) {
+        } elseif ( request()->boolean( 'is_global_product' ) || $storeService->currentUserIsSuperAdmin() ) {
             $categoryContext = 'platform';
+        }
+
+        /**
+         * Store admins edit platform-scoped products from their own store.
+         * Their category picker must keep the store visibility (public + own store),
+         * otherwise local child categories are hidden by category_context=platform.
+         */
+        if ( ! $storeService->currentUserIsSuperAdmin() && app()->bound( 'current_store_id' ) && app( 'current_store_id' ) !== null ) {
+            $categoryContext = 'store';
         }
 
         return Hook::filter( 'ns-products-crud-form', [
@@ -327,10 +337,13 @@ class ProductCrud extends CrudService
                                     'options' => [
                                         'search' => FormInput::searchSelectOptions(
                                             ProductCategoryCrud::IDENTIFIER,
-                                            limit: 10,
+                                            limit: 50,
                                             moreLabel: __( '+{count} more searchable categories. Type to search.' ),
                                             minLength: 1,
                                             query: [ 'category_context' => $categoryContext ],
+                                            tree: true,
+                                            parentAttribute: 'parent_id',
+                                            parentLabelAttribute: 'parent_name',
                                         ),
                                     ],
                                     'name' => 'category_id',

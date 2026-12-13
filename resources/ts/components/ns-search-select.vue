@@ -24,7 +24,23 @@
                 </div>
                 <div class="h-60 overflow-y-auto">
                     <ul>
-                        <li @click="selectOption( option )" v-for="option of filtredOptions" :key="option.value" class="py-1 px-2 hover:bg-info-primary cursor-pointer text-font">{{ option.label }}</li>
+                        <template v-if="isTree">
+                            <li v-for="group of treeGroups" :key="group.key" class="ns-select-tree-group">
+                                <div class="flex items-center py-1 px-2 hover:bg-info-primary">
+                                    <button type="button" v-if="group.children.length > 0" @click.stop="toggleParent( group.key )" class="w-5 flex items-center justify-center text-fontcolor-soft" :aria-label="isExpanded( group.key ) ? __( 'Collapse' ) : __( 'Expand' )">
+                                        <i :class="isExpanded( group.key ) ? 'las la-chevron-down' : 'las la-chevron-right'"></i>
+                                    </button>
+                                    <span v-if="group.parent" @click="selectOption( group.parent )" class="cursor-pointer flex-auto text-font">{{ group.label }}</span>
+                                    <span v-else class="flex-auto text-fontcolor-soft">{{ group.label }}</span>
+                                </div>
+                                <ul v-if="group.children.length > 0 && isExpanded( group.key )" class="pl-6">
+                                    <li v-for="child of group.children" :key="child.value" @click="selectOption( child )" class="py-1 px-2 hover:bg-info-primary cursor-pointer text-font">{{ child.label }}</li>
+                                </ul>
+                            </li>
+                        </template>
+                        <template v-else>
+                            <li @click="selectOption( option )" v-for="option of filtredOptions" :key="option.value" class="py-1 px-2 hover:bg-info-primary cursor-pointer text-font">{{ option.label }}</li>
+                        </template>
                         <li v-if="asyncSearchLoading" class="py-2 px-2 text-sm text-fontcolor-soft">{{ __( 'Loading options...' ) }}</li>
                         <li v-else-if="isAsyncSearch && filtredOptions.length === 0" class="py-2 px-2 text-sm text-fontcolor-soft">{{ __( 'No matching options found.' ) }}</li>
                         <li v-if="showAsyncSearchHint" class="py-2 px-2 text-xs text-fontcolor-soft border-t border-dashed">{{ asyncSearchHint }}</li>
@@ -55,6 +71,7 @@ export default {
             searchRequestId: 0,
             asyncSearchLoading: false,
             asyncSearchRemaining: 0,
+            expandedParents: {},
         }
     },
     name: 'ns-search-select',
@@ -102,6 +119,72 @@ export default {
                 ...( this.searchConfig.staticOptions || [] ),
                 ...( this.searchConfig.options || [] ),
             ];
+        },
+        isTree() {
+            return this.isAsyncSearch && this.searchConfig.tree === true;
+        },
+        treeGroups() {
+            if ( ! this.isTree ) {
+                return [];
+            }
+
+            const parentAttribute = this.searchConfig.parentAttribute || 'parent_id';
+            const options = ( this.filtredOptions || [] ).map( option => ({
+                ...option,
+                parentId: option.parentId !== undefined ? option.parentId : ( option[ parentAttribute ] ?? null ),
+            }));
+
+            const byValue = new Map();
+            const displayOrder = new Map();
+
+            options.forEach( ( option, index ) => {
+                if ( option.value !== null && option.value !== undefined ) {
+                    byValue.set( String( option.value ), option );
+                    displayOrder.set( String( option.value ), index );
+                }
+            });
+
+            const groups = new Map();
+            const getGroup = ( key, parent, label ) => {
+                let group = groups.get( key );
+
+                if ( ! group ) {
+                    group = { key, parent: null, label: '', children: [] };
+                    groups.set( key, group );
+                }
+
+                if ( parent ) {
+                    group.parent = parent;
+                }
+
+                if ( label ) {
+                    group.label = label;
+                }
+
+                return group;
+            };
+
+            options.forEach( option => {
+                const parentId = option.parentId;
+
+                if ( parentId === null || parentId === undefined || parentId === '' || parentId === 0 || parentId === '0' ) {
+                    getGroup( String( option.value ), option, option.label );
+                    return;
+                }
+
+                const parentKey = String( parentId );
+                const parentOption = byValue.get( parentKey );
+                const label = parentOption ? parentOption.label : ( option.parentLabel || '' );
+
+                getGroup( parentKey, parentOption || null, label ).children.push( option );
+            });
+
+            return Array.from( groups.values() ).sort( ( first, second ) => {
+                const firstOrder = displayOrder.has( first.key ) ? displayOrder.get( first.key ) : Number.MAX_SAFE_INTEGER;
+                const secondOrder = displayOrder.has( second.key ) ? displayOrder.get( second.key ) : Number.MAX_SAFE_INTEGER;
+
+                return firstOrder - secondOrder;
+            });
         },
         showAsyncSearchHint() {
             return this.isAsyncSearch && ! this.asyncSearchLoading && this.asyncSearchRemaining > 0;
@@ -280,10 +363,23 @@ export default {
         mapSearchEntry( entry, config ) {
             const attributes = config.optionAttributes || this.field.props?.optionAttributes || { label: 'name', value: 'id' };
 
-            return {
+            const option = {
                 label: entry[ attributes.label ],
                 value: entry[ attributes.value ],
             };
+
+            if ( config.tree === true ) {
+                option.parentId = entry[ config.parentAttribute || 'parent_id' ] ?? null;
+                option.parentLabel = entry[ config.parentLabelAttribute || 'parent_name' ] ?? null;
+            }
+
+            return option;
+        },
+        isExpanded( key ) {
+            return this.expandedParents[ key ] !== false;
+        },
+        toggleParent( key ) {
+            this.$set( this.expandedParents, key, ! this.isExpanded( key ) );
         },
         hasSelectedValues( field ) {
             const values    =   this.optionList.map( option => option.value );
