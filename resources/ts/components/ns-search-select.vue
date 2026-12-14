@@ -27,7 +27,7 @@
                         <template v-if="isTree">
                             <li v-for="group of treeGroups" :key="group.key" class="ns-select-tree-group">
                                 <div class="flex items-center py-1 px-2 hover:bg-info-primary">
-                                    <button type="button" v-if="group.children.length > 0" @click.stop="toggleParent( group.key )" class="w-5 flex items-center justify-center text-fontcolor-soft" :aria-label="isExpanded( group.key ) ? __( 'Collapse' ) : __( 'Expand' )">
+                                    <button type="button" v-if="group.children.length > 0" @click.stop.prevent="toggleParent( group.key )" class="w-5 flex items-center justify-center text-fontcolor-soft" :aria-label="isExpanded( group.key ) ? __( 'Collapse' ) : __( 'Expand' )">
                                         <i :class="isExpanded( group.key ) ? 'las la-chevron-down' : 'las la-chevron-right'"></i>
                                     </button>
                                     <span v-if="group.parent" @click="selectOption( group.parent )" class="cursor-pointer flex-auto text-font">{{ group.label }}</span>
@@ -379,7 +379,8 @@ export default {
             return this.expandedParents[ key ] !== false;
         },
         toggleParent( key ) {
-            this.$set( this.expandedParents, key, ! this.isExpanded( key ) );
+            // Vue 3 tracks new object keys directly; $set is not available here.
+            this.expandedParents[ key ] = ! this.isExpanded( key );
         },
         hasSelectedValues( field ) {
             const values    =   this.optionList.map( option => option.value );

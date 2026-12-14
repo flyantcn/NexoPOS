@@ -22,6 +22,8 @@
                     >
                         <option value="default">{{ __( 'Default' ) }}</option>
                         <option value="price_asc">{{ __( 'Price: Low to High' ) }}</option>
+                        <option value="sales_volume_desc">{{ __( '销量从高到低' ) }}</option>
+                        <option value="sales_amount_desc">{{ __( '销售额从高到低' ) }}</option>
                     </select>
                 </div>
             </div>

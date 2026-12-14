@@ -304,7 +304,7 @@ class CategoryController extends DashboardController
     {
         $sortBy = $request->query( 'sort_by', 'default' );
 
-        if ( ! in_array( $sortBy, [ 'default', 'price_asc' ], true ) ) {
+        if ( ! in_array( $sortBy, [ 'default', 'price_asc', 'sales_volume_desc', 'sales_amount_desc' ], true ) ) {
             $sortBy = 'default';
         }
 
@@ -312,12 +312,15 @@ class CategoryController extends DashboardController
         $selectedCategory = null;
 
         if ( $id !== '0' ) {
+            /**
+             * The category tabs are built without the hide-empty filter, so an
+             * explicitly selected tab must resolve with the same rules. Re-running
+             * applyHideCategories() here made a visible L2 tab fall back to L1
+             * whenever its products were out of stock.
+             */
             $selectedCategory = ProductCategory::where( 'id', $id )
                 ->visibleToCurrentStore()
                 ->displayOnPOS()
-                ->where( function ( $query ) {
-                    $this->applyHideCategories( $query );
-                } )
                 ->first();
         }
 
@@ -390,17 +393,43 @@ class CategoryController extends DashboardController
             } )
             ->trackingDisabled();
 
+        $prefix = DB::getTablePrefix();
+        $productsTable = $prefix . 'nexopos_products';
+
         if ( $sortBy === 'price_asc' ) {
             $column = ns()->option->get( 'ns_pos_vat' ) === 'disabled'
                 ? 'sale_price'
                 : ( ns()->option->get( 'ns_pos_prefered_price' ) === 'gross_prices' ? 'sale_price_gross' : 'sale_price_net' );
-            $prefix = DB::getTablePrefix();
-            $productsTable = $prefix . 'nexopos_products';
             $unitQuantitiesTable = $prefix . 'nexopos_products_unit_quantities';
 
             $query->orderBy( DB::raw(
                 "(select min( `{$column}` ) from `{$unitQuantitiesTable}` where `{$unitQuantitiesTable}`.`product_id` = `{$productsTable}`.`id` and `{$unitQuantitiesTable}`.`visible` = 1)"
             ), 'asc' );
+        } elseif ( in_array( $sortBy, [ 'sales_volume_desc', 'sales_amount_desc' ], true ) ) {
+            /**
+             * The query builder applies DB_PREFIX itself, so only bare table
+             * names belong here. The raw SQL used by price sorting above still
+             * needs the explicit prefix.
+             */
+            $statsTable = 'nexopos_product_sales_stats';
+            $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+            $query->select( 'nexopos_products.*' )
+                ->leftJoin( $statsTable, function ( $join ) use ( $statsTable, $currentStoreId ) {
+                    $join->on( $statsTable . '.product_id', '=', 'nexopos_products.id' );
+
+                    if ( $currentStoreId !== null && (int) $currentStoreId > 0 ) {
+                        $join->where( $statsTable . '.store_id', '=', (int) $currentStoreId );
+                    } else {
+                        $join->whereRaw( '1 = 0' );
+                    }
+                } );
+
+            $sortingColumn = $sortBy === 'sales_volume_desc' ? 'total_sold' : 'total_sales';
+
+            $query->orderByRaw(
+                'COALESCE( ' . DB::getTablePrefix() . $statsTable . '.' . $sortingColumn . ', 0 ) DESC'
+            );
         } else {
             $query->orderBy( 'position', 'asc' );
         }

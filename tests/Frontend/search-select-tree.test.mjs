@@ -125,9 +125,6 @@ test( 'mapping an async entry keeps parent fields only in tree mode', () => {
 test( 'parents are expanded by default and can be collapsed', () => {
     const context = {
         expandedParents: {},
-        $set( object, key, value ) {
-            object[ key ] = value;
-        },
         isExpanded( key ) {
             return isExpanded.call( this, key );
         },
@@ -138,11 +135,12 @@ test( 'parents are expanded by default and can be collapsed', () => {
     assert.equal( isExpanded.call( context, '1' ), false );
     toggleParent.call( context, '1' );
     assert.equal( isExpanded.call( context, '1' ), true );
+    assert.doesNotMatch( source, /\$set\(/ );
 } );
 
 test( 'tree template renders a collapse control and indented child rows', () => {
     assert.match( source, /<template v-if="isTree">/ );
-    assert.match( source, /@click\.stop="toggleParent\( group\.key \)"/ );
+    assert.match( source, /@click\.stop\.prevent="toggleParent\( group\.key \)"/ );
     assert.match( source, /la-chevron-down/ );
     assert.match( source, /la-chevron-right/ );
     assert.match( source, /v-if="group\.children\.length > 0 && isExpanded\( group\.key \)"/ );

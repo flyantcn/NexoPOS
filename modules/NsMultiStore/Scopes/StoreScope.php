@@ -23,8 +23,7 @@ class StoreScope implements Scope
 {
     public function __construct(
         protected StoreService $storeService
-    ) {
-    }
+    ) {}
 
     public function apply( Builder $builder, Model $model ): void
     {
@@ -57,9 +56,9 @@ class StoreScope implements Scope
                 $builder->where( function ( $q ) use ( $storeIds, $currentStoreId ) {
                     // 1. platform：全局池 + 已上架到本店
                     $q->where( function ( $sub ) use ( $currentStoreId ) {
-                        $sub->where( 'scope', 'platform' )
-                            ->whereNull( 'store_id' )
-                            ->where( 'status', 'available' )
+                        $sub->where( 'nexopos_products.scope', 'platform' )
+                            ->whereNull( 'nexopos_products.store_id' )
+                            ->where( 'nexopos_products.status', 'available' )
                             ->whereExists( function ( $exists ) use ( $currentStoreId ) {
                                 $exists->from( 'nexopos_store_products' )
                                     ->whereColumn( 'nexopos_store_products.product_id', 'nexopos_products.id' )
@@ -70,16 +69,16 @@ class StoreScope implements Scope
 
                     // 2. chain：可见连锁体系内的商品
                     $q->orWhere( function ( $sub ) use ( $storeIds ) {
-                        $sub->where( 'scope', 'chain' )
-                            ->whereIn( 'store_id', $storeIds )
-                            ->where( 'status', 'available' );
+                        $sub->where( 'nexopos_products.scope', 'chain' )
+                            ->whereIn( 'nexopos_products.store_id', $storeIds )
+                            ->where( 'nexopos_products.status', 'available' );
                     } );
 
                     // 3. store：仅本店
                     $q->orWhere( function ( $sub ) use ( $currentStoreId ) {
-                        $sub->where( 'scope', 'store' )
-                            ->where( 'store_id', $currentStoreId )
-                            ->where( 'status', 'available' );
+                        $sub->where( 'nexopos_products.scope', 'store' )
+                            ->where( 'nexopos_products.store_id', $currentStoreId )
+                            ->where( 'nexopos_products.status', 'available' );
                     } );
                 } );
 

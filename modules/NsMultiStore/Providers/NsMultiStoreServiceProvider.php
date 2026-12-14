@@ -21,6 +21,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
 use Modules\NsMultiStore\Console\Commands\CleanupImportFilesCommand;
 use Modules\NsMultiStore\Console\Commands\FlushStoreAdminPermissionsCommand;
+use Modules\NsMultiStore\Console\Commands\RebuildProductSalesStatsCommand;
 use Modules\NsMultiStore\Console\Commands\SyncGlobalProductsCommand;
 use Modules\NsMultiStore\Filters\CustomerCrudFilter;
 use Modules\NsMultiStore\Filters\DashboardMenusFilter;
@@ -422,6 +423,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                 SyncGlobalProductsCommand::class,
                 FlushStoreAdminPermissionsCommand::class,
                 CleanupImportFilesCommand::class,
+                RebuildProductSalesStatsCommand::class,
             ] );
         }
     }

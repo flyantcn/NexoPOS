@@ -30,3 +30,9 @@ test( 'POS grid exposes sorting and reloads the current selection', () => {
     assert.match( grid, /sort_by=\$\{ encodeURIComponent\( requestedSort \) \}/ );
     assert.match( grid, /applySort\(\)[\s\S]*?loadCategories\( this\.selectedCategory \|\| this\.currentCategory, this\.sortBy \)/ );
 } );
+
+test( 'POS sort control offers sales volume and sales amount options', () => {
+    assert.match( grid, /<option value="sales_volume_desc">[^\n]*销量从高到低/ );
+    assert.match( grid, /<option value="sales_amount_desc">[^\n]*销售额从高到低/ );
+    assert.match( grid, /requestedSort === 'default'[\s\S]*?\? baseUrl[\s\S]*?: `\$\{ baseUrl \}\?sort_by=\$\{ encodeURIComponent\( requestedSort \) \}`/ );
+} );

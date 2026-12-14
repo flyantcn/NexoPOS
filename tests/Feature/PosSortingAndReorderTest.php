@@ -222,6 +222,37 @@ class PosSortingAndReorderTest extends TestCase
         $this->assertContains( $product->id, collect( $payload[ 'products' ] )->pluck( 'id' )->map( fn ( $id ) => (int) $id )->all() );
     }
 
+    public function test_pos_level2_selection_keeps_products_when_hide_empty_categories_is_on(): void
+    {
+        $root = $this->makeCategory( 'POS Hide L1 ' . uniqid(), null, null, 1 );
+        $child = $this->makeCategory( 'POS Hide L2 ' . uniqid(), null, $root->id, 1 );
+        $product = $this->makeProduct( 'POS Hide L2 Product ' . uniqid(), $child->id, $this->storeA->id, 12, 1 );
+
+        /**
+         * Reproduce the production-shaped case: the L2 tab is visible, but the
+         * hide-empty rule considers it empty because the product has no stock.
+         */
+        Product::withoutGlobalScopes()->whereKey( $product->id )->update( [
+            'stock_management' => Product::STOCK_MANAGEMENT_ENABLED,
+        ] );
+        ProductUnitQuantity::withoutGlobalScopes()->where( 'product_id', $product->id )->update( [
+            'quantity' => 0,
+        ] );
+        ns()->option->set( 'ns_pos_hide_empty_categories', 'yes' );
+
+        $this->actingAsStoreAdmin();
+
+        $response = $this->getJson( '/api/categories/pos/' . $child->id );
+        $response->assertOk();
+
+        $payload = $response->json();
+        $productIds = collect( $payload[ 'products' ] )->pluck( 'id' )->map( fn ( $id ) => (int) $id )->all();
+
+        $this->assertEquals( $root->id, $payload[ 'currentCategory' ][ 'id' ] );
+        $this->assertEquals( $child->id, $payload[ 'selectedCategory' ][ 'id' ] );
+        $this->assertContains( $product->id, $productIds );
+    }
+
     public function test_store_admin_can_reorder_own_store_items(): void
     {
         $category = $this->makeCategory( 'Own Category ' . uniqid(), $this->storeA->id, null, 0 );
