@@ -3,6 +3,9 @@
 namespace Modules\NsMultiStore\Filters;
 
 use App\Classes\AsideMenu;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
+use Modules\NsMultiStore\Services\StoreService;
 
 class DashboardMenusFilter
 {
@@ -14,6 +17,13 @@ class DashboardMenusFilter
      */
     public static function register( $menus )
     {
+        $storeService = app( StoreService::class );
+        $user = Auth::user();
+
+        if ( $user instanceof User && ! $storeService->hasAccessToAllStores( $user ) && $storeService->getUserStores( $user )->isEmpty() ) {
+            return $menus;
+        }
+
         $multiStoreMenu = AsideMenu::menu(
             label: __m( 'Multi Store', 'NsMultiStore' ),
             identifier: 'ns-multistore',
