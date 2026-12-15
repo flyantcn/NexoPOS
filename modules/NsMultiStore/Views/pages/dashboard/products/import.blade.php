@@ -113,7 +113,8 @@
 
             progressTimer = setInterval( () => {
                 nsHttpClient.get( progressUrl.replace( '__TOKEN__', encodeURIComponent( token ) ) ).subscribe( {
-                    next: ( state ) => {
+                    next: ( response ) => {
+                        const state = response?.data || response;
                         const total = Number( state.total ) || 0;
                         const processed = Number( state.processed ) || 0;
                         const percentage = total > 0 ? Math.round( processed * 100 / total ) : 0;
@@ -143,7 +144,13 @@
                             stopPolling();
 
                             if ( state.status === 'failed' ) {
-                                showText( state.message || @json( __( 'Import failed' ) ), true );
+                                let failureMessage = escapeHtml( state.message || @json( __( 'Import failed' ) ) );
+
+                                if ( state.errorCsvUrl ) {
+                                    failureMessage += ' <a class="underline" href="' + escapeHtml( state.errorCsvUrl ) + '">' + @json( __( 'Download Error CSV' ) ) + '</a>';
+                                }
+
+                                show( failureMessage, true );
                             }
                         }
                     },

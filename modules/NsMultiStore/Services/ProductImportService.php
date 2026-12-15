@@ -231,6 +231,19 @@ class ProductImportService
         ], $extra ), now()->addMinutes( 30 ) );
     }
 
+    private function flushErrorCsv( ?string $progressKey, array $errors, array $notices, int $processed ): void
+    {
+        if ( $progressKey === null || $progressKey === '' || $processed % 50 !== 0 ) {
+            return;
+        }
+
+        if ( empty( $errors ) && empty( $notices ) ) {
+            return;
+        }
+
+        $this->writeErrorCsv( $errors, $notices, $progressKey );
+    }
+
     /**
      * 条码类型可留空：按条码长度自动识别中国大陆常见编码，其他情况回退 code128。
      */
@@ -440,6 +453,7 @@ class ProductImportService
                 $failed++;
                 $processed++;
                 $this->setProgress( $progressKey, 'running', $processed, $totalRows );
+                $this->flushErrorCsv( $progressKey, $errors, $notices, $processed );
 
                 continue;
             }
@@ -456,6 +470,7 @@ class ProductImportService
                 $skippedRows[] = [ 'line' => $lineNumber ] + $existing;
                 $processed++;
                 $this->setProgress( $progressKey, 'running', $processed, $totalRows );
+                $this->flushErrorCsv( $progressKey, $errors, $notices, $processed );
 
                 continue;
             }
@@ -491,6 +506,7 @@ class ProductImportService
 
             $processed++;
             $this->setProgress( $progressKey, 'running', $processed, $totalRows );
+            $this->flushErrorCsv( $progressKey, $errors, $notices, $processed );
         }
 
         fclose( $handle );
@@ -499,7 +515,7 @@ class ProductImportService
         $errorCsvUrl = null;
 
         if ( ! empty( $errors ) || ! empty( $notices ) ) {
-            [ $errorCsvHash, $errorCsvUrl ] = $this->writeErrorCsv( $errors, $notices );
+            [ $errorCsvHash, $errorCsvUrl ] = $this->writeErrorCsv( $errors, $notices, $progressKey );
         }
 
         $this->setProgress( $progressKey, 'done', $processed, $totalRows, [
@@ -848,9 +864,14 @@ class ProductImportService
      *
      * @return array{ 0: string, 1: string } [ hash, url ]
      */
-    private function writeErrorCsv( array $errors, array $notices = [] ): array
+    private function writeErrorCsv( array $errors, array $notices = [], ?string $progressKey = null ): array
     {
-        $hash = Str::random( 24 );
+        $progressState = $progressKey !== null && $progressKey !== ''
+            ? Cache::get( 'product-import-progress:' . $progressKey )
+            : null;
+        $hash = is_array( $progressState ) && ! empty( $progressState[ 'errorCsvHash' ] )
+            ? $progressState[ 'errorCsvHash' ]
+            : Str::random( 24 );
         $relativePath = 'imports/errors/product-import-' . $hash . '.csv';
         $absolutePath = Storage::disk( 'public' )->path( $relativePath );
         $directory = dirname( $absolutePath );
@@ -888,11 +909,16 @@ class ProductImportService
 
         fclose( $handle );
 
+        $url = ns()->url( '/dashboard/products/import/errors/' . $hash );
         Cache::put( 'product-import-errors:' . $hash, $relativePath, now()->addDays( 7 ) );
 
-        return [
-            $hash,
-            ns()->url( '/dashboard/products/import/errors/' . $hash ),
-        ];
+        if ( is_array( $progressState ) ) {
+            Cache::put( 'product-import-progress:' . $progressKey, array_merge( $progressState, [
+                'errorCsvHash' => $hash,
+                'errorCsvUrl' => $url,
+            ] ), now()->addMinutes( 30 ) );
+        }
+
+        return [ $hash, $url ];
     }
 }

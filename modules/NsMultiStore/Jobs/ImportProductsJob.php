@@ -20,6 +20,8 @@ class ImportProductsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
+    public $timeout = 300;
+
     public function __construct(
         public string $filePath,
         public string $scope,
@@ -108,13 +110,22 @@ class ImportProductsJob implements ShouldQueue
         if ( $this->progressKey !== null && $this->progressKey !== '' ) {
             $key = 'product-import-progress:' . $this->progressKey;
             $state = Cache::get( $key );
+            $update = [
+                'status' => 'failed',
+                'message' => $exception->getMessage(),
+            ];
+
+            if ( is_array( $state ) ) {
+                foreach ( [ 'errorCsvHash', 'errorCsvUrl' ] as $field ) {
+                    if ( ! empty( $state[ $field ] ) ) {
+                        $update[ $field ] = $state[ $field ];
+                    }
+                }
+            }
 
             Cache::put( $key, array_merge(
                 is_array( $state ) ? $state : [ 'processed' => 0, 'total' => 0 ],
-                [
-                    'status' => 'failed',
-                    'message' => $exception->getMessage(),
-                ]
+                $update
             ), now()->addMinutes( 30 ) );
         }
 
