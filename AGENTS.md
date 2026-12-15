@@ -336,6 +336,7 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **新用户首次登录提示权限不足**：NexoPOS 核心将权限缓存为 `ns-all-permissions-{$user_id}`（1小时）。用户刚创建或绑定店铺时，缓存过早写入导致空权限。已在 `NsMultiStoreServiceProvider` 中监听 `User`、`UserRoleRelation`、`UserStoreRelation` 的 `saved/deleted` 事件，自动清理该缓存。
 - **OrderPayment 跨店缺口**：表 `nexopos_orders_payments` 无 `store_id` 列，`OrderPayment` 模型未挂 `StoreScoped`，但 `nexopos.store.cashier` 角色持有 `nexopos.make-payment.orders` / `nexopos.refund.orders` 权限。直接查询 `OrderPayment`（如 `OrdersService.php` 多处）会跨店读取支付记录；经 `$order->payments()` 关系访问时受父 `Order` 全局 scope 间接保护。本轮不修，后续单独评估（需给表加 `store_id` + 回填 + 加 trait）。
 - **模块 migration 异步执行**：CodeBuddy/后台化命令可能在未显式报告时已执行 modules/NsMultiStore/Migrations 下的迁移。判断是否已执行以 nexopos_modules_migrations 表为准，不以 artisan migrate 输出（Nothing to migrate / 被转后台）为准。migration 前 SELECT 若发现记录已存在且三方（权限、角色关联、migration 记录）自洽，可跳过 migration 直接继续，但要 dump 基线并记录来源不明。
+- **ModulesService::$options 初始化时序问题**：`$options` 为 typed property，仅在构造函数 Helper::installed() 为真时初始化，但 ModulesService.php:272 也在同条件分支访问。构造时未安装、访问时已安装的 CLI/定时任务场景会抛 'Typed property must not be accessed before initialization'。生产日志有 12 次记录（11/16–12/15，多集中在整点），与本次同步无关。修复方向：构造时无条件初始化 $options，或访问前做延迟初始化/空检查。后续单独修复。
 
 
 
