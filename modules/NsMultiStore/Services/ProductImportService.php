@@ -224,7 +224,11 @@ class ProductImportService
             return;
         }
 
-        Cache::put( 'product-import-progress:' . $key, array_merge( [
+        $cacheKey = 'product-import-progress:' . $key;
+        $oldState = Cache::get( $cacheKey );
+        $payload = is_array( $oldState ) ? $oldState : [];
+
+        Cache::put( $cacheKey, array_merge( $payload, [
             'status' => $status,
             'processed' => $processed,
             'total' => $total,
@@ -518,12 +522,22 @@ class ProductImportService
             [ $errorCsvHash, $errorCsvUrl ] = $this->writeErrorCsv( $errors, $notices, $progressKey );
         }
 
-        $this->setProgress( $progressKey, 'done', $processed, $totalRows, [
+        $doneExtra = [
             'success' => $success,
             'skipped' => $skipped,
             'failed' => $failed,
             'notices' => count( $notices ),
-        ] );
+        ];
+
+        if ( $errorCsvHash !== null ) {
+            $doneExtra[ 'errorCsvHash' ] = $errorCsvHash;
+        }
+
+        if ( $errorCsvUrl !== null ) {
+            $doneExtra[ 'errorCsvUrl' ] = $errorCsvUrl;
+        }
+
+        $this->setProgress( $progressKey, 'done', $processed, $totalRows, $doneExtra );
 
         return [
             'success' => $success,

@@ -13,6 +13,7 @@ use App\Models\UnitGroup;
 use App\Models\User;
 use App\Models\UserRoleRelation;
 use App\Services\NotificationService;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -300,6 +301,25 @@ class ProductImportTest extends TestCase
 
         $this->assertSame( [ '行号', '列名', '原始值', '错误原因' ], array_slice( $header, 0, 4 ) );
         $this->assertStringContainsString( 'category_id', $lines[ 1 ] );
+    }
+
+    public function test_done_progress_keeps_error_csv_url_when_rows_fail(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $valid = $this->validRow();
+        $invalid = $this->validRow( 2 );
+        $invalid[ 'category_id' ] = 999999;
+        $token = uniqid( 'progress-error-csv-' );
+
+        $result = $this->import( $this->writeCsv( [ $valid, $invalid ] ), 'store', $store->id, $token );
+
+        $state = Cache::get( 'product-import-progress:' . $token );
+
+        $this->assertIsArray( $state );
+        $this->assertSame( 'done', $state[ 'status' ] );
+        $this->assertSame( 1, $state[ 'failed' ] );
+        $this->assertSame( $result[ 'errorCsvHash' ], $state[ 'errorCsvHash' ] );
+        $this->assertSame( $result[ 'errorCsvUrl' ], $state[ 'errorCsvUrl' ] );
     }
 
     public function test_import_rejects_csv_missing_required_columns(): void
@@ -628,6 +648,129 @@ class ProductImportTest extends TestCase
             ->assertJsonPath( 'data.status', 'running' )
             ->assertJsonPath( 'data.processed', 2 )
             ->assertJsonPath( 'data.total', 10 );
+    }
+
+    public function test_upload_creates_user_tasks_index_cache(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $csvPath = $this->writeCsv( [ $this->validRow( 90 ) ] );
+        $uploadedFile = new UploadedFile(
+            Storage::disk( 'public' )->path( $csvPath ),
+            'products.csv',
+            'text/csv',
+            null,
+            true
+        );
+
+        $upload = $this->post( '/api/products/import/upload', [ 'file' => $uploadedFile ] )
+            ->assertOk()
+            ->json( 'data' );
+
+        $token = 'index-token-' . uniqid();
+
+        $this->postJson( '/api/products/import', [
+            'filePath' => $upload[ 'filePath' ],
+            'importToken' => $token,
+            'fileName' => $upload[ 'fileName' ],
+        ] )->assertOk();
+
+        $tasks = Cache::get( 'product-import-user-tasks:' . $this->authorId . ':' . $store->id );
+
+        $this->assertIsArray( $tasks );
+        $this->assertCount( 1, $tasks );
+        $this->assertSame( $token, $tasks[ 0 ][ 'token' ] );
+        $this->assertSame( $upload[ 'filePath' ], $tasks[ 0 ][ 'filePath' ] );
+        $this->assertSame( 'products.csv', $tasks[ 0 ][ 'fileName' ] );
+    }
+
+    public function test_list_tasks_returns_user_tasks_with_progress(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $token = 'list-token-' . uniqid();
+
+        $this->postJson( '/api/products/import', [
+            'filePath' => $this->writeCsv( [ $this->validRow( 91 ) ] ),
+            'importToken' => $token,
+            'fileName' => 'products.csv',
+        ] )->assertOk();
+
+        $response = $this->getJson( '/api/products/import/tasks' )
+            ->assertOk()
+            ->assertJsonPath( 'status', 'success' );
+
+        $tasks = $response->json( 'data' );
+
+        $this->assertIsArray( $tasks );
+        $this->assertCount( 1, $tasks );
+        $this->assertSame( $token, $tasks[ 0 ][ 'token' ] );
+        $this->assertSame( 'done', $tasks[ 0 ][ 'progress' ][ 'status' ] );
+        $this->assertSame( 1, $tasks[ 0 ][ 'progress' ][ 'total' ] );
+    }
+
+    public function test_list_tasks_isolates_by_user_and_store(): void
+    {
+        $storeA = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $storeB = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+
+        $attributes = User::factory()->raw();
+        unset( $attributes[ 'email_verified_at' ] );
+        $attributes[ 'username' ] = 'tasks-admin-' . uniqid();
+        $otherUser = User::forceCreate( $attributes );
+
+        $relation = new UserRoleRelation;
+        $relation->user_id = $otherUser->id;
+        $relation->role_id = Role::namespace( Role::ADMIN )->id;
+        $relation->save();
+
+        Cache::put( 'product-import-user-tasks:' . $this->authorId . ':' . $storeA->id, [ [
+            'token' => 'own-token-store-a',
+            'filePath' => 'imports/own-a.csv',
+            'fileName' => 'own-a.csv',
+            'createdAt' => now()->toDateTimeString(),
+        ] ], now()->addMinutes( 30 ) );
+
+        Cache::put( 'product-import-user-tasks:' . $this->authorId . ':' . $storeB->id, [ [
+            'token' => 'own-token-store-b',
+            'filePath' => 'imports/own-b.csv',
+            'fileName' => 'own-b.csv',
+            'createdAt' => now()->toDateTimeString(),
+        ] ], now()->addMinutes( 30 ) );
+
+        Cache::put( 'product-import-user-tasks:' . $otherUser->id . ':' . $storeA->id, [ [
+            'token' => 'other-token-store-a',
+            'filePath' => 'imports/other-a.csv',
+            'fileName' => 'other-a.csv',
+            'createdAt' => now()->toDateTimeString(),
+        ] ], now()->addMinutes( 30 ) );
+
+        Cache::put( 'product-import-progress:own-token-store-a', [
+            'status' => 'running',
+            'processed' => 1,
+            'total' => 2,
+        ], now()->addMinutes( 30 ) );
+
+        $this->withStoreContext( $storeA );
+        $this->assertSame(
+            [ 'own-token-store-a' ],
+            array_column( $this->getJson( '/api/products/import/tasks' )->assertOk()->json( 'data' ), 'token' )
+        );
+
+        $this->withStoreContext( $storeB );
+        $this->assertSame(
+            [ 'own-token-store-b' ],
+            array_column( $this->getJson( '/api/products/import/tasks' )->assertOk()->json( 'data' ), 'token' )
+        );
+
+        $this->actingAs( $otherUser );
+        $this->withStoreContext( $storeA );
+        $this->assertSame(
+            [ 'other-token-store-a' ],
+            array_column( $this->getJson( '/api/products/import/tasks' )->assertOk()->json( 'data' ), 'token' )
+        );
     }
 
     public function test_template_download_uses_chinese_headers_and_expected_filename(): void
