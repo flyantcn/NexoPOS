@@ -32,4 +32,7 @@ Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCach
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) );
         Route::get( 'products/import/progress/{token}', [ ProductImportController::class, 'progress' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) );
+        Route::get( 'products/import/tasks', [ ProductImportController::class, 'listTasks' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) )
+            ->name( ns()->routeName( 'ns.products.import.tasks' ) );
     } );

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\NotificationService;
 use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -28,6 +29,7 @@ class ProductImportController extends Controller
             'uploadUrl' => ns()->url( '/api/products/import/upload' ),
             'importUrl' => ns()->url( '/api/products/import' ),
             'progressUrl' => ns()->url( '/api/products/import/progress/__TOKEN__' ),
+            'tasksUrl' => ns()->url( '/api/products/import/tasks' ),
             'templateUrl' => ns()->route( 'ns.dashboard.products.import-template' ),
             'requiredColumns' => implode( ', ', array_slice(
                 ProductImportService::templateHeaders(),
@@ -92,6 +94,7 @@ class ProductImportController extends Controller
         ] );
 
         $file = $request->file( 'file' );
+        $originalFileName = $file->getClientOriginalName();
         ProductImportService::normalizeFileEncoding( $file->getRealPath() );
         $handle = fopen( $file->getRealPath(), 'rb' );
 
@@ -148,6 +151,7 @@ class ProductImportController extends Controller
             'status' => 'success',
             'data' => [
                 'filePath' => $path,
+                'fileName' => $originalFileName,
                 'rows' => $rows,
                 'async' => $rows > ProductImportService::ASYNC_THRESHOLD,
             ],
@@ -164,6 +168,7 @@ class ProductImportController extends Controller
         $request->validate( [
             'filePath' => 'required|string',
             'importToken' => 'nullable|string|max:80',
+            'fileName' => 'nullable|string|max:255',
         ] );
 
         $filePath = $request->input( 'filePath' );
@@ -176,6 +181,20 @@ class ProductImportController extends Controller
         [ $scope, $storeId ] = $this->resolveScope();
         $authorId = (int) $request->user()->id;
         $operatorId = $authorId;
+
+        $originalFileName = basename( (string) $request->input( 'fileName' ) );
+
+        if ( $originalFileName === '' || $originalFileName === '.' ) {
+            $originalFileName = basename( $filePath );
+        }
+
+        $this->rememberUserTask(
+            $authorId,
+            $this->currentStoreId(),
+            $progressKey,
+            $filePath,
+            $originalFileName
+        );
 
         $handle = fopen( Storage::disk( 'public' )->path( $filePath ), 'rb' );
 
@@ -272,6 +291,86 @@ class ProductImportController extends Controller
         }
 
         return Storage::disk( 'public' )->download( $relativePath, 'product-import-errors.csv' );
+    }
+
+    /**
+     * 列出当前用户、当前店铺最近提交的导入任务，并附带最新进度。
+     */
+    public function listTasks(): array
+    {
+        ns()->restrict( [ 'nexopos.import.products' ] );
+
+        $cacheKey = $this->userTasksCacheKey( (int) Auth::id(), $this->currentStoreId() );
+        $tasks = Cache::get( $cacheKey );
+
+        if ( ! is_array( $tasks ) ) {
+            $tasks = [];
+        }
+
+        $cutoff = now()->subMinutes( 30 )->getTimestamp();
+        $result = [];
+
+        foreach ( $tasks as $task ) {
+            if ( ! is_array( $task ) || ! isset( $task[ 'token' ] ) || ! is_string( $task[ 'token' ] ) ) {
+                continue;
+            }
+
+            $progress = Cache::get( 'product-import-progress:' . $task[ 'token' ] );
+            $task[ 'progress' ] = is_array( $progress ) ? $progress : null;
+
+            if ( in_array( $task[ 'progress' ][ 'status' ] ?? null, [ 'done', 'failed' ], true ) ) {
+                $createdAt = isset( $task[ 'createdAt' ] ) ? strtotime( (string) $task[ 'createdAt' ] ) : false;
+
+                if ( $createdAt !== false && $createdAt < $cutoff ) {
+                    continue;
+                }
+            }
+
+            $result[] = $task;
+        }
+
+        return [
+            'status' => 'success',
+            'data' => array_values( $result ),
+        ];
+    }
+
+    private function userTasksCacheKey( int $userId, ?int $storeId ): string
+    {
+        return 'product-import-user-tasks:' . $userId . ':' . ( $storeId ?? '' );
+    }
+
+    private function currentStoreId(): ?int
+    {
+        if ( ! app()->bound( 'current_store_id' ) ) {
+            return null;
+        }
+
+        $storeId = app( 'current_store_id' );
+
+        return is_numeric( $storeId ) ? (int) $storeId : null;
+    }
+
+    private function rememberUserTask( int $userId, ?int $storeId, string $token, string $filePath, string $fileName ): void
+    {
+        $cacheKey = $this->userTasksCacheKey( $userId, $storeId );
+        $existing = Cache::get( $cacheKey );
+        $tasks = is_array( $existing ) ? $existing : [];
+
+        $tasks = array_values( array_filter( $tasks, fn ( $task ) => is_array( $task ) && ( $task[ 'token' ] ?? null ) !== $token ) );
+
+        $tasks[] = [
+            'token' => $token,
+            'filePath' => $filePath,
+            'fileName' => $fileName,
+            'createdAt' => now()->toDateTimeString(),
+        ];
+
+        if ( count( $tasks ) > 20 ) {
+            $tasks = array_slice( $tasks, -20 );
+        }
+
+        Cache::put( $cacheKey, $tasks, now()->addMinutes( 30 ) );
     }
 
     /**
