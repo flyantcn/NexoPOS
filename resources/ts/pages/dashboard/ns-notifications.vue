@@ -116,12 +116,25 @@ export default {
         timespan,
         nsNumberAbbreviate,
         executeAsync( action, notification ) {
+            if ( action?.data?.download === true && action?.url ) {
+                const link = document.createElement( 'a' );
+                link.href = action.url;
+                link.download = '';
+                document.body.appendChild( link );
+                link.click();
+                document.body.removeChild( link );
+                return;
+            }
+
             Popup.show( nsConfirmPopup, {
                 title: __( 'Confirm Your Action' ),
                 message: action.message || __( 'Are you sure you want to perform this action ?' ),
                 onAction: ( hasConfirmed ) => {
                     if ( hasConfirmed ) {
-                        const verb =   action.data === undefined ? 'get' : 'post';
+                        const data = Array.isArray( action.data ) && action.data.length === 0
+                            ? undefined
+                            : action.data;
+                        const verb = data === undefined || data === null ? 'get' : 'post';
 
                         /**
                          * We'll keep the reference of the notification
@@ -131,7 +144,7 @@ export default {
                         const separator = action.url.includes('?') ? '&' : '?';
                         const urlWithNotification = `${action.url}${separator}notification_id=${notification.id}`;
 
-                        nsHttpClient[ verb ]( urlWithNotification, action.data )
+                        nsHttpClient[ verb ]( urlWithNotification, data )
                             .subscribe({
                                 next: (result: StatusResponse ) => {
                                     nsSnackBar.success( result.message );

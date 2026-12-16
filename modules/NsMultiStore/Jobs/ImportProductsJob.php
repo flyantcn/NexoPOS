@@ -51,7 +51,9 @@ class ImportProductsJob implements ShouldQueue
         if ( $result[ 'errorCsvUrl' ] !== null ) {
             $actions[] = Notification::action(
                 __( 'Download Error CSV' ),
-                $result[ 'errorCsvUrl' ]
+                $result[ 'errorCsvUrl' ],
+                '',
+                [ 'download' => true ]
             );
         }
 

@@ -26,6 +26,6 @@ class Notification
      */
     public static function action( string $label, string $url, string $message = '', array $data = [] )
     {
-        return compact( 'label', 'url', 'message' );
+        return compact( 'label', 'url', 'message', 'data' );
     }
 }
