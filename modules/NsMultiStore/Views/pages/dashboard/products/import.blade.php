@@ -85,6 +85,23 @@
 
         const showText = ( message, isError ) => show( escapeHtml( message ), isError );
 
+        const resetFileSelection = () => {
+            const fileInput = getFileInput();
+
+            if ( fileInput ) {
+                fileInput.value = '';
+            }
+
+            const submitBtn = getSubmitBtn();
+
+            if ( submitBtn ) {
+                submitBtn.disabled = true;
+            }
+
+            uploadedPath = null;
+            uploadedFileName = null;
+        };
+
         const setProgress = ( label, percentage, detail ) => {
             const wrapper = getProgress();
 
@@ -132,7 +149,7 @@
             stopPolling();
 
             progressTimer = setInterval( () => {
-                nsHttpClient.get( progressUrl.replace( '__TOKEN__', encodeURIComponent( token ) ) ).subscribe( {
+                window.nsHttpClient.get( progressUrl.replace( '__TOKEN__', encodeURIComponent( token ) ) ).subscribe( {
                     next: ( response ) => {
                         const state = response?.data || response;
                         const total = Number( state.total ) || 0;
@@ -162,6 +179,16 @@
 
                         if ( state.status === 'done' || state.status === 'failed' ) {
                             stopPolling();
+
+                            if ( state.status === 'done' ) {
+                                let doneMessage = escapeHtml( detail );
+
+                                if ( state.errorCsvUrl ) {
+                                    doneMessage += ' <a class="underline" href="' + escapeHtml( state.errorCsvUrl ) + '">' + @json( __( 'Download Error CSV' ) ) + '</a>';
+                                }
+
+                                show( doneMessage, state.failed > 0 );
+                            }
 
                             if ( state.status === 'failed' ) {
                                 let failureMessage = escapeHtml( state.message || @json( __( 'Import failed' ) ) );
@@ -259,7 +286,7 @@
             }
 
             const timer = setInterval( () => {
-                nsHttpClient.get( progressUrl.replace( '__TOKEN__', encodeURIComponent( token ) ) ).subscribe( {
+                window.nsHttpClient.get( progressUrl.replace( '__TOKEN__', encodeURIComponent( token ) ) ).subscribe( {
                     next: ( response ) => {
                         const state = response?.data || response;
                         const task = restoredTasks.find( ( item ) => item.token === token );
@@ -281,30 +308,36 @@
         };
 
         const restoreImportTasks = () => {
-            nsHttpClient.get( tasksUrl ).subscribe( {
-                next: ( response ) => {
-                    const tasks = response?.data;
+            if ( ! window.nsHttpClient || typeof window.nsHttpClient.get !== 'function' ) {
+                return;
+            }
 
-                    if ( ! Array.isArray( tasks ) || tasks.length === 0 ) {
-                        return;
-                    }
+            try {
+                window.nsHttpClient.get( tasksUrl ).subscribe( {
+                    next: ( response ) => {
+                        const tasks = response?.data;
 
-                    restoredTasks = tasks;
-                    renderImportTasks();
-
-                    restoredTasks.forEach( ( task ) => {
-                        const status = task?.progress?.status;
-
-                        if ( status === 'queued' || status === 'running' ) {
-                            startTaskPolling( task.token );
+                        if ( ! Array.isArray( tasks ) || tasks.length === 0 ) {
+                            return;
                         }
-                    } );
-                },
-                error: () => {}
-            } );
-        };
 
-        restoreImportTasks();
+                        restoredTasks = tasks;
+                        renderImportTasks();
+
+                        restoredTasks.forEach( ( task ) => {
+                            const status = task?.progress?.status;
+
+                            if ( status === 'queued' || status === 'running' ) {
+                                startTaskPolling( task.token );
+                            }
+                        } );
+                    },
+                    error: () => {}
+                } );
+            } catch ( error ) {
+                console.warn( 'Import task restore failed.', error );
+            }
+        };
 
         document.addEventListener( 'click', ( event ) => {
             const button = event.target.closest?.( '#product-import-upload' );
@@ -326,7 +359,7 @@
             payload.append( 'file', fileInput.files[ 0 ] );
             button.disabled = true;
 
-            nsHttpClient.post( @json( $uploadUrl ), payload, {
+            window.nsHttpClient.post( @json( $uploadUrl ), payload, {
                 headers: { 'Content-Type': 'multipart/form-data' },
                 onUploadProgress: ( event ) => {
                     if ( event && event.total ) {
@@ -348,6 +381,7 @@
 
                     show(
                         @json( __( 'Uploaded {rows} row(s).' ) ).replace( '{rows}', result.data.rows )
+                        + ' ' + @json( __( 'File: {file}' ) ).replace( '{file}', escapeHtml( uploadedFileName || result.data.fileName || '' ) )
                         + ( result.data.async ? ' ' + @json( __( 'This import will run in the background.' ) ) : '' ),
                         false
                     );
@@ -376,7 +410,7 @@
             setProgress( @json( __( 'Preparing import' ) ), 0 );
             pollProgress( token );
 
-            nsHttpClient.post( @json( $importUrl ), {
+            window.nsHttpClient.post( @json( $importUrl ), {
                 filePath: uploadedPath,
                 importToken: token,
                 fileName: uploadedFileName || uploadedPath.split( '/' ).pop()
@@ -384,23 +418,42 @@
                 next: ( result ) => {
                     const data = result.data || {};
 
+                    const task = {
+                        token: token,
+                        filePath: uploadedPath,
+                        fileName: uploadedFileName || uploadedPath.split( '/' ).pop(),
+                        createdAt: new Date().toISOString(),
+                        progress: data.mode === 'queued'
+                            ? { status: 'queued', processed: 0, total: data.rows || 0 }
+                            : {
+                                status: 'done',
+                                success: data.success,
+                                skipped: data.skipped,
+                                failed: data.failed,
+                                total: data.total || ( ( Number( data.success ) || 0 ) + ( Number( data.skipped ) || 0 ) + ( Number( data.failed ) || 0 ) ),
+                                errorCsvUrl: data.errorCsvUrl
+                            }
+                    };
+
+                    restoredTasks.unshift( task );
+                    renderImportTasks();
+
                     if ( data.mode === 'queued' ) {
                         button.disabled = false;
-                        uploadedPath = null;
-                        uploadedFileName = null;
                         showText(
                             data.message || @json( __( 'The import has been queued. You will be notified when it completes.' ) ),
                             false
                         );
+                        startTaskPolling( token );
+                        resetFileSelection();
 
                         return;
                     }
 
                     stopPolling();
                     button.disabled = false;
-                    uploadedPath = null;
-                    uploadedFileName = null;
                     setProgress( @json( __( 'Import complete' ) ), 100 );
+                    resetFileSelection();
 
                     let message = escapeHtml( data.message || @json( __( 'Import completed.' ) ) );
 
@@ -463,6 +516,44 @@
                 }
             } );
         } );
+
+        const waitForHttpClient = ( callback, attempts = 30, interval = 100 ) => {
+            const http = window.nsHttpClient;
+
+            if ( http && typeof http.get === 'function' ) {
+                callback();
+                return;
+            }
+
+            if ( attempts <= 0 ) {
+                console.warn( 'Import task restore skipped: nsHttpClient not available after retries.' );
+                return;
+            }
+
+            window.setTimeout(
+                () => waitForHttpClient( callback, attempts - 1, interval ),
+                interval
+            );
+        };
+
+        const scheduleRestoreImportTasks = () => {
+            const run = () => waitForHttpClient( () => {
+                try {
+                    restoreImportTasks();
+                } catch ( error ) {
+                    console.warn( 'Import task restore failed.', error );
+                }
+            } );
+
+            if ( document.readyState === 'complete' ) {
+                run();
+                return;
+            }
+
+            window.addEventListener( 'load', run, { once: true } );
+        };
+
+        scheduleRestoreImportTasks();
     } )();
     </script>
 @endsection
