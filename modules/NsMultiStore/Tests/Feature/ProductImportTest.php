@@ -2,6 +2,7 @@
 
 namespace Modules\NsMultiStore\Tests\Feature;
 
+use App\Crud\ProductCrud;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -121,6 +122,31 @@ class ProductImportTest extends TestCase
         StoreProduct::withoutGlobalScopes()->whereIn( 'product_id', $ids )->delete();
         ProductUnitQuantity::withoutGlobalScopes()->whereIn( 'product_id', $ids )->delete();
         Product::withoutGlobalScopes()->whereIn( 'id', $ids )->delete();
+    }
+
+    private function createUnboundStoreAdmin(): User
+    {
+        $attributes = User::factory()->raw();
+        unset( $attributes[ 'email_verified_at' ] );
+        $attributes[ 'username' ] = 'unbound-store-admin-' . uniqid();
+
+        $user = User::forceCreate( $attributes );
+
+        $role = Role::namespace( Role::STOREADMIN );
+        $relation = new UserRoleRelation;
+        $relation->user_id = $user->id;
+        $relation->role_id = $role->id;
+        $relation->save();
+
+        if ( ! $role->permissions()
+            ->pluck( 'nexopos_permissions.namespace' )
+            ->contains( 'nexopos.import.products' ) ) {
+            $role->addPermissions( 'nexopos.import.products' );
+        }
+
+        Cache::forget( 'ns-all-permissions-' . $user->id );
+
+        return $user;
     }
 
     private function categoryId(): int
@@ -340,6 +366,44 @@ class ProductImportTest extends TestCase
         $this->assertSame( 1, $result[ 'success' ] );
         $this->assertSame( 0, $result[ 'failed' ] );
         $this->assertNotNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-1' )->first() );
+    }
+
+    public function test_import_button_hidden_when_no_store_bound(): void
+    {
+        $user = $this->createUnboundStoreAdmin();
+        $this->actingAs( $user );
+        Cache::forget( 'ns-all-permissions-' . $user->id );
+
+        $buttons = app( ProductCrud::class )->getCrudConfig()[ 'headerButtons' ];
+
+        $this->assertNotContains( 'nsProductImportButton', $buttons );
+    }
+
+    public function test_import_rejects_when_no_store_bound_with_friendly_message(): void
+    {
+        $user = $this->createUnboundStoreAdmin();
+        $this->actingAs( $user );
+        Cache::forget( 'ns-all-permissions-' . $user->id );
+
+        $filePath = $this->writeCsv( [ [
+            'name' => '无店铺上下文测试',
+            'category_id' => '',
+            'unit_group' => '',
+            'unit_id' => '',
+            'sale_price' => '1',
+            'barcode_type' => '',
+            'barcode' => '',
+            'sku' => '',
+            'quantity' => '1',
+        ] ] );
+
+        $this->postJson( '/api/products/import', [
+            'filePath' => $filePath,
+            'importToken' => 'no-store-' . uniqid(),
+            'fileName' => 'products.csv',
+        ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'errors.store.0', '您尚未绑定任何店铺，请联系管理员。' );
     }
 
     public function test_import_page_is_forbidden_without_import_permission(): void

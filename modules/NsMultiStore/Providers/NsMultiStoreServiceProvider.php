@@ -98,9 +98,22 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         Event::listen( CrudHookEvent::class, [ ProductCrudFilter::class, 'joinAndFilterProducts' ] );
 
         Hook::addFilter( ProductCrud::class . '@getHeaderButtons', function ( array $buttons ): array {
-            if ( ns()->allowedTo( 'nexopos.import.products' ) ) {
-                $buttons[] = 'nsProductImportButton';
+            if ( ! ns()->allowedTo( 'nexopos.import.products' ) ) {
+                return $buttons;
             }
+
+            $user = Auth::user();
+            $storeService = app( StoreService::class );
+
+            if ( ! $user instanceof User ) {
+                return $buttons;
+            }
+
+            if ( ! $storeService->hasAccessToAllStores( $user ) && $storeService->getUserStores( $user )->isEmpty() ) {
+                return $buttons;
+            }
+
+            $buttons[] = 'nsProductImportButton';
 
             return $buttons;
         }, 10 );

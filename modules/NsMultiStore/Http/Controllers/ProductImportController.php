@@ -12,9 +12,11 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Modules\NsMultiStore\Jobs\ImportProductsJob;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Services\ProductImportService;
+use Modules\NsMultiStore\Services\StoreService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProductImportController extends Controller
@@ -388,11 +390,22 @@ class ProductImportController extends Controller
             return [ 'platform', null ];
         }
 
+        /** @var StoreService $storeService */
+        $storeService = app( StoreService::class );
+
+        if ( ! $user instanceof User || $storeService->getUserStores( $user )->isEmpty() ) {
+            throw ValidationException::withMessages( [
+                'store' => [ __m( '您尚未绑定任何店铺，请联系管理员。', 'NsMultiStore' ) ],
+            ] );
+        }
+
         $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
         $currentStore = app()->bound( 'current_store' ) ? app( 'current_store' ) : null;
 
         if ( $currentStoreId === null ) {
-            throw new Exception( __( 'Unable to identify the current store context.' ) );
+            throw ValidationException::withMessages( [
+                'store' => [ __m( 'Unable to identify the current store context.', 'NsMultiStore' ) ],
+            ] );
         }
 
         if ( $currentStore instanceof Store && $currentStore->isChainHeadquarter() ) {
