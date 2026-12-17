@@ -24,7 +24,7 @@ class AuthRegisterFields extends FieldsService
             FormInput::text(
                 label: __( 'Username' ),
                 description: __( 'Provide your username.' ),
-                validation: 'required|min:5',
+                validation: 'required|min:3',
                 name: 'username',
             ),
             FormInput::text(
