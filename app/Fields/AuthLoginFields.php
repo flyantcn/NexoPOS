@@ -26,7 +26,7 @@ class AuthLoginFields extends FieldsService
                 FormInput::text(
                     label: __( 'Username' ),
                     description: __( 'Provide your username.' ),
-                    validation: 'required|min:5',
+                    validation: 'required',
                     name: 'username',
                 ),
                 FormInput::password(
