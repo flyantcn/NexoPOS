@@ -118,7 +118,7 @@ class StoreOwnershipTest extends TestCase
          */
         $this->getJson( 'api/crud/ns.multistore.stores/form-config/' . $store->id )
             ->assertStatus( 200 )
-            ->assertSee( $store->name );
+            ->assertSee( $store->name, false );
     }
 
     /**
