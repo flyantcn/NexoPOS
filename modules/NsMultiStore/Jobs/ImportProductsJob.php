@@ -30,7 +30,7 @@ class ImportProductsJob implements ShouldQueue
         public int $operatorId,
         public ?string $progressKey = null
     ) {
-        // ...
+        $this->onQueue( 'imports' );
     }
 
     public function handle( ProductImportService $importService, NotificationService $notificationService ): void
