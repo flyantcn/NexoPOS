@@ -20,6 +20,7 @@
                 <p class="mb-4">{{ __( 'SKU conflicts are checked within the visible store scope and get -2, -3 suffixes. Products from other stores can reuse the same SKU.' ) }}</p>
 
                 <input type="file" id="product-import-file" accept=".csv,text/csv" multiple class="mb-4 w-full rounded border border-input-edge bg-input-background text-fontcolor p-2"/>
+                <ul id="product-import-selected-files" class="mb-4 ml-5 list-disc text-sm hidden"></ul>
                 <div class="flex flex-wrap gap-2">
                     <div class="ns-button">
                         <a href="{{ $templateUrl }}" class="rounded-lg px-3 py-2 shadow">{{ __( 'Download Template' ) }}</a>
@@ -72,6 +73,42 @@
             '"': '&quot;',
             "'": '&#039;'
         }[ character ] ) );
+
+        const formatFileSize = ( bytes ) => {
+            const size = Number( bytes ) || 0;
+
+            if ( size < 1024 ) {
+                return size + ' B';
+            }
+
+            if ( size < 1024 * 1024 ) {
+                return ( size / 1024 ).toFixed( 1 ) + ' KB';
+            }
+
+            return ( size / ( 1024 * 1024 ) ).toFixed( 1 ) + ' MB';
+        };
+
+        const renderSelectedFiles = () => {
+            const list = document.getElementById( 'product-import-selected-files' );
+            const fileInput = getFileInput();
+
+            if ( ! list ) {
+                return;
+            }
+
+            const files = Array.from( fileInput?.files || [] );
+
+            if ( ! files.length ) {
+                list.innerHTML = '';
+                list.classList.add( 'hidden' );
+                return;
+            }
+
+            list.innerHTML = files
+                .map( ( file ) => '<li>' + escapeHtml( file.name ) + ' · ' + formatFileSize( file.size ) + '</li>' )
+                .join( '' );
+            list.classList.remove( 'hidden' );
+        };
 
         const show = ( message, isError ) => {
             const feedback = getFeedback();
@@ -159,7 +196,7 @@
             failed: 'bg-red-600'
         };
 
-        const pollProgress = ( token ) => {
+        const pollProgress = ( token, fileName ) => {
             stopPolling();
 
             progressTimer = setInterval( () => {
@@ -169,7 +206,8 @@
                         const total = Number( state.total ) || 0;
                         const processed = Number( state.processed ) || 0;
                         const percentage = total > 0 ? Math.round( processed * 100 / total ) : 0;
-                        const label = progressLabels[ state.status ] || @json( __( 'Import progress' ) );
+                        const statusLabel = progressLabels[ state.status ] || @json( __( 'Import progress' ) );
+                        const label = fileName ? statusLabel + ' · ' + fileName : statusLabel;
                         let detail = '';
 
                         if ( total > 0 ) {
@@ -282,7 +320,7 @@
                 }
 
                 html += '<tr class="border-t border-input-edge">';
-                html += '<td class="py-2 pr-3">' + escapeHtml( task.fileName || task.filePath ) + '</td>';
+                html += '<td class="py-2 pr-3">' + escapeHtml( task.fileName || ( task.filePath ? task.filePath.split( '/' ).pop() : '—' ) ) + '</td>';
                 html += '<td class="py-2 pr-3">' + escapeHtml( task.createdAt ) + '</td>';
                 html += '<td class="py-2 pr-3"><span class="inline-block rounded px-2 py-1 text-white ' + badgeClass + '">' + escapeHtml( label ) + '</span></td>';
                 html += '<td class="py-2 pr-3">' + escapeHtml( progressText ) + '</td>';
@@ -303,7 +341,7 @@
             }
         };
 
-        const startTaskPolling = ( token ) => {
+        const startTaskPolling = ( token, fileName ) => {
             if ( taskPollers.has( token ) ) {
                 return;
             }
@@ -318,6 +356,17 @@
                             task.progress = state;
                             renderImportTasks();
                         }
+
+                        const statusLabel = progressLabels[ state.status ] || @json( __( 'Import progress' ) );
+                        const total = Number( state.total ) || 0;
+                        const processed = Number( state.processed ) || 0;
+                        const detail = total > 0
+                            ? @json( __( 'Row {processed} of {total}' ) )
+                                .replace( '{processed}', processed )
+                                .replace( '{total}', total )
+                            : '';
+                        const label = fileName ? statusLabel + ' · ' + fileName : statusLabel;
+                        setProgress( label, total > 0 ? Math.round( processed * 100 / total ) : 0, detail );
 
                         if ( state.status === 'done' || state.status === 'failed' ) {
                             stopTaskPolling( token );
@@ -351,7 +400,7 @@
                             const status = task?.progress?.status;
 
                             if ( status === 'queued' || status === 'running' ) {
-                                startTaskPolling( task.token );
+                                startTaskPolling( task.token, task.fileName || task.filePath || '' );
                             }
                         } );
                     },
@@ -415,7 +464,7 @@
             renderImportTasks();
 
             if ( data.mode === 'queued' ) {
-                startTaskPolling( token );
+                startTaskPolling( token, file.name );
             }
 
             return { data: data, uploadData: uploadResult?.data || {} };
@@ -489,6 +538,7 @@
             show( message, results.failed > 0 );
 
             fileInput.value = '';
+            renderSelectedFiles();
             uploadedPath = null;
             uploadedFileName = null;
 
@@ -536,6 +586,12 @@
 
             window.addEventListener( 'load', run, { once: true } );
         };
+
+        document.addEventListener( 'change', ( event ) => {
+            if ( event.target.closest?.( '#product-import-file' ) ) {
+                renderSelectedFiles();
+            }
+        } );
 
         scheduleRestoreImportTasks();
     } )();
