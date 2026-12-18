@@ -389,9 +389,9 @@ class ProductImportService
      * 导入商品。scope/store_id/author_id 由调用方（Controller 或 Job）显式传入，
      * 绝不依赖 ProductCrud::filterPostInputs 或 Product::creating 兜底。
      *
-     * @return array{ success: int, skipped: int, failed: int, total: int, errors: array, skippedRows: array, notices: array, errorCsvHash: ?string, errorCsvUrl: ?string }
+     * @return array{ success: int, skipped: int, failed: int, total: int, errors: array, skippedRows: array, notices: array, autoCreatedCategories: int, errorCsvHash: ?string, errorCsvUrl: ?string }
      */
-    public function import( string $filePath, string $scope, ?int $storeId, int $authorId, int $operatorId, ?string $progressKey = null ): array
+    public function import( string $filePath, string $scope, ?int $storeId, int $authorId, int $operatorId, ?string $progressKey = null, bool $autoCreate = true ): array
     {
         if ( ! app()->bound( StoreService::class ) ) {
             throw new \RuntimeException( '商品导入功能依赖多店铺模块（NsMultiStore）。' );
@@ -400,6 +400,7 @@ class ProductImportService
         app()->instance( 'product_import_in_progress', true );
 
         $categoryIds = [];
+        $autoCreatedCategories = [];
 
         try {
         $absolutePath = Storage::disk( 'public' )->path( $filePath );
@@ -451,9 +452,9 @@ class ProductImportService
         // 导入期间关闭模型广播，避免每行产生 BroadcastableModelEventOccurred 队列任务。
         // 使用匿名函数 + 引用捕获（fn 箭头函数按值捕获会导致计数器失效）。
         Model::withoutBroadcasting( function () use (
-            $handle, $headers, $totalRows, $progressKey, $scope, $storeId, $authorId,
+            $handle, $headers, $totalRows, $progressKey, $scope, $storeId, $authorId, $autoCreate,
             &$lineNumber, &$success, &$skipped, &$failed, &$errors, &$skippedRows,
-            &$notices, &$processed, &$categoryIds
+            &$notices, &$processed, &$categoryIds, &$autoCreatedCategories
         ) {
         while ( ( $row = fgetcsv( $handle ) ) !== false ) {
             $lineNumber++;
@@ -495,7 +496,7 @@ class ProductImportService
             }
 
             try {
-                $data = $this->resolveReferences( $data, $authorId, $scope, $storeId );
+                $data = $this->resolveReferences( $data, $authorId, $scope, $storeId, $autoCreate, $lineNumber, $autoCreatedCategories, $notices );
                 $this->validateRow( $data );
                 [ $data, $skuNotice ] = $this->resolveSku( $data, $lineNumber, $scope, $storeId );
 
@@ -577,6 +578,7 @@ class ProductImportService
             'errors' => array_slice( $errors, 0, 5 ),
             'skippedRows' => array_slice( $skippedRows, 0, 5 ),
             'notices' => array_slice( $notices, 0, 5 ),
+            'autoCreatedCategories' => count( $autoCreatedCategories ),
             'errorCsvHash' => $errorCsvHash,
             'errorCsvUrl' => $errorCsvUrl,
         ];
@@ -590,11 +592,15 @@ class ProductImportService
     }
 
     /**
-     * 分类严格按名称匹配、不存在即报错；单位组/单位找不到时自动新建。
+     * 分类按名称匹配；找不到时按 $autoCreate 决定自动新建或报错。
      * 二级分类必须先匹配一级分类（parent_id 为空或 0），再限定 parent_id 匹配二级分类。
      * 分类可见范围由导入的 scope/storeId 显式决定，不依赖请求上下文。
+     * 单位组/单位找不到时始终自动新建。
+     *
+     * @param array $autoCreatedCategories 自动新建分类收集器（name/id），按引用回传
+     * @param array $notices               提示信息收集器，按引用回传
      */
-    private function resolveReferences( array $data, int $authorId, string $scope, ?int $storeId ): array
+    private function resolveReferences( array $data, int $authorId, string $scope, ?int $storeId, bool $autoCreate, int $lineNumber, array &$autoCreatedCategories, array &$notices ): array
     {
         $applyCategoryVisibility = function ( $query ) use ( $scope, $storeId ): void {
             if ( $scope === 'platform' ) {
@@ -620,53 +626,44 @@ class ProductImportService
         $parentId = null;
 
         if ( $parentName !== '' ) {
-            $parent = ProductCategory::where( 'name', $parentName )
-                ->where( function ( $query ): void {
-                    $query->whereNull( 'parent_id' )->orWhere( 'parent_id', 0 );
-                } )
-                ->where( $applyCategoryVisibility )
-                ->orderBy( 'id' )
-                ->first();
+            $parent = $this->findCategoryByName( $parentName, null, $applyCategoryVisibility );
 
             if ( ! $parent instanceof ProductCategory ) {
-                throw new ProductImportRowException(
-                    'parent_category_name',
-                    $parentName,
-                    sprintf( __( 'Category "%s" does not exist. Please create it first.' ), $parentName )
-                );
+                if ( ! $autoCreate ) {
+                    throw new ProductImportRowException(
+                        'parent_category_name',
+                        $parentName,
+                        sprintf( __( 'Category "%s" does not exist. Please create it first.' ), $parentName )
+                    );
+                }
+
+                $parent = $this->resolveOrCreateCategory( $parentName, null, $authorId, $scope, $storeId, $lineNumber, $autoCreatedCategories, $notices );
             }
 
             $parentId = (int) $parent->id;
         }
 
         if ( $categoryName !== '' ) {
-            $categoryQuery = ProductCategory::where( 'name', $categoryName )
-                ->where( $applyCategoryVisibility );
-
-            if ( $parentId !== null ) {
-                $categoryQuery->where( 'parent_id', $parentId );
-            } else {
-                $categoryQuery->where( function ( $query ): void {
-                    $query->whereNull( 'parent_id' )->orWhere( 'parent_id', 0 );
-                } );
-            }
-
-            $category = $categoryQuery->orderBy( 'id' )->first();
+            $category = $this->findCategoryByName( $categoryName, $parentId, $applyCategoryVisibility );
 
             if ( ! $category instanceof ProductCategory ) {
-                $reason = $parentName !== ''
-                    ? sprintf(
-                        __( 'Category "%s" does not exist under parent "%s". Please create it first.' ),
-                        $categoryName,
-                        $parentName
-                    )
-                    : sprintf( __( 'Category "%s" does not exist. Please create it first.' ), $categoryName );
+                if ( ! $autoCreate ) {
+                    $reason = $parentName !== ''
+                        ? sprintf(
+                            __( 'Category "%s" does not exist under parent "%s". Please create it first.' ),
+                            $categoryName,
+                            $parentName
+                        )
+                        : sprintf( __( 'Category "%s" does not exist. Please create it first.' ), $categoryName );
 
-                throw new ProductImportRowException(
-                    'category_name',
-                    $categoryName,
-                    $reason
-                );
+                    throw new ProductImportRowException(
+                        'category_name',
+                        $categoryName,
+                        $reason
+                    );
+                }
+
+                $category = $this->resolveOrCreateCategory( $categoryName, $parentId, $authorId, $scope, $storeId, $lineNumber, $autoCreatedCategories, $notices );
             }
 
             $data[ 'category_id' ] = (int) $category->id;
@@ -719,6 +716,102 @@ class ProductImportService
         }
 
         return $data;
+    }
+
+    /**
+     * 按名称查找分类：parentId 为 null 时匹配一级分类，否则匹配该父下的二级分类。
+     * 复用导入的 scope/storeId 可见范围，不依赖请求上下文。
+     */
+    private function findCategoryByName( string $name, ?int $parentId, callable $applyCategoryVisibility ): ?ProductCategory
+    {
+        $query = ProductCategory::where( 'name', $name )->where( $applyCategoryVisibility );
+
+        if ( $parentId !== null ) {
+            $query->where( 'parent_id', $parentId );
+        } else {
+            $query->where( function ( $query ): void {
+                $query->whereNull( 'parent_id' )->orWhere( 'parent_id', 0 );
+            } );
+        }
+
+        $category = $query->orderBy( 'id' )->first();
+
+        return $category instanceof ProductCategory ? $category : null;
+    }
+
+    /**
+     * 分类不存在时自动创建：先做相似度提示，再创建并记录审计信息。
+     * 归属按 scope 显式设置（platform → 公共 null；store → 本店 storeId），
+     * 不依赖请求上下文，避免队列/无 Auth 场景下模型兜底误判。
+     *
+     * @param array $autoCreatedCategories 自动新建分类收集器（name/id），按引用回传
+     * @param array $notices               提示信息收集器，按引用回传
+     */
+    private function resolveOrCreateCategory(
+        string $name,
+        ?int $parentId,
+        int $authorId,
+        string $scope,
+        ?int $storeId,
+        int $lineNumber,
+        array &$autoCreatedCategories,
+        array &$notices
+    ): ProductCategory {
+        $visibility = function ( $query ) use ( $scope, $storeId ): void {
+            if ( $scope === 'platform' ) {
+                $query->whereNull( 'store_id' );
+
+                return;
+            }
+
+            if ( $storeId === null ) {
+                $query->whereRaw( '1 = 0' );
+
+                return;
+            }
+
+            $query->where( function ( $builder ) use ( $storeId ): void {
+                $builder->whereNull( 'store_id' )->orWhere( 'store_id', $storeId );
+            } );
+        };
+
+        $existingNames = ProductCategory::where( $visibility )->pluck( 'name' )->all();
+
+        foreach ( $existingNames as $existingName ) {
+            if ( levenshtein( $name, (string) $existingName ) <= 2 ) {
+                $notices[] = [
+                    'line' => $lineNumber,
+                    'column' => 'category_name',
+                    'raw' => $name,
+                    'reason' => sprintf(
+                        __( 'Auto-created category "%s" is similar to existing category "%s". Please verify.' ),
+                        $name,
+                        $existingName
+                    ),
+                ];
+
+                break;
+            }
+        }
+
+        $category = new ProductCategory;
+        $category->name = $name;
+        $category->parent_id = $parentId;
+        $category->store_id = $scope === 'platform' ? null : $storeId;
+        $category->author_id = $authorId;
+        $category->displays_on_pos = true;
+        $category->description = '';
+        $category->save();
+
+        $autoCreatedCategories[] = [ 'name' => $name, 'id' => (int) $category->id ];
+        Log::info( 'Auto-created category', [
+            'name' => $name,
+            'id' => (int) $category->id,
+            'store_id' => $category->store_id,
+            'parent_id' => $parentId,
+        ] );
+
+        return $category;
     }
 
     /**

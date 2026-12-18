@@ -28,7 +28,8 @@ class ImportProductsJob implements ShouldQueue
         public ?int $storeId,
         public int $authorId,
         public int $operatorId,
-        public ?string $progressKey = null
+        public ?string $progressKey = null,
+        public bool $autoCreate = true
     ) {
         $this->onQueue( 'imports' );
     }
@@ -47,7 +48,8 @@ class ImportProductsJob implements ShouldQueue
             $this->storeId,
             $this->authorId,
             $this->operatorId,
-            $this->progressKey
+            $this->progressKey,
+            $this->autoCreate
         );
 
         $actions = [];

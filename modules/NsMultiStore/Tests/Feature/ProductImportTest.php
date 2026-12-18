@@ -20,6 +20,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Modules\NsMultiStore\Jobs\ImportProductsJob;
@@ -234,7 +235,7 @@ class ProductImportTest extends TestCase
         ];
     }
 
-    private function import( string $path, string $scope, ?int $storeId, ?string $progressKey = null ): array
+    private function import( string $path, string $scope, ?int $storeId, ?string $progressKey = null, bool $autoCreate = true ): array
     {
         return app( ProductImportService::class )->import(
             $path,
@@ -242,7 +243,8 @@ class ProductImportTest extends TestCase
             $storeId,
             $this->authorId,
             $this->authorId,
-            $progressKey
+            $progressKey,
+            $autoCreate
         );
     }
 
@@ -954,12 +956,133 @@ class ProductImportTest extends TestCase
             $chineseRow[ $header ] = $value;
         }
 
-        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id );
+        $result = $this->import( $this->writeCsv( [ $chineseRow ] ), 'store', $store->id, null, false );
 
         $this->assertSame( 0, $result[ 'success' ] );
         $this->assertSame( 1, $result[ 'failed' ] );
         $this->assertStringContainsString( '不存在', $result[ 'errors' ][ 0 ][ 'reason' ] );
         $this->assertNull( ProductCategory::withoutGlobalScopes()->where( 'name', $missingName )->first() );
+        $this->assertSame( 0, $result[ 'autoCreatedCategories' ] );
+    }
+
+    public function test_import_auto_creates_missing_category_with_store_ownership(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 60 );
+        $newName = '自动建分类-' . uniqid();
+
+        $row[ 'category_id' ] = $newName;
+        $result = $this->import( $this->writeCsv( [ $this->toChineseRow( $row ) ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'autoCreatedCategories' ] );
+
+        $category = ProductCategory::withoutGlobalScopes()->where( 'name', $newName )->firstOrFail();
+        $this->assertSame( $store->id, (int) $category->store_id );
+        $this->assertNull( $category->parent_id );
+    }
+
+    public function test_import_auto_creates_parent_and_child_category(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 61 );
+        $parentName = '自动父分类-' . uniqid();
+        $childName = '自动子分类-' . uniqid();
+
+        $row[ 'category_id' ] = $childName;
+        $row[ 'parent_category_name' ] = $parentName;
+        $result = $this->import( $this->writeCsv( [ $this->toChineseRow( $row ) ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 2, $result[ 'autoCreatedCategories' ] );
+
+        $parent = ProductCategory::withoutGlobalScopes()->where( 'name', $parentName )->firstOrFail();
+        $child = ProductCategory::withoutGlobalScopes()->where( 'name', $childName )->firstOrFail();
+        $this->assertNull( $parent->parent_id );
+        $this->assertSame( (int) $parent->id, (int) $child->parent_id );
+    }
+
+    public function test_import_auto_created_category_logs_and_similarity_notice(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+
+        $existing = '水果类-' . uniqid();
+        $this->makeImportCategory( $existing, $store->id );
+
+        // 与已有分类名仅差 1 字符（levenshtein <= 2），应创建并记 notice
+        $similar = $existing . 'x';
+        $row = $this->validRow( 62 );
+        $row[ 'category_id' ] = $similar;
+        $csvPath = $this->writeCsv( [ $this->toChineseRow( $row ) ] );
+        Log::spy();
+        // Log::spy() 会替换容器里的 log 绑定，deprecation 处理器调用 channel('deprecations')->warning()
+        // 时拿到的是裸 spy，channel() 返回 null 会报 "warning() on null"。让 channel 返回 spy 本身即可。
+        Log::shouldReceive( 'channel' )->andReturnSelf();
+        $result = $this->import( $csvPath, 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'autoCreatedCategories' ] );
+        // 断言基于不受翻译影响的数据字段（列名 + 原始值），而非 notice 文案。
+        $this->assertTrue(
+            collect( $result[ 'notices' ] )->contains( fn ( $notice ) => ( $notice[ 'column' ] ?? '' ) === 'category_name'
+                && ( $notice[ 'raw' ] ?? '' ) === $similar
+                && str_contains( $notice[ 'reason' ] ?? '', $existing ) ),
+            '相似度 notice 应出现在结果中'
+        );
+        Log::shouldHaveReceived( 'info' )->once();
+    }
+
+    public function test_import_auto_creates_public_category_for_platform_scope(): void
+    {
+        $operator = User::find( $this->authorId );
+        $this->withPlatformContext( $operator );
+
+        $row = $this->validRow( 63 );
+        $newName = '平台自动分类-' . uniqid();
+        $row[ 'category_id' ] = $newName;
+        $result = $this->import( $this->writeCsv( [ $this->toChineseRow( $row ) ] ), 'platform', null );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        $this->assertSame( 1, $result[ 'autoCreatedCategories' ] );
+
+        $category = ProductCategory::withoutGlobalScopes()->where( 'name', $newName )->firstOrFail();
+        $this->assertNull( $category->store_id );
+    }
+
+    public function test_async_job_forwards_auto_create_false(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 64 );
+        $newName = '异步不自动建-' . uniqid();
+        $row[ 'category_id' ] = $newName;
+
+        $job = new ImportProductsJob(
+            $this->writeCsv( [ $this->toChineseRow( $row ) ] ),
+            'store',
+            $store->id,
+            $this->authorId,
+            $this->authorId,
+            null,
+            false
+        );
+        $job->handle( app( ProductImportService::class ), app( NotificationService::class ) );
+
+        $this->assertNull( ProductCategory::withoutGlobalScopes()->where( 'name', $newName )->first() );
+        $this->assertNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-64' )->first() );
+    }
+
+    private function toChineseRow( array $row ): array
+    {
+        $chineseRow = [];
+
+        foreach ( $row as $column => $value ) {
+            $header = ProductImportService::COLUMN_LABELS[ $column ]
+                . ( in_array( $column, ProductImportService::REQUIRED_COLUMNS, true ) ? '*' : '' );
+
+            $chineseRow[ $header ] = $value;
+        }
+
+        return $chineseRow;
     }
 
     public function test_conflicting_sku_gets_numbered_suffix_and_notice(): void
@@ -1411,10 +1534,12 @@ class ProductImportTest extends TestCase
         $category = $this->makeImportCategory( '导入他店分类-' . uniqid(), $otherStore->id );
         $row = $this->rowWithCategoryName( 72, $category->name );
 
-        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+        // 他店私有分类对本店不可见；关闭自动创建时应保持“分类不存在即报错”的现状。
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id, null, false );
 
         $this->assertSame( 0, $result[ 'success' ] );
         $this->assertSame( 1, $result[ 'failed' ] );
+        $this->assertSame( 0, $result[ 'autoCreatedCategories' ] );
         $this->assertNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-72' )->first() );
     }
 

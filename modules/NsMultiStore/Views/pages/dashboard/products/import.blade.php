@@ -21,6 +21,10 @@
 
                 <input type="file" id="product-import-file" accept=".csv,text/csv" multiple class="mb-4 w-full rounded border border-input-edge bg-input-background text-fontcolor p-2"/>
                 <ul id="product-import-selected-files" class="mb-4 ml-5 list-disc text-sm hidden"></ul>
+                <label class="mb-4 flex items-center gap-2 text-sm" for="product-import-auto-create-categories">
+                    <input type="checkbox" id="product-import-auto-create-categories" checked/>
+                    <span>{{ __( 'Auto-create categories when they do not exist' ) }}</span>
+                </label>
                 <div class="flex flex-wrap gap-2">
                     <div class="ns-button">
                         <a href="{{ $templateUrl }}" class="rounded-lg px-3 py-2 shadow">{{ __( 'Download Template' ) }}</a>
@@ -436,10 +440,14 @@
                 throw new Error( @json( __( 'Upload failed.' ) ) );
             }
 
+            const autoCreateCheckbox = document.getElementById( 'product-import-auto-create-categories' );
+            const autoCreate = autoCreateCheckbox ? autoCreateCheckbox.checked : true;
+
             const importResult = await submitImportViaPromise( {
                 filePath: filePath,
                 importToken: token,
-                fileName: file.name
+                fileName: file.name,
+                autoCreate: autoCreate
             } );
 
             const data = importResult?.data || {};
@@ -511,6 +519,12 @@
                                 .replace( '{skipped}', data.skipped || 0 )
                                 .replace( '{failed}', data.failed )
                         );
+
+                        if ( Number( data.autoCreatedCategories ) > 0 ) {
+                            line += ' · ' + escapeHtml(
+                                @json( __( 'Auto-created categories: {count}' ) ).replace( '{count}', data.autoCreatedCategories )
+                            );
+                        }
 
                         if ( data.errorCsvUrl ) {
                             line += ' <a class="underline" href="' + escapeHtml( data.errorCsvUrl ) + '">' + @json( __( 'Download Error CSV' ) ) + '</a>';

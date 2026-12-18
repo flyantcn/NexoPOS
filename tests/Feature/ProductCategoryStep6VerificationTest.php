@@ -111,6 +111,7 @@ class ProductCategoryStep6VerificationTest extends TestCase
         ns()->registerGatePermissions();
 
         $this->cleanImportedProducts();
+        $this->cleanAutoCreatedCategories();
         $this->snapshotAndSeedCategories();
 
         $this->originalHideEmptyCategories = ns()->option->get( 'ns_pos_hide_empty_categories' );
@@ -323,7 +324,7 @@ class ProductCategoryStep6VerificationTest extends TestCase
         $this->actingAsStoreAdmin();
 
         $row = $this->importRow( 'Step6 Verify Import Other', self::B_PRIVATE );
-        $payload = $this->submitImport( $row );
+        $payload = $this->submitImport( $row, false );
 
         $this->assertSame( 0, $payload[ 'data' ][ 'success' ] );
         $this->assertSame( 1, $payload[ 'data' ][ 'failed' ] );
@@ -481,7 +482,7 @@ class ProductCategoryStep6VerificationTest extends TestCase
         ];
     }
 
-    private function submitImport( array $row ): array
+    private function submitImport( array $row, bool $autoCreate = true ): array
     {
         $handle = fopen( 'php://temp', 'w+' );
         fputcsv( $handle, array_keys( $row ) );
@@ -501,10 +502,25 @@ class ProductCategoryStep6VerificationTest extends TestCase
         $filePath = $upload->json( 'data.filePath' );
         $this->assertIsString( $filePath );
 
-        $import = $this->postJson( '/api/products/import', [ 'filePath' => $filePath ] );
+        $import = $this->postJson( '/api/products/import', [
+            'filePath' => $filePath,
+            'autoCreate' => $autoCreate,
+        ] );
         $import->assertOk();
 
         return $import->json();
+    }
+
+    /**
+     * 清理导入自动创建、但不属于固定种子 ID 12-16 的同名分类，
+     * 避免静态测试库跨运行残留导致“拒绝他店私有分类”断言被污染。
+     */
+    private function cleanAutoCreatedCategories(): void
+    {
+        ProductCategory::withoutGlobalScopes()
+            ->where( 'name', 'like', '%6b1bdb384e4de' )
+            ->whereNotIn( 'id', [ 12, 13, 14, 15, 16 ] )
+            ->delete();
     }
 
     private function cleanImportedProducts(): void

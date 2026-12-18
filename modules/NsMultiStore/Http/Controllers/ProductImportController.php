@@ -171,10 +171,12 @@ class ProductImportController extends Controller
             'filePath' => 'required|string',
             'importToken' => 'nullable|string|max:80',
             'fileName' => 'nullable|string|max:255',
+            'autoCreate' => 'nullable|boolean',
         ] );
 
         $filePath = $request->input( 'filePath' );
         $progressKey = $request->input( 'importToken' ) ?: Str::random( 24 );
+        $autoCreate = $request->boolean( 'autoCreate', true );
 
         if ( ! Storage::disk( 'public' )->exists( $filePath ) ) {
             throw new Exception( __( 'The uploaded file no longer exists.' ) );
@@ -230,7 +232,8 @@ class ProductImportController extends Controller
                 $storeId,
                 $authorId,
                 $operatorId,
-                $progressKey
+                $progressKey,
+                $autoCreate
             );
 
             $notificationService->create(
@@ -251,7 +254,7 @@ class ProductImportController extends Controller
             ];
         }
 
-        $result = $importService->import( $filePath, $scope, $storeId, $authorId, $operatorId, $progressKey );
+        $result = $importService->import( $filePath, $scope, $storeId, $authorId, $operatorId, $progressKey, $autoCreate );
 
         return [
             'status' => 'success',
