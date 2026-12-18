@@ -326,7 +326,7 @@ curl -I -s http://192.168.1.51:8080 | head -1
 - **CLI 场景商品查询不过滤**：`StoreScope` 在 `visible_store_ids` 为空时直接 return，CLI 命令跑商品查询会看到全部商品。`ns-multistore:sync-global-products` 依赖此行为。
 - **未选店铺时商品列表返回全部**：`visible_store_ids = []` 时 `StoreScope` 不过滤，用户登录后未选店铺会看到所有店铺商品。待产品决策是否改为"空列表"。
 - **测试环境 Provider 静态 `$hooksRegistered` 导致后续测试 app 实例缺绑定**：`ProductScopeTest` 等测试类需要在自己的 `setUp()` 里按 `Provider::register()` 的方式补回 `current_store_id` / `current_store` / `visible_store_ids` 绑定和 `StoreService` singleton。根因待排查（可能是 provider 静态缓存跨测试实例未重置）。
-- **dev nginx 重启后 502**：PHP 容器重启后 IP 变化，dev nginx 的 `fastcgi_pass php:9000` 静态解析不刷新，需 `podman rm -f nexopos-nginx && podman-compose up -d nginx` 重建。根治方案：`docker/nginx.conf` 改用 resolver 动态解析（参考 prod 的 `nginx.prod.conf`）。
+- **PHP 容器重启后 nginx 502**：PHP 容器重启后 IP 变化，nginx 的 `fastcgi_pass php:9000` 静态解析不刷新，仍连旧 IP（`Host is unreachable`），需 `podman rm -f nexopos-<php|prod-php 对应的 nginx> && podman-compose up -d nginx` 重建。dev 为 `nexopos-nginx`，prod 为 `nexopos-prod-nginx`（`podman-compose -p nexopos-production -f podman-compose.prod.yml up -d nginx`）。**2026-12-18 prod 同步命中 3 次**（每次重启 prod-php / force-recreate worker 连带重启 php 后都要重建 nginx），命令：`podman rm -f nexopos-prod-nginx && podman-compose -p nexopos-production -f podman-compose.prod.yml up -d nginx`。根治方案：`docker/nginx.conf` 用 resolver 动态解析，写法：`resolver 127.0.0.11 valid=10s; set $upstream php:9000; fastcgi_pass $upstream;`（prod 的 nginx.conf 已含 resolver，dev 的 `docker/nginx.conf` 尚未改）。注意 `up -d nginx` 的 `--requires` 会连带重启 php 导致 IP 再变，需确认 nginx 与 php IP 一致后再 curl。
 - **Podman 容器 `state improper` / `stopping` 卡死**：dsh 污染 `XDG_RUNTIME_DIR` 后可能残留。修复：`export XDG_RUNTIME_DIR="/run/user/$(id -u)"` + `podman rm -f <容器名>` + 重建。**每次开新终端跑 podman 命令前先确认 `$XDG_RUNTIME_DIR` 正确**。
 - **开发环境模块未启用导致隔离失效**：dev 环境 `nexopos_modules` 表未记录 `NsMultiStore` 或 status 为 No 时，Provider 不加载，`StoreScope` 挂载失败，导致数据全量泄露。排查时务必先跑 `php artisan modules:list` 确认状态。
 - **CrudService 绕过 Eloquent 作用域**：NexoPOS 的列表页不走 Eloquent，`StoreScope` 不生效。必须依赖 `ProductCrudFilter`（监听 `CrudHookEvent`）手动拼接底层 SQL。
@@ -457,6 +457,13 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 1. `podman exec` 报 `crun: error opening file .../status: No such file or directory` 时，先检查 `XDG_RUNTIME_DIR` 是否被错误指到类似 `.../deepseek-harness/.../.xdg-runtime` 的路径。所有 podman 命令前内联 `XDG_RUNTIME_DIR=/run/user/1000` 即可绕过，例如 `XDG_RUNTIME_DIR=/run/user/1000 timeout 30 podman exec -u www-data nexopos-php php -v`。只有宿主机终端也报同样错误时，才需要 `sudo reboot`。
 2. 绝对不要运行 `podman system migrate`：在 rootless 下它会停止所有容器（包括生产容器），且卡死容器对 SIGKILL 也可能无响应。
 3. `nexopos-worker` 的 `stdin_open/tty` 会让 `podman start` 卡住。临时方案是在 php 容器内后台跑队列：`podman exec -d -u www-data nexopos-php php artisan queue:work --sleep=3 --tries=3 --max-time=3600`，并确认只有 1 个进程。根本解决是移除 worker 的 `stdin_open/tty` 或升级 Podman；实施前需用户确认。
+4. **worker 以 root 写缓存导致 FPM 500**：`nexopos-worker`（`queue:work`）以 root 运行，处理任务时经 `ModulesServiceProvider` 调 `Helper::installed()`，把 `ns-core-installed` 缓存（TTL 60s）写成 root 属主；到期重写时 FPM 的 www-data 写不进，`InstalledStateMiddleware` 抛 `file_put_contents ... Permission denied` → 进度端点 500（宿主看属主为 `cui:cui`，因 rootless 映射 `0→1000`）。**修复**：`chown -R www-data:www-data storage/framework/cache` 仅一次性；持久方案是 ACL（www-data 容器 UID 82 → 宿主 100081）：
+   ```bash
+   XDG_RUNTIME_DIR=/run/user/1000 podman unshare sh -lc \
+     "setfacl -R -m u:82:rwX '$CACHE' && find '$CACHE' -type d -exec setfacl -m d:u:82:rwX {} +"
+   ```
+   （`$CACHE` 为宿主绝对路径，dev=`/home/cui/nexopos-dev/storage/framework/cache`，prod=`/opt/nexopos-production/storage/framework/cache`）。验证：`getfacl` 见 `default:user:100081:rwx`，且 www-data 能以 `r+` 打开 root 属主文件。
+5. **queue worker command 的 `--queue` 队列分流**：导入任务（`ImportProductsJob`）用独立 `imports` 队列，避免被产品创建/更新连带的 `ComputeCategoryProductsJob` + `BroadcastableModelEventOccurred`（每产品 1 条，数千条）饿死。worker command 必须为 `php artisan queue:work --queue=imports,default --sleep=3 --tries=3 --max-time=3600`（`--queue=imports,default` 严格优先消费 imports 再回 default）。**该 command 必须写进 git 的 compose 文件**（dev=`podman-compose.dev.yml`、prod=`podman-compose.prod.yml`，两者均被 git 追踪），不要只留本地：否则 prod `git pull` 会覆盖或产生未提交 M。注意 `podman restart` 不会重读 compose 的 command，改 command 后必须 `podman-compose ... up -d --force-recreate queue-worker`。
 
 ## Artisan
 
