@@ -19,15 +19,15 @@
                 <p class="mb-2">{{ __( 'Optional columns:' ) }} {{ $optionalColumns }}</p>
                 <p class="mb-4">{{ __( 'SKU conflicts are checked within the visible store scope and get -2, -3 suffixes. Products from other stores can reuse the same SKU.' ) }}</p>
 
-                <input type="file" id="product-import-file" accept=".csv,text/csv" class="mb-4 w-full rounded border border-input-edge bg-input-background text-fontcolor p-2"/>
+                <input type="file" id="product-import-file" accept=".csv,text/csv" multiple class="mb-4 w-full rounded border border-input-edge bg-input-background text-fontcolor p-2"/>
                 <div class="flex flex-wrap gap-2">
                     <div class="ns-button">
                         <a href="{{ $templateUrl }}" class="rounded-lg px-3 py-2 shadow">{{ __( 'Download Template' ) }}</a>
                     </div>
                     <div class="ns-button info">
-                        <button type="button" id="product-import-upload" class="rounded-lg px-3 py-2 shadow">{{ __( 'Upload' ) }}</button>
+                        <button type="button" id="product-import-upload" class="rounded-lg px-3 py-2 shadow">{{ __( 'Upload and Import' ) }}</button>
                     </div>
-                    <div class="ns-button success">
+                    <div class="ns-button success" style="display: none;">
                         <button type="button" id="product-import-submit" class="rounded-lg px-3 py-2 shadow" disabled>{{ __( 'Import' ) }}</button>
                     </div>
                 </div>
@@ -84,6 +84,20 @@
         };
 
         const showText = ( message, isError ) => show( escapeHtml( message ), isError );
+
+        const postViaPromise = ( url, payload, options ) => new Promise( ( resolve, reject ) => {
+            window.nsHttpClient.post( url, payload, options || {} ).subscribe( {
+                next: resolve,
+                error: reject
+            } );
+        } );
+
+        const uploadFileViaPromise = ( formData, onUploadProgress ) => postViaPromise( @json( $uploadUrl ), formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: onUploadProgress
+        } );
+
+        const submitImportViaPromise = ( payload ) => postViaPromise( @json( $importUrl ), payload );
 
         const resetFileSelection = () => {
             const fileInput = getFileInput();
@@ -248,9 +262,18 @@
                 const total = Number( progress.total ) || 0;
                 const processed = Number( progress.processed ) || 0;
                 const percentage = total > 0 ? Math.round( processed * 100 / total ) : 0;
-                const progressText = total > 0
-                    ? processed + ' / ' + total + ' (' + percentage + '%)'
-                    : @json( __( 'No progress data' ) );
+                let progressText;
+
+                if ( status === 'done' && progress.success !== undefined && progress.failed !== undefined ) {
+                    progressText = @json( __( 'Import summary: {success} created, {skipped} skipped, {failed} failed.' ) )
+                        .replace( '{success}', progress.success )
+                        .replace( '{skipped}', progress.skipped || 0 )
+                        .replace( '{failed}', progress.failed );
+                } else if ( total > 0 ) {
+                    progressText = processed + ' / ' + total + ' (' + percentage + '%)';
+                } else {
+                    progressText = @json( __( 'No progress data' ) );
+                }
                 let action = '<span class="text-muted">—</span>';
 
                 if ( progress.errorCsvUrl ) {
@@ -339,182 +362,143 @@
             }
         };
 
-        document.addEventListener( 'click', ( event ) => {
-            const button = event.target.closest?.( '#product-import-upload' );
+        const buildFileLabel = ( current, total, name ) => @json( __( 'Processing file {current}/{total}: {name}' ) )
+            .replace( '{current}', current )
+            .replace( '{total}', total )
+            .replace( '{name}', name );
 
-            if ( ! button ) {
-                return;
-            }
+        const processSingleFile = async ( file, index, total ) => {
+            const token = 'import-' + Date.now() + '-' + index + '-' + Math.random().toString( 36 ).slice( 2 );
+            const formData = new FormData();
+            formData.append( 'file', file );
 
-            const fileInput = getFileInput();
+            const label = buildFileLabel( index + 1, total, file.name );
 
-            if ( ! fileInput || ! fileInput.files.length ) {
-                show( @json( __( 'Please choose a CSV file first.' ) ), true );
-                return;
-            }
-
-            uploadedFileName = fileInput.files[ 0 ].name;
-
-            const payload = new FormData();
-            payload.append( 'file', fileInput.files[ 0 ] );
-            button.disabled = true;
-
-            window.nsHttpClient.post( @json( $uploadUrl ), payload, {
-                headers: { 'Content-Type': 'multipart/form-data' },
-                onUploadProgress: ( event ) => {
-                    if ( event && event.total ) {
-                        setProgress( @json( __( 'Uploading' ) ), Math.round( event.loaded * 100 / event.total ) );
-                    }
-                }
-            } ).subscribe( {
-                next: ( result ) => {
-                    button.disabled = false;
-                    uploadedPath = result.data.filePath;
-
-                    const submitBtn = getSubmitBtn();
-
-                    if ( submitBtn ) {
-                        submitBtn.disabled = false;
-                    }
-
-                    setProgress( @json( __( 'Upload complete' ) ), 100 );
-
-                    show(
-                        @json( __( 'Uploaded {rows} row(s).' ) ).replace( '{rows}', result.data.rows )
-                        + ' ' + @json( __( 'File: {file}' ) ).replace( '{file}', escapeHtml( uploadedFileName || result.data.fileName || '' ) )
-                        + ( result.data.async ? ' ' + @json( __( 'This import will run in the background.' ) ) : '' ),
-                        false
-                    );
-                },
-                error: ( error ) => {
-                    button.disabled = false;
-                    showText( error?.message || @json( __( 'Upload failed.' ) ), true );
+            const uploadResult = await uploadFileViaPromise( formData, ( progressEvent ) => {
+                if ( progressEvent && progressEvent.total ) {
+                    const fraction = ( index + ( progressEvent.loaded / progressEvent.total ) ) / total;
+                    setProgress( label, Math.round( fraction * 100 ) );
                 }
             } );
-        } );
 
-        document.addEventListener( 'click', ( event ) => {
-            const button = event.target.closest?.( '#product-import-submit' );
+            const filePath = uploadResult?.data?.filePath;
+
+            if ( ! filePath ) {
+                throw new Error( @json( __( 'Upload failed.' ) ) );
+            }
+
+            const importResult = await submitImportViaPromise( {
+                filePath: filePath,
+                importToken: token,
+                fileName: file.name
+            } );
+
+            const data = importResult?.data || {};
+            const task = {
+                token: token,
+                filePath: filePath,
+                fileName: file.name,
+                createdAt: new Date().toISOString(),
+                progress: data.mode === 'queued'
+                    ? { status: 'queued', processed: 0, total: data.rows || uploadResult?.data?.rows || 0 }
+                    : {
+                        status: 'done',
+                        success: data.success,
+                        skipped: data.skipped,
+                        failed: data.failed,
+                        total: data.total || ( ( Number( data.success ) || 0 ) + ( Number( data.skipped ) || 0 ) + ( Number( data.failed ) || 0 ) ),
+                        errorCsvUrl: data.errorCsvUrl
+                    }
+            };
+
+            restoredTasks.unshift( task );
+            renderImportTasks();
+
+            if ( data.mode === 'queued' ) {
+                startTaskPolling( token );
+            }
+
+            return { data: data, uploadData: uploadResult?.data || {} };
+        };
+
+        document.addEventListener( 'click', async ( event ) => {
+            const button = event.target.closest?.( '#product-import-upload' );
 
             if ( ! button || button.disabled ) {
                 return;
             }
 
-            if ( ! uploadedPath ) {
+            const fileInput = getFileInput();
+            const files = Array.from( fileInput?.files || [] );
+
+            if ( ! files.length ) {
+                showText( @json( __( 'Please choose a CSV file first.' ) ), true );
                 return;
             }
 
+            const fileCount = files.length;
+            const results = { success: 0, failed: 0 };
+            const details = [];
+
             button.disabled = true;
 
-            const token = 'import-' + Date.now() + '-' + Math.random().toString( 36 ).slice( 2 );
-            setProgress( @json( __( 'Preparing import' ) ), 0 );
-            pollProgress( token );
+            for ( let index = 0; index < fileCount; index++ ) {
+                const file = files[ index ];
+                setProgress( buildFileLabel( index + 1, fileCount, file.name ), Math.round( ( index / fileCount ) * 100 ) );
 
-            window.nsHttpClient.post( @json( $importUrl ), {
-                filePath: uploadedPath,
-                importToken: token,
-                fileName: uploadedFileName || uploadedPath.split( '/' ).pop()
-            } ).subscribe( {
-                next: ( result ) => {
-                    const data = result.data || {};
+                try {
+                    const result = await processSingleFile( file, index, fileCount );
+                    const data = result.data;
+                    results.success++;
 
-                    const task = {
-                        token: token,
-                        filePath: uploadedPath,
-                        fileName: uploadedFileName || uploadedPath.split( '/' ).pop(),
-                        createdAt: new Date().toISOString(),
-                        progress: data.mode === 'queued'
-                            ? { status: 'queued', processed: 0, total: data.rows || 0 }
-                            : {
-                                status: 'done',
-                                success: data.success,
-                                skipped: data.skipped,
-                                failed: data.failed,
-                                total: data.total || ( ( Number( data.success ) || 0 ) + ( Number( data.skipped ) || 0 ) + ( Number( data.failed ) || 0 ) ),
-                                errorCsvUrl: data.errorCsvUrl
-                            }
-                    };
-
-                    restoredTasks.unshift( task );
-                    renderImportTasks();
+                    let line = escapeHtml( file.name ) + ': ';
 
                     if ( data.mode === 'queued' ) {
-                        button.disabled = false;
-                        showText(
-                            data.message || @json( __( 'The import has been queued. You will be notified when it completes.' ) ),
-                            false
+                        line += escapeHtml( data.message || @json( __( 'The import has been queued. You will be notified when it completes.' ) ) );
+                    } else {
+                        line += escapeHtml(
+                            @json( __( 'Import summary: {success} created, {skipped} skipped, {failed} failed.' ) )
+                                .replace( '{success}', data.success )
+                                .replace( '{skipped}', data.skipped || 0 )
+                                .replace( '{failed}', data.failed )
                         );
-                        startTaskPolling( token );
-                        resetFileSelection();
 
-                        return;
+                        if ( data.errorCsvUrl ) {
+                            line += ' <a class="underline" href="' + escapeHtml( data.errorCsvUrl ) + '">' + @json( __( 'Download Error CSV' ) ) + '</a>';
+                        }
                     }
 
-                    stopPolling();
-                    button.disabled = false;
-                    setProgress( @json( __( 'Import complete' ) ), 100 );
-                    resetFileSelection();
-
-                    let message = escapeHtml( data.message || @json( __( 'Import completed.' ) ) );
-
-                    if ( data.mode === 'sync' ) {
-                        message = @json( __( 'Import summary: {success} created, {skipped} skipped, {failed} failed.' ) )
-                            .replace( '{success}', escapeHtml( data.success ) )
-                            .replace( '{skipped}', escapeHtml( data.skipped || 0 ) )
-                            .replace( '{failed}', escapeHtml( data.failed ) );
-                    }
-
-                    if ( Array.isArray( data.skippedRows ) && data.skippedRows.length ) {
-                        message += '<div class="mt-2 font-semibold">' + @json( __( 'Skipped (already exists)' ) ) + '</div><ul class="list-disc pl-5 mt-1">';
-
-                        data.skippedRows.forEach( ( row ) => {
-                            message += '<li>'
-                                + @json( __( 'Line {line}' ) ).replace( '{line}', escapeHtml( row.line ) )
-                                + '：' + escapeHtml( row.reason )
-                                + '</li>';
-                        } );
-
-                        message += '</ul>';
-                    }
-
-                    if ( Array.isArray( data.notices ) && data.notices.length ) {
-                        message += '<div class="mt-2 font-semibold">' + @json( __( 'Automatic adjustments' ) ) + '</div><ul class="list-disc pl-5 mt-1">';
-
-                        data.notices.forEach( ( notice ) => {
-                            message += '<li>'
-                                + @json( __( 'Line {line}' ) ).replace( '{line}', escapeHtml( notice.line ) )
-                                + '：' + escapeHtml( notice.reason )
-                                + '</li>';
-                        } );
-
-                        message += '</ul>';
-                    }
-
-                    if ( Array.isArray( data.errors ) && data.errors.length ) {
-                        message += '<div class="mt-2 font-semibold">' + @json( __( 'Error details' ) ) + '</div><ul class="list-disc pl-5 mt-1">';
-
-                        data.errors.forEach( ( error ) => {
-                            message += '<li>'
-                                + @json( __( 'Line {line}' ) ).replace( '{line}', escapeHtml( error.line ) )
-                                + ' [' + escapeHtml( error.column ) + ']：' + escapeHtml( error.reason )
-                                + '</li>';
-                        } );
-
-                        message += '</ul>';
-                    }
-
-                    if ( data.errorCsvUrl ) {
-                        message += ' <a class="underline" href="' + escapeHtml( data.errorCsvUrl ) + '">' + @json( __( 'Download Error CSV' ) ) + '</a>';
-                    }
-
-                    show( message, data.mode === 'sync' && data.failed > 0 );
-                },
-                error: ( error ) => {
-                    stopPolling();
-                    button.disabled = false;
-                    showText( error?.message || @json( __( 'Import failed' ) ), true );
+                    details.push( '<li>' + line + '</li>' );
+                } catch ( error ) {
+                    results.failed++;
+                    details.push( '<li class="text-red-600">' + escapeHtml( file.name ) + ': '
+                        + escapeHtml( error?.message || @json( __( 'Import failed' ) ) ) + '</li>' );
                 }
-            } );
+            }
+
+            const batchSummary = @json( __( 'All {total} file(s) processed: {success} success, {failed} failed.' ) )
+                .replace( '{total}', fileCount )
+                .replace( '{success}', results.success )
+                .replace( '{failed}', results.failed );
+
+            setProgress( batchSummary, 100 );
+
+            const message = '<div class="font-semibold">' + escapeHtml( batchSummary ) + '</div>'
+                + '<ul class="list-disc pl-5 mt-1">' + details.join( '' ) + '</ul>';
+
+            show( message, results.failed > 0 );
+
+            fileInput.value = '';
+            uploadedPath = null;
+            uploadedFileName = null;
+
+            const submitBtn = getSubmitBtn();
+
+            if ( submitBtn ) {
+                submitBtn.disabled = true;
+            }
+
+            button.disabled = false;
         } );
 
         const waitForHttpClient = ( callback, attempts = 30, interval = 100 ) => {
