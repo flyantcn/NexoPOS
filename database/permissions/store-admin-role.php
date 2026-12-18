@@ -19,6 +19,7 @@ $storeAdmin->addPermissions( Permission::whereIn( 'namespace', [
     'nexopos.read.categories',
     'nexopos.update.categories',
     'nexopos.delete.own-store.categories',
+    'nexopos.import.category-templates',
 ] )->get()->map( fn( $permission ) => $permission->namespace ) );
 $storeAdmin->addPermissions( Permission::includes( '.customers' )->get()->map( fn( $permission ) => $permission->namespace ) );
 $storeAdmin->addPermissions( Permission::includes( '.customers-groups' )->get()->map( fn( $permission ) => $permission->namespace ) );

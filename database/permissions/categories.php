@@ -32,4 +32,10 @@ if ( defined( 'NEXO_CREATE_PERMISSIONS' ) ) {
     $category->namespace = 'nexopos.read.categories';
     $category->description = __( 'Let the user read products categories.' );
     $category->save();
+
+    $category = Permission::firstOrNew( [ 'namespace' => 'nexopos.import.category-templates' ] );
+    $category->name = __( 'Import Category Templates' );
+    $category->namespace = 'nexopos.import.category-templates';
+    $category->description = __( 'Let the user import preset category templates.' );
+    $category->save();
 }

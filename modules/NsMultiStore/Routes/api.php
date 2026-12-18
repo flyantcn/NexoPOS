@@ -4,6 +4,7 @@ use App\Http\Middleware\ClearRequestCacheMiddleware;
 use App\Http\Middleware\NsRestrictMiddleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Modules\NsMultiStore\Http\Controllers\CategoryTemplateController;
 use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\ProductIsolationController;
 
@@ -35,4 +36,9 @@ Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCach
         Route::get( 'products/import/tasks', [ ProductImportController::class, 'listTasks' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.products' ) )
             ->name( ns()->routeName( 'ns.products.import.tasks' ) );
+
+        Route::get( 'products/category-templates', [ CategoryTemplateController::class, 'index' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.category-templates' ) );
+        Route::post( 'products/category-templates/apply', [ CategoryTemplateController::class, 'apply' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.category-templates' ) );
     } );

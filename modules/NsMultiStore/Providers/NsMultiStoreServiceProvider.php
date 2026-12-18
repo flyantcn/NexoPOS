@@ -3,6 +3,7 @@
 namespace Modules\NsMultiStore\Providers;
 
 use App\Classes\Hook;
+use App\Crud\ProductCategoryCrud;
 use App\Crud\ProductCrud;
 use App\Events\CrudHookEvent;
 use App\Models\Customer;
@@ -121,6 +122,26 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         Hook::addFilter( ProductCrud::class . '@getCrudConfig', function ( array $config ): array {
             if ( ns()->allowedTo( 'nexopos.import.products' ) ) {
                 $config[ 'productImportUrl' ] = ns()->route( 'ns.dashboard.products.import' );
+            }
+
+            return $config;
+        }, 10 );
+
+        /**
+         * The categories CRUD gets a one-click button for preset category templates.
+         */
+        Hook::addFilter( ProductCategoryCrud::class . '@getHeaderButtons', function ( array $buttons ): array {
+            if ( ns()->allowedTo( 'nexopos.import.category-templates' ) ) {
+                $buttons[] = 'nsCategoryTemplateButton';
+            }
+
+            return $buttons;
+        }, 10 );
+
+        Hook::addFilter( ProductCategoryCrud::class . '@getCrudConfig', function ( array $config ): array {
+            if ( ns()->allowedTo( 'nexopos.import.category-templates' ) ) {
+                $config[ 'categoryTemplatesUrl' ] = ns()->url( '/api/products/category-templates' );
+                $config[ 'categoryTemplatesApplyUrl' ] = ns()->url( '/api/products/category-templates/apply' );
             }
 
             return $config;

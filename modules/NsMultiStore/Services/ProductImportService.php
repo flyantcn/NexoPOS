@@ -740,6 +740,62 @@ class ProductImportService
     }
 
     /**
+     * 分类模板导入专用：按名称（含父级）查找分类，找不到则创建。
+     *
+     * 复用 findCategoryByName / resolveOrCreateCategory 的查重与归属语义，
+     * 但不引入导入特有的行号/notice/收集器概念：查到即 skipped，未查到即 created。
+     * 可见范围由 scope/storeId 显式决定，不依赖请求上下文。
+     *
+     * @return array{ category: ProductCategory, created: bool, skipped: bool }
+     */
+    public function resolveCategoryForTemplate(
+        string $name,
+        ?int $parentId,
+        string $scope,
+        ?int $storeId,
+        int $authorId
+    ): array {
+        $applyCategoryVisibility = function ( $query ) use ( $scope, $storeId ): void {
+            if ( $scope === 'platform' ) {
+                $query->whereNull( 'store_id' );
+
+                return;
+            }
+
+            if ( $storeId === null ) {
+                $query->whereRaw( '1 = 0' );
+
+                return;
+            }
+
+            $query->where( function ( $builder ) use ( $storeId ): void {
+                $builder->whereNull( 'store_id' )->orWhere( 'store_id', $storeId );
+            } );
+        };
+
+        $existing = $this->findCategoryByName( $name, $parentId, $applyCategoryVisibility );
+
+        if ( $existing instanceof ProductCategory ) {
+            return [ 'category' => $existing, 'created' => false, 'skipped' => true ];
+        }
+
+        $autoCreatedCategories = [];
+        $notices = [];
+        $category = $this->resolveOrCreateCategory(
+            $name,
+            $parentId,
+            $authorId,
+            $scope,
+            $storeId,
+            0,
+            $autoCreatedCategories,
+            $notices
+        );
+
+        return [ 'category' => $category, 'created' => true, 'skipped' => false ];
+    }
+
+    /**
      * 分类不存在时自动创建：先做相似度提示，再创建并记录审计信息。
      * 归属按 scope 显式设置（platform → 公共 null；store → 本店 storeId），
      * 不依赖请求上下文，避免队列/无 Auth 场景下模型兜底误判。
