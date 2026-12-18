@@ -2,14 +2,17 @@
 
 namespace Modules\NsMultiStore\Services;
 
+use App\Jobs\ComputeCategoryProductsJob;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductUnitQuantity;
 use App\Models\Unit;
 use App\Models\UnitGroup;
 use App\Services\ProductService;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\NsMultiStore\Exceptions\ProductImportRowException;
@@ -394,6 +397,11 @@ class ProductImportService
             throw new \RuntimeException( '商品导入功能依赖多店铺模块（NsMultiStore）。' );
         }
 
+        app()->instance( 'product_import_in_progress', true );
+
+        $categoryIds = [];
+
+        try {
         $absolutePath = Storage::disk( 'public' )->path( $filePath );
         self::normalizeFileEncoding( $absolutePath );
         $totalRows = $this->countRows( $absolutePath );
@@ -440,6 +448,13 @@ class ProductImportService
         $processed = 0;
 
         // fgetcsv 流式逐行读取，不整文件载入
+        // 导入期间关闭模型广播，避免每行产生 BroadcastableModelEventOccurred 队列任务。
+        // 使用匿名函数 + 引用捕获（fn 箭头函数按值捕获会导致计数器失效）。
+        Model::withoutBroadcasting( function () use (
+            $handle, $headers, $totalRows, $progressKey, $scope, $storeId, $authorId,
+            &$lineNumber, &$success, &$skipped, &$failed, &$errors, &$skippedRows,
+            &$notices, &$processed, &$categoryIds
+        ) {
         while ( ( $row = fgetcsv( $handle ) ) !== false ) {
             $lineNumber++;
 
@@ -490,6 +505,7 @@ class ProductImportService
 
                 $this->importRow( $data, $scope, $storeId, $authorId );
                 $success++;
+                $categoryIds[ (int) $data[ 'category_id' ] ] = (int) $data[ 'category_id' ];
             } catch ( ProductImportRowException $exception ) {
                 $errors[] = [
                     'line' => $lineNumber,
@@ -512,6 +528,7 @@ class ProductImportService
             $this->setProgress( $progressKey, 'running', $processed, $totalRows );
             $this->flushErrorCsv( $progressKey, $errors, $notices, $processed );
         }
+        } );
 
         fclose( $handle );
 
@@ -539,6 +556,19 @@ class ProductImportService
 
         $this->setProgress( $progressKey, 'done', $processed, $totalRows, $doneExtra );
 
+        // 导入结束后按分类去重重算商品数；失败仅告警，不阻塞导入结果返回。
+        try {
+            foreach ( $categoryIds as $id ) {
+                $category = ProductCategory::find( $id );
+
+                if ( $category instanceof ProductCategory ) {
+                    ComputeCategoryProductsJob::dispatch( $category );
+                }
+            }
+        } catch ( Throwable $exception ) {
+            Log::warning( 'Batch recompute after import failed: ' . $exception->getMessage() );
+        }
+
         return [
             'success' => $success,
             'skipped' => $skipped,
@@ -550,6 +580,13 @@ class ProductImportService
             'errorCsvHash' => $errorCsvHash,
             'errorCsvUrl' => $errorCsvUrl,
         ];
+        } finally {
+            app()->forgetInstance( 'product_import_in_progress' );
+
+            if ( isset( $handle ) && is_resource( $handle ) ) {
+                fclose( $handle );
+            }
+        }
     }
 
     /**

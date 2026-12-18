@@ -35,6 +35,10 @@ class ImportProductsJob implements ShouldQueue
 
     public function handle( ProductImportService $importService, NotificationService $notificationService ): void
     {
+        // 防御：上一次执行若 fatal 中断，import() 的 finally 可能未执行，
+        // 这里先清理标记，避免污染当前 job 及后续 job。
+        app()->forgetInstance( 'product_import_in_progress' );
+
         $this->restoreStoreContext();
 
         $result = $importService->import(

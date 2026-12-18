@@ -29,6 +29,10 @@ class ProductAfterUpdatedEventListener
     {
         $this->productService->generateProductBarcode( $event->product );
 
+        if ( app()->bound( 'product_import_in_progress' ) ) {
+            return;
+        }
+
         /**
          * We'll pull the category stored
          * and check if it's different from the new defined category.

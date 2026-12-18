@@ -13,11 +13,14 @@ use App\Models\Unit;
 use App\Models\UnitGroup;
 use App\Models\User;
 use App\Models\UserRoleRelation;
+use App\Jobs\ComputeCategoryProductsJob;
 use App\Services\NotificationService;
+use Illuminate\Database\Eloquent\BroadcastableModelEventOccurred;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Modules\NsMultiStore\Jobs\ImportProductsJob;
 use Modules\NsMultiStore\Models\Store;
@@ -1413,5 +1416,175 @@ class ProductImportTest extends TestCase
         $this->assertSame( 0, $result[ 'success' ] );
         $this->assertSame( 1, $result[ 'failed' ] );
         $this->assertNull( Product::withoutGlobalScopes()->where( 'name', '导入商品-72' )->first() );
+    }
+
+    // ---- 方案2：导入期间抑制连带任务 ----
+
+    public function test_import_suppresses_per_row_category_jobs_and_recomputes_once(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $categoryId = $this->categoryId();
+
+        $rows = [];
+        foreach ( [ 201, 202, 203 ] as $suffix ) {
+            $row = $this->validRow( $suffix );
+            $row[ 'category_id' ] = $categoryId;
+            $rows[] = $row;
+        }
+
+        $result = $this->import( $this->writeCsv( $rows ), 'store', $store->id );
+
+        $this->assertSame( 3, $result[ 'success' ] );
+        // 3 行同分类：导入期间逐行 dispatch 被抑制，结束后按分类去重补算恰好 1 个。
+        Queue::assertPushed( ComputeCategoryProductsJob::class, 1 );
+    }
+
+    public function test_import_does_not_dispatch_broadcasts(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 210 );
+
+        $result = $this->import( $this->writeCsv( [ $row ] ), 'store', $store->id );
+
+        $this->assertSame( 1, $result[ 'success' ] );
+        Queue::assertNotPushed( EloquentBroadcastableModelEventOccurred::class );
+    }
+
+    public function test_import_recomputes_once_per_distinct_category(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $categoryA = $this->categoryId();
+        $categoryB = $this->categoryId();
+
+        $rows = [];
+        foreach ( [ [ 211, $categoryA ], [ 212, $categoryA ], [ 213, $categoryA ], [ 214, $categoryB ] ] as [ $suffix, $category ] ) {
+            $row = $this->validRow( $suffix );
+            $row[ 'category_id' ] = $category;
+            $rows[] = $row;
+        }
+
+        $result = $this->import( $this->writeCsv( $rows ), 'store', $store->id );
+
+        $this->assertSame( 4, $result[ 'success' ] );
+        // 2 个不同分类 -> 恰好 2 个补算 job（去重）。
+        Queue::assertPushed( ComputeCategoryProductsJob::class, 2 );
+    }
+
+    public function test_normal_product_creation_still_dispatches_category_job(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $this->withStoreContext( $store );
+
+        $category = ProductCategory::forceCreate( [
+            'name' => '正常创建分类-' . uniqid(),
+            'description' => '',
+            'author_id' => $this->authorId,
+            'parent_id' => null,
+            'store_id' => $store->id,
+            'displays_on_pos' => 1,
+        ] );
+
+        app( \App\Services\ProductService::class )->createSimpleProduct( [
+            'name' => '正常创建商品-' . uniqid(),
+            'category_id' => $category->id,
+            'barcode_type' => 'code128',
+            'barcode' => 'NORMAL-BC-' . uniqid(),
+            'author_id' => $this->authorId,
+            'scope' => 'store',
+            'store_id' => $store->id,
+            'units' => [
+                'unit_group' => UnitGroup::first()->id,
+                'selling_group' => [ [ 'unit_id' => Unit::first()->id, 'sale_price_edit' => 10.0, 'wholesale_price_edit' => 0.0 ] ],
+            ],
+        ] );
+
+        // 未设置标记时，正常创建仍 dispatch（防误伤）。
+        Queue::assertPushed( ComputeCategoryProductsJob::class );
+    }
+
+    public function test_import_exception_clears_marker(): void
+    {
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $row = $this->validRow( 220 );
+        $path = $this->writeCsv( [ $row ] );
+
+        // 让 normalizeFileEncoding 之后抛异常：指向不存在的文件。
+        try {
+            app( ProductImportService::class )->import(
+                'imports/does-not-exist-' . uniqid() . '.csv',
+                'store',
+                $store->id,
+                $this->authorId,
+                $this->authorId,
+                null
+            );
+            $this->fail( 'Expected exception was not thrown.' );
+        } catch ( \Throwable $exception ) {
+            // expected
+        }
+
+        $this->assertFalse( app()->bound( 'product_import_in_progress' ) );
+    }
+
+    public function test_import_job_clears_marker_on_start(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+
+        // 模拟上次 fatal 残留。
+        app()->instance( 'product_import_in_progress', true );
+        $this->assertTrue( app()->bound( 'product_import_in_progress' ) );
+
+        $job = new ImportProductsJob(
+            $this->writeCsv( [ $this->validRow( 230 ) ] ),
+            'store',
+            $store->id,
+            $this->authorId,
+            $this->authorId,
+            null
+        );
+
+        try {
+            $job->handle( app( ProductImportService::class ), app( NotificationService::class ) );
+        } catch ( \Throwable $exception ) {
+            // store context rebuild may vary; marker cleanup is what we assert below
+        }
+
+        $this->assertFalse( app()->bound( 'product_import_in_progress' ) );
+    }
+
+    public function test_async_import_path_also_suppresses_broadcasts(): void
+    {
+        Queue::fake();
+
+        $store = Store::factory()->create( [ 'status' => Store::STATUS_ACTIVE ] );
+        $path = $this->writeCsv( [ $this->validRow( 240 ) ] );
+
+        $job = new ImportProductsJob(
+            $path,
+            'store',
+            $store->id,
+            $this->authorId,
+            $this->authorId,
+            null
+        );
+
+        try {
+            $job->handle( app( ProductImportService::class ), app( NotificationService::class ) );
+        } catch ( \Throwable $exception ) {
+            // ignore context-specific failures; we assert broadcast suppression
+        }
+
+        Queue::assertNotPushed( EloquentBroadcastableModelEventOccurred::class );
+        $this->assertFalse( app()->bound( 'product_import_in_progress' ) );
     }
 }

@@ -32,6 +32,10 @@ class ProductAfterCreatedEventListener
     {
         $this->productService->generateProductBarcode( $event->product );
 
+        if ( app()->bound( 'product_import_in_progress' ) ) {
+            return;
+        }
+
         ComputeCategoryProductsJob::dispatch( $event->product->category )->afterCommit();
     }
 }
