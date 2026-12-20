@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Modules\NsMultiStore\Services\StoreOptionService;
 use Modules\NsMultiStore\Services\StoreService;
 
 class CategoryController extends DashboardController
@@ -459,7 +460,7 @@ class CategoryController extends DashboardController
 
     private function applyHideProducts( $query )
     {
-        $exhaustedHidden = ns()->option->get( 'ns_pos_hide_exhausted_products' );
+        $exhaustedHidden = app( StoreOptionService::class )->get( 'ns_pos_hide_exhausted_products' );
 
         if ( $exhaustedHidden === 'yes' ) {
             $query->where( 'stock_management', Product::STOCK_MANAGEMENT_DISABLED );
@@ -476,7 +477,7 @@ class CategoryController extends DashboardController
 
     private function applyHideCategories( Builder $query )
     {
-        $exhaustedHidden = ns()->option->get( 'ns_pos_hide_empty_categories' );
+        $exhaustedHidden = app( StoreOptionService::class )->get( 'ns_pos_hide_empty_categories' );
 
         if ( $exhaustedHidden === 'yes' ) {
             $query->whereHas( 'products', function ( $query ) {

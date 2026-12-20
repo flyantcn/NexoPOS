@@ -33,6 +33,7 @@ use Modules\NsMultiStore\Models\UserStoreRelation;
 use Modules\NsMultiStore\Scopes\StoreScope;
 use Modules\NsMultiStore\Services\MemberService;
 use Modules\NsMultiStore\Services\ProductIsolationService;
+use Modules\NsMultiStore\Services\StoreOptionService;
 use Modules\NsMultiStore\Services\StoreService;
 use Modules\NsMultiStore\Services\StoreSwitcher;
 
@@ -71,6 +72,7 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         }
         $this->hooksRegistered = true;
         $this->app->singleton( StoreService::class );
+        $this->app->singleton( StoreOptionService::class );
         $this->app->singleton( ProductIsolationService::class );
         $this->app->singleton( StoreScope::class );
         $this->loadViewsFrom( __DIR__ . '/../Views', 'nsmultistore' );

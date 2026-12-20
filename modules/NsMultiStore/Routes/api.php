@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\NsMultiStore\Http\Controllers\CategoryTemplateController;
 use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\ProductIsolationController;
+use Modules\NsMultiStore\Http\Controllers\StorePosSettingsController;
 
 Route::prefix( 'ns-multistore' )->middleware( [
     SubstituteBindings::class,
@@ -21,6 +22,19 @@ Route::prefix( 'ns-multistore' )->middleware( [
         Route::patch( '/{product}/deactivate', [ ProductIsolationController::class, 'deactivate' ] )->name( ns()->routeName( 'ns.multistore.products.deactivate' ) );
         Route::post( '/{product}/inventory', [ ProductIsolationController::class, 'adjustInventory' ] )->name( ns()->routeName( 'ns.multistore.products.inventory' ) );
     } );
+} );
+
+// My-store POS settings. The store is resolved from the request context,
+// never from client input, so a store admin can only manage his own store.
+Route::prefix( 'ns-multistore/my-store/settings/pos' )->middleware( [
+    'auth:sanctum',
+    SubstituteBindings::class,
+    ClearRequestCacheMiddleware::class,
+] )->group( function (): void {
+    Route::get( '/', [ StorePosSettingsController::class, 'getForm' ] )
+        ->name( ns()->routeName( 'ns.multistore.my-store.settings.pos.form' ) );
+    Route::post( '/', [ StorePosSettingsController::class, 'saveForm' ] )
+        ->name( ns()->routeName( 'ns.multistore.my-store.settings.pos.save' ) );
 } );
 
 // Product import API (kept under /api/products/import for backward compatibility)

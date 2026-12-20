@@ -40,6 +40,12 @@ class DashboardMenusFilter
                     permissions: [ 'nexopos.read.own-multistore-store' ]
                 ),
                 AsideMenu::subMenu(
+                    label: __m( 'POS Settings', 'NsMultiStore' ),
+                    identifier: 'ns-multistore-my-store-pos',
+                    href: ns()->route( 'ns.multistore.my-store.settings.pos' ),
+                    permissions: [ 'nexopos.update.own-multistore-store' ]
+                ),
+                AsideMenu::subMenu(
                     label: __m( 'Add Employee', 'NsMultiStore' ),
                     identifier: 'ns-multistore-my-store-employees-create',
                     href: ns()->route( 'ns.multistore.my-store.employees.index' ),

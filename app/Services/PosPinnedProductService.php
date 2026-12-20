@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Modules\NsMultiStore\Services\StoreOptionService;
 
 class PosPinnedProductService
 {
@@ -34,7 +35,7 @@ class PosPinnedProductService
 
     private function applyStockVisibility( Builder $query ): void
     {
-        if ( ns()->option->get( 'ns_pos_hide_exhausted_products' ) !== 'yes' ) {
+        if ( app( StoreOptionService::class )->get( 'ns_pos_hide_exhausted_products' ) !== 'yes' ) {
             return;
         }
 

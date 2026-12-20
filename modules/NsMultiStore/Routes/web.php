@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\StoreController;
 use Modules\NsMultiStore\Http\Controllers\StoreEmployeeController;
+use Modules\NsMultiStore\Http\Controllers\StorePosSettingsController;
 use Modules\NsMultiStore\Http\Controllers\UserStoreController;
 
 Route::middleware( [
@@ -27,6 +28,9 @@ Route::middleware( [
 
     Route::get( '/dashboard/multistore/my-store', [ StoreController::class, 'myStore' ] )
         ->name( ns()->routeName( 'ns.multistore.stores.my-store' ) );
+
+    Route::get( '/dashboard/multistore/my-store/settings/pos', [ StorePosSettingsController::class, 'showForm' ] )
+        ->name( ns()->routeName( 'ns.multistore.my-store.settings.pos' ) );
 
     Route::get( '/dashboard/multistore/my-store/employees', [ StoreEmployeeController::class, 'index' ] )
         ->name( ns()->routeName( 'ns.multistore.my-store.employees.index' ) );

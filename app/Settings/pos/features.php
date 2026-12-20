@@ -4,6 +4,7 @@ use App\Classes\FormInput;
 use App\Models\Unit;
 use App\Services\Helper;
 use App\Services\OrdersService;
+use Modules\NsMultiStore\Services\StoreOptionService;
 
 return [
     'label' => __( 'Features' ),
@@ -147,7 +148,7 @@ return [
                 ['label' => __( 'Yes' ), 'value' => 'yes'],
                 ['label' => __( 'No' ), 'value' => 'no'],
             ],
-            value: ns()->option->get( 'ns_pos_hide_exhausted_products' ),
+            value: app( StoreOptionService::class )->get( 'ns_pos_hide_exhausted_products' ),
             description: __( 'Will hide exhausted products from selection on the POS.' )
         ),
 
@@ -158,7 +159,7 @@ return [
                 ['label' => __( 'Yes' ), 'value' => 'yes'],
                 ['label' => __( 'No' ), 'value' => 'no'],
             ],
-            value: ns()->option->get( 'ns_pos_hide_empty_categories' ),
+            value: app( StoreOptionService::class )->get( 'ns_pos_hide_empty_categories' ),
             description: __( 'Category with no or exhausted products will be hidden from selection.' )
         ),
 
