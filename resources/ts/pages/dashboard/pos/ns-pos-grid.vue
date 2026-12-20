@@ -32,24 +32,32 @@
                     <div class="bar"></div>
                 </div>
             </div>
-            <div id="pos-category-tabs" class="border-b p-2" v-if="level1Categories.length > 0">
-                <div class="flex items-center gap-2 overflow-x-auto pb-2">
+            <div id="pos-category-tabs" class="border-b p-2 relative" v-if="level1Categories.length > 0">
+                <button
+                    type="button"
+                    @click="refreshCurrentCategory()"
+                    class="absolute right-2 top-1 z-10 rounded border border-gray-300 bg-white px-2 py-1 text-xs"
+                    :title="__( 'Refresh categories' )"
+                >
+                    <i class="las la-sync"></i>
+                </button>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-32 overflow-y-auto pb-2 pr-8">
                     <button
                         v-for="category of level1Categories"
                         :key="`level1-${ category.id }`"
                         type="button"
                         @click="loadCategories( category )"
-                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-2 text-sm"
+                        class="min-w-0 truncate rounded border px-3 py-2 text-sm"
                         :class="categoryTabClass( isActiveLevel1( category ) )"
                     >
                         {{ category.name }}
                     </button>
                 </div>
-                <div v-if="level2Categories.length > 0" class="flex items-center gap-2 overflow-x-auto pt-1">
+                <div v-if="level2Categories.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-28 overflow-y-auto pt-1 pr-8">
                     <button
                         type="button"
                         @click="loadCategories( currentCategory )"
-                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-1 text-sm"
+                        class="min-w-0 truncate rounded border px-3 py-1 text-sm"
                         :class="categoryTabClass( isAllLevel2Selected() )"
                     >
                         {{ __( 'All' ) }}
@@ -59,7 +67,7 @@
                         :key="`level2-${ category.id }`"
                         type="button"
                         @click="loadCategories( category )"
-                        class="flex-shrink-0 whitespace-nowrap rounded border px-3 py-1 text-sm"
+                        class="min-w-0 truncate rounded border px-3 py-1 text-sm"
                         :class="categoryTabClass( isSelectedCategory( category ) )"
                     >
                         {{ category.name }}
@@ -194,6 +202,11 @@ export default {
             gridItemsWidth: 0,
             gridItemsHeight:0,
             isLoading: false,
+            // 已加载分类的内存缓存：key = categoryId:sortBy，TTL 5 分钟，最多 20 条 FIFO。
+            // 切换店铺会整页刷新，缓存随之清空。
+            categoryCache: new Map(),
+            categoryCacheTtl: 5 * 60 * 1000,
+            categoryCacheLimit: 20,
             // ...
             wirelessStateSubscriber: null,
             wirelessBarcodeConnected: false,
@@ -451,36 +464,91 @@ export default {
             }
         },
 
-        loadCategories( parent, sortBy = null ) {
-            this.isLoading  =   true;
-
+        loadCategories( parent, sortBy = null, forceRefresh = false ) {
             const requestedSort   =   sortBy || this.sortBy || 'default';
-            const categoryId      =   parent && parent.id ? parent.id : '';
-            const baseUrl         =   categoryId ? `/api/categories/pos/${ categoryId }` : '/api/categories/pos';
-            const url             =   requestedSort === 'default'
+            const categoryId      =   parent && parent.id ? parent.id : 0;
+            const key             =   `${ categoryId }:${ requestedSort }`;
+
+            if ( ! forceRefresh ) {
+                const cached    =   this.getCachedCategories( key );
+
+                if ( cached ) {
+                    this.applyCategoryData( cached, requestedSort );
+                    return;
+                }
+            }
+
+            this.isLoading      =   true;
+
+            const baseUrl       =   categoryId ? `/api/categories/pos/${ categoryId }` : '/api/categories/pos';
+            const url           =   requestedSort === 'default'
                 ? baseUrl
                 : `${ baseUrl }?sort_by=${ encodeURIComponent( requestedSort ) }`;
 
             nsHttpClient.get( url )
                 .subscribe({
                     next: ( result ) => {
-                        this.level1Categories   =   result.level1Categories || [];
-                        this.level2Categories   =   result.level2Categories || result.categories || [];
-                        this.categories         =   result.categories || this.level2Categories;
-                        this.products           =   result.products || [];
-                        this.pinnedProducts     =   result.pinnedProducts || [];
-                        this.previousCategory   =   result.previousCategory || null;
-                        this.currentCategory    =   result.currentCategory || null;
-                        this.selectedCategory   =   result.selectedCategory || null;
-                        this.sortBy             =   requestedSort;
-                        this.updateBreadCrumb( this.currentCategory );
-                        this.isLoading          =   false;
+                        this.setCachedCategories( key, result );
+                        this.applyCategoryData( result, requestedSort );
+                        this.isLoading      =   false;
                     },
                     error: ( error ) => {
                         this.isLoading  =   false;
                         return nsSnackBar.error( __( 'An unexpected error occurred.' ) );
                     }
                 });
+        },
+
+        getCachedCategories( key ) {
+            const entry =   this.categoryCache.get( key );
+
+            if ( ! entry ) {
+                return null;
+            }
+
+            if ( Date.now() - entry.timestamp > this.categoryCacheTtl ) {
+                this.categoryCache.delete( key );
+                return null;
+            }
+
+            return entry.data;
+        },
+
+        setCachedCategories( key, data ) {
+            if ( this.categoryCache.has( key ) ) {
+                this.categoryCache.delete( key );
+            }
+
+            this.categoryCache.set( key, { data, timestamp: Date.now() } );
+
+            while ( this.categoryCache.size > this.categoryCacheLimit ) {
+                const oldest    =   this.categoryCache.keys().next().value;
+                this.categoryCache.delete( oldest );
+            }
+        },
+
+        applyCategoryData( result, requestedSort ) {
+            this.level1Categories   =   result.level1Categories || [];
+            this.level2Categories   =   result.level2Categories || result.categories || [];
+            this.categories         =   result.categories || this.level2Categories;
+            this.products           =   result.products || [];
+            this.pinnedProducts     =   result.pinnedProducts || [];
+            this.previousCategory   =   result.previousCategory || null;
+            this.currentCategory    =   result.currentCategory || null;
+            this.selectedCategory   =   result.selectedCategory || null;
+            this.sortBy             =   requestedSort;
+            this.updateBreadCrumb( this.currentCategory );
+            this.isLoading          =   false;
+        },
+
+        refreshCurrentCategory() {
+            const parent    =   this.selectedCategory || this.currentCategory;
+
+            /**
+             * forceRefresh skips the lookup but still stores the fresh
+             * response, so the next visit to this category is instant.
+             */
+            this.loadCategories( parent, this.sortBy, true );
         },
 
         applySort() {

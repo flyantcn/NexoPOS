@@ -391,7 +391,13 @@ class CategoryController extends DashboardController
     private function categoryProductsQuery( ProductCategory $category, string $sortBy )
     {
         $query = $category->products()
-            ->with( 'galleries', 'tax_group.taxes' )
+            ->with( [
+                'galleries',
+                'tax_group.taxes',
+                'unit_quantities' => function ( $query ) {
+                    $query->where( 'visible', true )->with( 'unit' );
+                },
+            ] )
             ->onSale()
             ->where( function ( $query ) {
                 $this->applyHideProducts( $query );
@@ -448,11 +454,17 @@ class CategoryController extends DashboardController
     private function mapProducts( $products )
     {
         return $products->map( function ( $product ) {
-            if ( $product->unit_quantities()->where( 'visible', true )->count() === 1 ) {
-                $product->load( [ 'unit_quantities' => function ( $query ) {
-                    $query->where( 'visible', true )->with( 'unit' );
-                } ] );
+            /**
+             * unit_quantities is eager-loaded by categoryProductsQuery() with
+             * the visible filter and the unit relation. Only products with a
+             * single visible unit expose it to the POS grid; unsetting the
+             * relation keeps the previous JSON payload unchanged.
+             */
+            if ( $product->unit_quantities->count() === 1 ) {
+                return $product;
             }
+
+            $product->unsetRelation( 'unit_quantities' );
 
             return $product;
         } );

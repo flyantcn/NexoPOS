@@ -13,7 +13,13 @@ class PosPinnedProductService
     {
         return Product::query()
             ->where( 'pinned', true )
-            ->with( 'galleries', 'tax_group.taxes' )
+            ->with( [
+                'galleries',
+                'tax_group.taxes',
+                'unit_quantities' => function ( Builder $query ): void {
+                    $query->where( 'visible', true )->with( 'unit' );
+                },
+            ] )
             ->onSale()
             ->where( function ( Builder $query ): void {
                 $this->applyStockVisibility( $query );
@@ -21,13 +27,17 @@ class PosPinnedProductService
             ->trackingDisabled()
             ->get()
             ->map( function ( Product $product ): Product {
-                if ( $product->unit_quantities()->where( 'visible', true )->count() === 1 ) {
-                    $product->load( [
-                        'unit_quantities' => function ( $query ): void {
-                            $query->where( 'visible', true )->with( 'unit' );
-                        },
-                    ] );
+                /**
+                 * unit_quantities is eager-loaded with the visible filter and
+                 * the unit relation. Only products with a single visible unit
+                 * expose it; unsetting the relation keeps the JSON payload
+                 * identical to the previous per-product implementation.
+                 */
+                if ( $product->unit_quantities->count() === 1 ) {
+                    return $product;
                 }
+
+                $product->unsetRelation( 'unit_quantities' );
 
                 return $product;
             } );
