@@ -17,6 +17,7 @@ use App\Services\Helper;
 use App\Services\UsersService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\NsMultiStore\Services\StoreService;
 use TorMorten\Eventy\Facades\Events as Hook;
@@ -131,8 +132,18 @@ class ProductCategoryCrud extends CrudService
      */
     public function hook( $query ): void
     {
-        $storeColumn = $this->hookTableName( $this->table ) . '.store_id';
+        $this->applyHierarchyOrder( $query );
 
+        $this->applyCategoryVisibility( $query, $this->hookTableName( $this->table ) . '.store_id' );
+    }
+
+    /**
+     * Apply the store visibility rule shared by the list query and the
+     * hierarchy-metadata queries. Keeping a single implementation ensures a
+     * chevron is never shown for children the current user cannot see.
+     */
+    private function applyCategoryVisibility( $query, string $storeColumn ): void
+    {
         if ( request()->query( 'category_context' ) === 'platform' ) {
             $query->whereNull( $storeColumn );
 
@@ -168,6 +179,109 @@ class ProductCategoryCrud extends CrudService
         }
 
         $query->whereRaw( '1 = 0' );
+    }
+
+    /**
+     * Keep parent categories immediately followed by their children so the
+     * CRUD list can render a readable hierarchy with a simple indent.
+     */
+    private function applyHierarchyOrder( $query ): void
+    {
+        $table = DB::getTablePrefix() . $this->hookTableName( $this->table );
+        $parentColumn = $table . '.parent_id';
+        $positionColumn = $table . '.position';
+        $idColumn = $table . '.id';
+
+        $query->orderByRaw(
+            "CASE WHEN {$parentColumn} IS NULL OR {$parentColumn} = 0 THEN {$idColumn} ELSE {$parentColumn} END ASC"
+        );
+        $query->orderByRaw(
+            "CASE WHEN {$parentColumn} IS NULL OR {$parentColumn} = 0 THEN 0 ELSE 1 END ASC"
+        );
+        $query->orderByRaw( "{$positionColumn} ASC" );
+        $query->orderByRaw( "{$idColumn} ASC" );
+    }
+
+    /**
+     * Expose hierarchy metadata used by the collapsible category tree.
+     */
+    public function getEntries( $config = [] ): array
+    {
+        $entries = parent::getEntries( $config );
+
+        /**
+         * parent::getEntries() returns a paginator array; the rows live
+         * under "data" (the top-level keys are scalars such as total and
+         * per_page). Check the whole table for children so chevrons stay
+         * accurate even when a parent and its children span two pages.
+         */
+        if ( ! isset( $entries['data'] ) ) {
+            return $entries;
+        }
+
+        $table = $this->hookTableName( $this->table );
+        $parentQuery = DB::table( $table )
+            ->whereNotNull( 'parent_id' )
+            ->where( 'parent_id', '>', 0 );
+        $this->applyCategoryVisibility( $parentQuery, $table . '.store_id' );
+        $parentIds = $parentQuery
+            ->distinct()
+            ->pluck( 'parent_id' )
+            ->map( fn ( $id ) => (int) $id )
+            ->all();
+
+        /**
+         * The last child of each parent uses a "└──" connector instead of
+         * "├──" and stops its vertical line at the row midpoint. Only the
+         * parents present on this page are considered.
+         */
+        $visibleParentIds = collect( $entries['data'] )
+            ->map( fn ( $entry ) => (int) ( $entry->parent_id ?? 0 ) )
+            ->filter( fn ( $id ) => $id > 0 )
+            ->unique()
+            ->all();
+
+        $lastSiblingIds = [];
+        if ( ! empty( $visibleParentIds ) ) {
+            $siblingQuery = DB::table( $table )
+                ->select( 'id', 'parent_id' )
+                ->where( 'parent_id', '>', 0 )
+                ->whereIn( 'parent_id', $visibleParentIds );
+            $this->applyCategoryVisibility( $siblingQuery, $table . '.store_id' );
+            $lastSiblingIds = $siblingQuery
+                ->orderBy( 'parent_id' )
+                ->orderBy( 'position' )
+                ->orderBy( 'id' )
+                ->get()
+                ->groupBy( 'parent_id' )
+                ->map( fn ( $children ) => (int) $children->last()->id )
+                ->values()
+                ->all();
+        }
+
+        foreach ( $entries['data'] as $entry ) {
+            $entry->has_children = in_array( (int) $entry->id, $parentIds, true );
+            $entry->level = (int) ( $entry->parent_id ?? 0 ) > 0 ? 1 : 0;
+            $entry->is_last_sibling = in_array( (int) $entry->id, $lastSiblingIds, true );
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Only the category list renders a collapsible tree.
+     */
+    public function isCollapsible(): bool
+    {
+        return true;
+    }
+
+    /**
+     * The category tree renders as one list, so pagination is disabled.
+     */
+    public function isPaginated(): bool
+    {
+        return false;
     }
 
     /**
@@ -533,6 +647,11 @@ class ProductCategoryCrud extends CrudService
                 '$direction' => '',
                 '$sort' => true,
             ],
+            'ownership' => [
+                'label' => __( 'Ownership' ),
+                '$direction' => '',
+                '$sort' => false,
+            ],
             'total_items' => [
                 'label' => __( 'Total Products' ),
                 '$direction' => '',
@@ -568,6 +687,11 @@ class ProductCategoryCrud extends CrudService
     {
         $entry->parent_name = $entry->parent_name === null ? __( 'No Parent' ) : $entry->parent_name;
         $entry->displays_on_pos = (int) $entry->displays_on_pos === 1 ? __( 'Yes' ) : __( 'No' );
+        $entry->ownership = $entry->store_id === null ? __( 'Public' ) : __( 'Store Private' );
+
+        if ( (int) $entry->parent_id > 0 ) {
+            $entry->addClass( 'ns-category-child' );
+        }
 
         $user = Auth::user();
         $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;

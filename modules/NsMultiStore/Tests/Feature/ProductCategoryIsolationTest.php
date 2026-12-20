@@ -130,6 +130,59 @@ class ProductCategoryIsolationTest extends TestCase
         $this->assertSame( 'available', $this->freshStatus( $platform ) );
     }
 
+    public function test_category_crud_list_exposes_hierarchy_metadata(): void
+    {
+        $this->actingAs( $this->platformAdmin() );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $token = 'HierarchyMeta' . uniqid();
+        $parent = ProductCategory::factory()->create( [ 'store_id' => null, 'parent_id' => null, 'name' => $token . ' Parent' ] );
+        $firstChild = ProductCategory::factory()->create( [ 'store_id' => null, 'parent_id' => $parent->id, 'name' => $token . ' First Child', 'position' => 1 ] );
+        $lastChild = ProductCategory::factory()->create( [ 'store_id' => null, 'parent_id' => $parent->id, 'name' => $token . ' Last Child', 'position' => 2 ] );
+        $lonely = ProductCategory::factory()->create( [ 'store_id' => null, 'parent_id' => null, 'name' => $token . ' Lonely' ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=' . urlencode( $token ) );
+        $response->assertOk();
+
+        $rows = collect( $response->json( 'data' ) )
+            ->keyBy( 'id' );
+
+        $this->assertTrue( (bool) $rows[ $parent->id ][ 'has_children' ] );
+        $this->assertSame( 0, (int) $rows[ $parent->id ][ 'level' ] );
+        $this->assertFalse( (bool) $rows[ $parent->id ][ 'is_last_sibling' ] );
+        $this->assertFalse( (bool) $rows[ $firstChild->id ][ 'has_children' ] );
+        $this->assertSame( 1, (int) $rows[ $firstChild->id ][ 'level' ] );
+        $this->assertFalse( (bool) $rows[ $firstChild->id ][ 'is_last_sibling' ] );
+        $this->assertTrue( (bool) $rows[ $lastChild->id ][ 'is_last_sibling' ] );
+        $this->assertFalse( (bool) $rows[ $lonely->id ][ 'has_children' ] );
+    }
+
+    public function test_category_crud_list_hides_chevron_for_children_of_other_stores(): void
+    {
+        $currentStore = $this->makeStore();
+        $otherStore = $this->makeStore();
+        $storeAdmin = $this->createEmployee( [ $currentStore ], Role::STOREADMIN );
+        $this->actingAs( $storeAdmin );
+        app( StoreService::class )->defineCurrentStore( $currentStore );
+
+        $token = 'HiddenChild' . uniqid();
+        $publicParent = ProductCategory::factory()->create( [
+            'store_id' => null, 'parent_id' => null, 'name' => $token . ' Parent',
+        ] );
+        $otherStoreChild = ProductCategory::factory()->create( [
+            'store_id' => $otherStore->id, 'parent_id' => $publicParent->id, 'name' => $token . ' Other Child',
+        ] );
+
+        $response = $this->getJson( 'api/crud/ns.products-categories?search=' . urlencode( $token ) );
+        $response->assertOk();
+
+        $rows = collect( $response->json( 'data' ) )->keyBy( 'id' );
+
+        $this->assertTrue( $rows->has( $publicParent->id ) );
+        $this->assertFalse( $rows->has( $otherStoreChild->id ) );
+        $this->assertFalse( (bool) $rows[ $publicParent->id ][ 'has_children' ] );
+    }
+
     public function test_store_admin_cannot_delete_product_category(): void
     {
         $store = $this->makeStore();

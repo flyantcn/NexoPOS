@@ -73,16 +73,19 @@
                     <tbody>
                         <template v-if="result.data !== undefined && result.data.length > 0">
                             <ns-table-row
-                                :key="index"
+                                :key="row.$id || row.id || index"
                                 @updated="refreshRow( $event )"
-                                v-for="(row,index) of result.data"
+                                v-for="(row,index) of visibleRows"
                                 :columns="columns"
                                 :prependOptions="prependOptions"
                                 :showOptions="showOptions"
                                 :showCheckboxes="showCheckboxes"
+                                :collapsible="collapsible"
+                                :collapsed="collapsible && searchQuery === '' && ! withFilters && collapsedIds.includes( Number( row.id ) )"
                                 :row="row"
                                 @reload="refresh()"
-                                @toggled="handleShowOptions( $event )"></ns-table-row>
+                                @toggled="handleShowOptions( $event )"
+                                @toggle-collapse="toggleCollapse( $event )"></ns-table-row>
                         </template>
                         <tr v-if="! result || result.data.length === 0">
                             <td :colspan="Object.values( columns ).length + 2" class="text-center border py-3">{{ __( 'There is nothing to display...' ) }}</td>
@@ -101,7 +104,7 @@
             </div>
             <div class="flex">
                 <div class="items-center flex text-fontcolor mx-4 text-sm">{{ resultInfo }}</div>
-                <div id="pagination" class="flex items-center -mx-1">
+                <div id="pagination" v-if="!hidePagination" class="flex items-center -mx-1">
                     <template v-if="result.current_page">
                         <a href="javascript:void(0)" @click="page=result.first_page;refresh()" class="mx-1 flex items-center justify-center h-8 w-8 rounded-full ns-crud-button border shadow">
                             <i class="las la-angle-double-left"></i>
@@ -156,6 +159,7 @@ export default {
             globallyChecked: false,
             showSelectedEntries: true,
             crudConfig: {},
+            collapsedIds: [],
             result: {
                 current_page: null,
                 data: [],
@@ -202,7 +206,7 @@ export default {
             }
         }
     },
-    props: [ 'src', 'createUrl', 'mode', 'identifier', 'queryParams', 'popup' ],
+    props: [ 'src', 'createUrl', 'mode', 'identifier', 'queryParams', 'popup', 'collapsible', 'hidePagination' ],
     computed: {
         /**
          * helps to get parsed
@@ -242,6 +246,19 @@ export default {
                 .replace( '{perPage}', this.result.data.length || 0 )
                 .replace( '{items}', this.result.total || 0 )
         },
+        visibleRows() {
+            const rows = this.result.data || [];
+
+            if ( ! this.collapsible || this.searchQuery !== '' || this.withFilters ) {
+                return rows;
+            }
+
+            return rows.filter( row => {
+                const parentId = Number( row.parent_id || 0 );
+
+                return parentId === 0 || ! this.collapsedIds.includes( parentId );
+            });
+        },
         headerButtonsComponents() {
             return this.headerButtons.map( buttonComponent => {
                 return defineAsyncComponent( () => {
@@ -254,6 +271,16 @@ export default {
     },
     methods: {
         __,
+        toggleCollapse( id ) {
+            const categoryId = Number( id );
+            const index = this.collapsedIds.indexOf( categoryId );
+
+            if ( index === -1 ) {
+                this.collapsedIds.push( categoryId );
+            } else {
+                this.collapsedIds.splice( index, 1 );
+            }
+        },
         getQueryParams() {
             if ( this.queryParams ) {
                 return ( Object.keys( this.queryParams )

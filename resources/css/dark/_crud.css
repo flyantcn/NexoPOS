@@ -35,6 +35,36 @@
     .ns-table-row {
         @apply border-table-th-edge border-l-transparent border-r-transparent;
 
+        .ns-tree-cell {
+            position: relative;
+            padding-left: 2rem !important;
+
+            &::before {
+                content: '';
+                position: absolute;
+                left: 1rem;
+                top: 0;
+                bottom: 0;
+                width: 1px;
+                background-color: var( --color-fontcolor-soft );
+            }
+
+            &::after {
+                content: '';
+                position: absolute;
+                left: 1rem;
+                top: 50%;
+                width: 0.6rem;
+                height: 1px;
+                background-color: var( --color-fontcolor-soft );
+                border-radius: 0 3px 3px 0;
+            }
+
+            &.ns-tree-last::before {
+                bottom: 50%;
+            }
+        }
+
         .ns-menu-wrapper {
             @apply absolute;
             & > div {

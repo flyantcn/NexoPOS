@@ -274,7 +274,11 @@ class CategoryController extends DashboardController
 
     public function listCategories()
     {
-        return ProductCategoryCrud::table();
+        return ProductCategoryCrud::table( [
+            'queryParams' => [
+                'per_page' => 500,
+            ],
+        ] );
     }
 
     public function createCategory()

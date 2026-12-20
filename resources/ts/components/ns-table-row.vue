@@ -26,25 +26,61 @@
                 </div>
             </div>
         </td>
-        <td :key="identifier" v-for="(column, identifier) of columns" class="font-sans p-1">
-            <template v-if="row[ identifier ] && row[ identifier ].type && row[ identifier ].type === 'link'">
-                <a target="_blank" :href="row[ identifier ].href" v-html="sanitizeHTML( row[ identifier ].label )"></a>
+        <td :key="identifier" v-for="(column, identifier) of columns"
+            :class="[
+                'font-sans p-1',
+                identifier === 'name' && collapsible && Number( row.level ) > 0 ? 'ns-tree-cell' : '',
+                identifier === 'name' && collapsible && Number( row.level ) > 0 && row.is_last_sibling ? 'ns-tree-last' : ''
+            ]">
+            <template v-if="identifier === 'name' && collapsible">
+                <div class="flex items-center">
+                    <button v-if="row.has_children" type="button" @click.prevent="$emit( 'toggle-collapse', row.id )" class="inline-flex h-6 w-6 mr-1 items-center justify-center text-fontcolor rounded-full hover:bg-box-elevation-hover">
+                        <i :class="collapsed ? 'las la-chevron-right' : 'las la-chevron-down'"></i>
+                    </button>
+                    <span v-else class="inline-block h-6 w-6 mr-1"></span>
+                    <template v-if="row[ identifier ] && row[ identifier ].type && row[ identifier ].type === 'link'">
+                        <a target="_blank" :href="row[ identifier ].href" v-html="sanitizeHTML( row[ identifier ].label )"></a>
+                    </template>
+                    <template v-if="typeof row[ identifier ] === 'string' || typeof row[ identifier ] === 'number'">
+                        <template v-if="column.attributes && column.attributes.length > 0">
+                            <div>
+                                <h3 class="fond-bold text-lg" v-html="sanitizeHTML( row[ identifier ] )"></h3>
+                                <div class="flex md:-mx-1 md:flex-wrap flex-col md:flex-row text-xs">
+                                    <div class="md:px-1 w-full md:w-1/2 lg:w-2/4" v-for="attribute of column.attributes">
+                                        <strong>{{ attribute.label }}</strong>: {{ row[ attribute.column ] }}
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                        <template v-else>
+                            <div v-html="sanitizeHTML( row[ identifier ] )"></div>
+                        </template>
+                    </template>
+                    <template v-if="row[ identifier ] === null">
+                        <div>{{ __( 'Undefined' ) }}</div>
+                    </template>
+                </div>
             </template>
-            <template v-if="typeof row[ identifier ] === 'string' || typeof row[ identifier ] === 'number'">
-                <template v-if="column.attributes && column.attributes.length > 0">
-                    <h3 class="fond-bold text-lg" v-html="sanitizeHTML( row[ identifier ] )"></h3>
-                    <div class="flex md:-mx-1 md:flex-wrap flex-col md:flex-row text-xs">
-                        <div class="md:px-1 w-full md:w-1/2 lg:w-2/4" v-for="attribute of column.attributes">
-                            <strong>{{ attribute.label }}</strong>: {{ row[ attribute.column ] }}
+            <template v-else>
+                <template v-if="row[ identifier ] && row[ identifier ].type && row[ identifier ].type === 'link'">
+                    <a target="_blank" :href="row[ identifier ].href" v-html="sanitizeHTML( row[ identifier ].label )"></a>
+                </template>
+                <template v-if="typeof row[ identifier ] === 'string' || typeof row[ identifier ] === 'number'">
+                    <template v-if="column.attributes && column.attributes.length > 0">
+                        <h3 class="fond-bold text-lg" v-html="sanitizeHTML( row[ identifier ] )"></h3>
+                        <div class="flex md:-mx-1 md:flex-wrap flex-col md:flex-row text-xs">
+                            <div class="md:px-1 w-full md:w-1/2 lg:w-2/4" v-for="attribute of column.attributes">
+                                <strong>{{ attribute.label }}</strong>: {{ row[ attribute.column ] }}
+                            </div>
                         </div>
-                    </div>
+                    </template>
+                    <template v-else>
+                        <div v-html="sanitizeHTML( row[ identifier ] )"></div>
+                    </template>
                 </template>
-                <template v-else>
-                    <div v-html="sanitizeHTML( row[ identifier ] )"></div>
+                <template v-if="row[ identifier ] === null">
+                    <div>{{ __( 'Undefined' ) }}</div>
                 </template>
-            </template>
-            <template v-if="row[ identifier ] === null">
-                <div>{{ __( 'Undefined' ) }}</div>
             </template>
         </td>
         <td v-if="!prependOptions && showOptions" class="font-sans p-1 flex flex-col items-center justify-center">
@@ -81,8 +117,9 @@ declare const Popup;
 
 export default {
     props: [
-        'options', 'row', 'columns', 'prependOptions', 'showOptions', 'showCheckboxes'
+        'options', 'row', 'columns', 'prependOptions', 'showOptions', 'showCheckboxes', 'collapsible', 'collapsed'
     ],
+    emits: [ 'toggle-collapse' ],
     data: () => {
         return {
             optionsToggled: false

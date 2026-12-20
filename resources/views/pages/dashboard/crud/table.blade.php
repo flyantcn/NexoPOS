@@ -12,6 +12,8 @@ use App\Events\RenderCrudTableFooterEvent;
         <ns-crud 
             src="{{ $src }}" 
             :query-params='@json( $queryParams ?? [] )'
+            :collapsible='@json( method_exists( $instance, "isCollapsible" ) && $instance->isCollapsible() )'
+            :hide-pagination='@json( method_exists( $instance, "isPaginated" ) && ! $instance->isPaginated() )'
             create-url="{{ $createUrl ?? '#' }}">
             <template v-slot:bulk-label>{{ $bulkLabel ?? __( 'Bulk Actions' ) }}</template>
         </ns-crud>
