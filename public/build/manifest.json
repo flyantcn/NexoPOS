@@ -26,8 +26,8 @@
       "_currency-D3_TCvZd.js"
     ]
   },
-  "_components-BKp0Ahpe.js": {
-    "file": "assets/components-BKp0Ahpe.js",
+  "_components-SoyAAYuF.js": {
+    "file": "assets/components-SoyAAYuF.js",
     "name": "components",
     "isDynamicEntry": true,
     "imports": [
@@ -226,7 +226,7 @@
     ]
   },
   "resources/css/dark.css": {
-    "file": "assets/dark-BqvRIdst.css",
+    "file": "assets/dark-0IhWVUU8.css",
     "src": "resources/css/dark.css",
     "isEntry": true,
     "name": "dark",
@@ -253,7 +253,7 @@
     ]
   },
   "resources/css/light.css": {
-    "file": "assets/light-mzJ0pNeP.css",
+    "file": "assets/light-wVBrMYCB.css",
     "src": "resources/css/light.css",
     "isEntry": true,
     "name": "light",
@@ -262,7 +262,7 @@
     ]
   },
   "resources/css/phosphor.css": {
-    "file": "assets/phosphor-B_SXMOMM.css",
+    "file": "assets/phosphor-DZpmE0HG.css",
     "src": "resources/css/phosphor.css",
     "isEntry": true,
     "name": "phosphor",
@@ -373,14 +373,14 @@
     ]
   },
   "resources/ts/app-init.ts": {
-    "file": "assets/app-init-zpUq81Zp.js",
+    "file": "assets/app-init-D0LTh-tQ.js",
     "name": "app-init",
     "src": "resources/ts/app-init.ts",
     "isEntry": true,
     "imports": [
       "_preload-helper-PPVm8Dsz.js",
       "_time-CRY3kc8C.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_ns-hotpress-BNsPSP9W.js",
       "resources/ts/bootstrap.ts",
@@ -403,8 +403,8 @@
       "resources/ts/pages/dashboard/procurements/manage-products.vue",
       "resources/ts/pages/dashboard/procurements/ns-procurement-invoice.vue",
       "resources/ts/pages/dashboard/ns-notifications.vue",
-      "_components-BKp0Ahpe.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
+      "_components-SoyAAYuF.js",
       "resources/ts/pages/dashboard/transactions/ns-transaction.vue",
       "resources/ts/pages/dashboard/home/ns-dashboard.vue",
       "resources/ts/pages/dashboard/reports/ns-low-stock-report.vue",
@@ -435,13 +435,13 @@
     "isEntry": true
   },
   "resources/ts/auth.ts": {
-    "file": "assets/auth-BKDkxBvm.js",
+    "file": "assets/auth-DLoF2Oxt.js",
     "name": "auth",
     "src": "resources/ts/auth.ts",
     "isEntry": true,
     "imports": [
       "_preload-helper-PPVm8Dsz.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_ns-hotpress-BNsPSP9W.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
@@ -503,12 +503,12 @@
     ]
   },
   "resources/ts/dev.ts": {
-    "file": "assets/dev-DFwcm-Ow.js",
+    "file": "assets/dev-w2jR9op3.js",
     "name": "dev",
     "src": "resources/ts/dev.ts",
     "isEntry": true,
     "imports": [
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "_vue-router-Cvv9FXS7.js",
       "resources/ts/bootstrap.ts",
@@ -646,7 +646,7 @@
     ]
   },
   "resources/ts/pages/dashboard/ns-notifications.vue": {
-    "file": "assets/ns-notifications-DRnT0nUQ.js",
+    "file": "assets/ns-notifications-BS7Y1Vrf.js",
     "name": "ns-notifications",
     "src": "resources/ts/pages/dashboard/ns-notifications.vue",
     "isDynamicEntry": true,
@@ -654,7 +654,7 @@
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_currency-D3_TCvZd.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
@@ -680,14 +680,14 @@
     ]
   },
   "resources/ts/pages/dashboard/ns-settings.vue": {
-    "file": "assets/ns-settings-BBDAFWcm.js",
+    "file": "assets/ns-settings-som2mQuG.js",
     "name": "ns-settings",
     "src": "resources/ts/pages/dashboard/ns-settings.vue",
     "isDynamicEntry": true,
     "imports": [
       "_lang-BINodpp-.js",
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_currency-D3_TCvZd.js",
@@ -873,7 +873,7 @@
     ]
   },
   "resources/ts/pages/dashboard/procurements/manage-products.vue": {
-    "file": "assets/manage-products-DQpjAGNh.js",
+    "file": "assets/manage-products-DkR_H1QK.js",
     "name": "manage-products",
     "src": "resources/ts/pages/dashboard/procurements/manage-products.vue",
     "isDynamicEntry": true,
@@ -885,7 +885,7 @@
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_ns-avatar-BWa0xM1-.js",
       "_ns-avatar-image-BZ3e8SZ0.js"
@@ -898,7 +898,7 @@
     "isDynamicEntry": true
   },
   "resources/ts/pages/dashboard/procurements/ns-procurement.vue": {
-    "file": "assets/ns-procurement-D71ZJziE.js",
+    "file": "assets/ns-procurement-BVgA9L2m.js",
     "name": "ns-procurement",
     "src": "resources/ts/pages/dashboard/procurements/ns-procurement.vue",
     "isDynamicEntry": true,
@@ -908,7 +908,7 @@
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
       "_currency-D3_TCvZd.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
       "_select-api-entities-nZZAKC40.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
@@ -981,13 +981,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-best-products-report.vue": {
-    "file": "assets/ns-best-products-report-C3xAnG0A.js",
+    "file": "assets/ns-best-products-report-BfnjAHCx.js",
     "name": "ns-best-products-report",
     "src": "resources/ts/pages/dashboard/reports/ns-best-products-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_currency-D3_TCvZd.js",
       "_lang-BINodpp-.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -1000,13 +1000,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-cash-flow-report.vue": {
-    "file": "assets/ns-cash-flow-report-LCPpefh0.js",
+    "file": "assets/ns-cash-flow-report-TimWKJhO.js",
     "name": "ns-cash-flow-report",
     "src": "resources/ts/pages/dashboard/reports/ns-cash-flow-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -1031,12 +1031,12 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-low-stock-report.vue": {
-    "file": "assets/ns-low-stock-report-BKq88OC3.js",
+    "file": "assets/ns-low-stock-report-BxLnLc_n.js",
     "name": "ns-low-stock-report",
     "src": "resources/ts/pages/dashboard/reports/ns-low-stock-report.vue",
     "isDynamicEntry": true,
     "imports": [
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
@@ -1051,13 +1051,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-payment-types-report.vue": {
-    "file": "assets/ns-payment-types-report-CsaCk7jx.js",
+    "file": "assets/ns-payment-types-report-BAmq0R97.js",
     "name": "ns-payment-types-report",
     "src": "resources/ts/pages/dashboard/reports/ns-payment-types-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -1070,13 +1070,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-profit-report.vue": {
-    "file": "assets/ns-profit-report-Bbh91m-A.js",
+    "file": "assets/ns-profit-report-CoZMtn3L.js",
     "name": "ns-profit-report",
     "src": "resources/ts/pages/dashboard/reports/ns-profit-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "_select-api-entities-nZZAKC40.js",
@@ -1091,13 +1091,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-sale-report.vue": {
-    "file": "assets/ns-sale-report-CjSeDiFT.js",
+    "file": "assets/ns-sale-report-22AiSDp0.js",
     "name": "ns-sale-report",
     "src": "resources/ts/pages/dashboard/reports/ns-sale-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_lang-BINodpp-.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
       "_currency-D3_TCvZd.js",
@@ -1111,13 +1111,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-sold-stock-report.vue": {
-    "file": "assets/ns-sold-stock-report-BODUVWge.js",
+    "file": "assets/ns-sold-stock-report-B1Vn--SO.js",
     "name": "ns-sold-stock-report",
     "src": "resources/ts/pages/dashboard/reports/ns-sold-stock-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "_select-api-entities-nZZAKC40.js",
@@ -1150,13 +1150,13 @@
     ]
   },
   "resources/ts/pages/dashboard/reports/ns-yearly-report.vue": {
-    "file": "assets/ns-yearly-report-CyJjTdUx.js",
+    "file": "assets/ns-yearly-report-CIqJcoAq.js",
     "name": "ns-yearly-report",
     "src": "resources/ts/pages/dashboard/reports/ns-yearly-report.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
@@ -1282,12 +1282,12 @@
     ]
   },
   "resources/ts/popups.ts": {
-    "file": "assets/popups-BK0z-Or-.js",
+    "file": "assets/popups-DAqwpRlh.js",
     "name": "popups",
     "src": "resources/ts/popups.ts",
     "isEntry": true,
     "imports": [
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
       "_ns-orders-preview-popup-CwTAmCEj.js",
@@ -1331,14 +1331,14 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-D82xXWAC.js",
+    "file": "assets/pos-DBl-U8rG.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
     "imports": [
       "_preload-helper-PPVm8Dsz.js",
       "_time-CRY3kc8C.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_ns-hotpress-BNsPSP9W.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
@@ -1358,13 +1358,13 @@
     ]
   },
   "resources/ts/setup.ts": {
-    "file": "assets/setup-BoVUqhL2.js",
+    "file": "assets/setup-syeDRnzj.js",
     "name": "setup",
     "src": "resources/ts/setup.ts",
     "isEntry": true,
     "imports": [
       "_preload-helper-PPVm8Dsz.js",
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_vue-router-Cvv9FXS7.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-BVKIJ7nG.js",
@@ -1384,12 +1384,12 @@
     ]
   },
   "resources/ts/update.ts": {
-    "file": "assets/update-D3-oAXSi.js",
+    "file": "assets/update-BvibSTS0.js",
     "name": "update",
     "src": "resources/ts/update.ts",
     "isEntry": true,
     "imports": [
-      "_components-BKp0Ahpe.js",
+      "_components-SoyAAYuF.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_lang-BINodpp-.js",
       "resources/ts/bootstrap.ts",
