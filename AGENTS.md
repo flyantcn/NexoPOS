@@ -468,6 +468,53 @@ For any work touching NexoPOS modules, especially files under `modules/`, module
 5. **queue worker command 的 `--queue` 队列分流**：导入任务（`ImportProductsJob`）用独立 `imports` 队列，避免被产品创建/更新连带的 `ComputeCategoryProductsJob` + `BroadcastableModelEventOccurred`（每产品 1 条，数千条）饿死。worker command 必须为 `php artisan queue:work --queue=imports,default --sleep=3 --tries=3 --max-time=3600`（`--queue=imports,default` 严格优先消费 imports 再回 default）。**该 command 必须写进 git 的 compose 文件**（dev=`podman-compose.dev.yml`、prod=`podman-compose.prod.yml`，两者均被 git 追踪），不要只留本地：否则 prod `git pull` 会覆盖或产生未提交 M。注意 `podman restart` 不会重读 compose 的 command，改 command 后必须 `podman-compose ... up -d --force-recreate queue-worker`。
 6. **nginx resolver 根治 php 重启 502 + DNS 偶发超时（2026-12-18 方案 2 接受现状）**：`docker/nginx.conf`（dev，DNS=`10.89.7.1`）/ `docker/nginx.prod.conf`（prod，DNS=`10.89.1.1`）改用 `resolver <网关> valid=2s ipv6=off` + `set $php_upstream "php:9000"` + `fastcgi_pass $php_upstream` + `fastcgi_connect_timeout 2s`；prod compose 挂载切到 `nginx.prod.conf`。**验证标准**：重启 php 后用「轮询至 200（每 2s 一次，最多 60s）」而非固定 `sleep 8` 后单次 curl——Podman rootless aardvark-dns 偶发查询超时是上游已知 bug（issue #389：容器重启 SIGHUP 刷新窗口丢包），前几次可能超时，几十秒内自愈，**绝不永久 502**，无需重建 nginx。**不采用**：静态 IP（方案 3，podman-compose 1.0.6 忽略 `ipv4_address`，issue #1090/#817/#678/#1299，且需删网重建全部容器）、`resolver_timeout 1s`（把"慢但成功"变"1s 快速 502"，失败率反升）。
 
+## 故障链复盘：--requires 竞态 → rootlessport 整体失效 → tc.log 损坏 → ENOSYS（2026-12-21）
+
+一次 prod nginx 重建引发连锁故障，最终靠**第 3 次 reboot** 恢复。以下为关键陷阱与定性方法，避免重蹈覆辙。
+
+### 触发与放大链
+
+1. `podman-compose up -d nginx` 的 `--requires` 会连带重启依赖容器（php/db/redis），此时再手动 `podman restart nexopos-prod-php` 形成**双重重启竞态**，php-fpm 两次收到 SIGTERM 退出。
+2. 恢复时用 `podman-compose exec` 跑 artisan 会注入 compose 的 `environment`（`DB_DATABASE=nexopos_dev` / `DB_PASSWORD=nexopos_secret`），覆盖 prod `.env` 的 `nexopos`/`123456` → `SQLSTATE[HY000][1045] Access denied`。**所有 prod artisan 必须用 `podman exec -u www-data nexopos-prod-php php artisan ...` 直连**（dev 测试同理，见「环境变量覆盖陷阱」）。
+3. `podman stop/rm` 频繁报 `timed out waiting for file /run/user/1000/libpod/tmp/exits/<id>`（conmon 退出文件假死）：容器实际已停但状态卡 `Stopping`。**处理**：直接重试 `podman rm -f`（第一次超时让容器转 `Exited`，第二次即成功），不要反复 kill。
+4. 删容器时若报 `has dependent containers which must be removed before it`，按依赖顺序删：nginx → php → worker → db。
+
+### rootlessport 端口转发整体失效（本次核心故障）
+
+- 症状：所有映射端口（8080/8081/临时 8181）都是 TCP `Connected` → 发 `GET /` → `Recv failure: Connection reset by peer`（curl exit 56），且 **nginx access log 无新记录**（请求根本没进 nginx）。
+- 定性步骤（按顺序）：
+  1. **curl 必须加 `--noproxy '*'`**——沙箱注入 `http_proxy=127.0.0.1:39123`，否则连的是代理，输出无效。
+  2. 容器内 `netstat -ltnp | grep :80` 确认 nginx 监听；`tail /var/log/nginx/access.log` 会卡死（它是 `/dev/stdout` 符号链接），改用 `podman logs --tail N <nginx>` 看请求是否到达。
+  3. 容器内 `wget 127.0.0.1` refused 但 `nc -vz 127.0.0.1 80` = open——busybox wget 走 IPv6 的假象，不能作为判据。
+  4. `ss -ltnp | grep <port>` 看 rootlessport 是否监听；`readlink /proc/<rootlessport>/ns/net` 与容器 `State.Pid` 的 ns 对比（本次相同，排除跨 netns/IP 变化）。
+  5. **决定性实验**：起临时容器绑新端口（如 `podman run --rm -d --name test -p 8181:80 nginx:1.27-alpine`），curl 8181。若新容器也 reset → rootlessport 层整体故障，不是特定端口残留。
+- **不要 kill rootlessport**（7553/7734 这类不占端口的是 dev db/redis 内部通信通道）：kill 后 dev php → db 报 `MySQL server has gone away`，且会触发 db 的 tc.log 损坏。
+- 本次结论：重建 nginx、kill 全部 rootlessport、清 netns 均无效；**只有 reboot 能重置 rootlessport 转发层**。第 1 次 reboot 修好了 DB/conmon 但没修好 rootlessport；第 3 次 reboot 才彻底恢复。
+
+### MariaDB tc.log 损坏（force stop/重启 db 后）
+
+- 症状：`Bad magic header in tc log` → `Can't init tc log` → `Aborting`，容器反复 `starting → unhealthy`。
+- 修复：备份并移除损坏的 tc.log。因 rootless 下 `podman unshare` 报 `newuidmap: Operation not permitted`（沙箱限制），改用**临时容器挂载卷**操作：
+  ```bash
+  podman run --rm -v <volume>:/data docker.io/library/nginx:1.27-alpine \
+    sh -lc 'mv /data/tc.log /data/tc.log.bak-$(date +%F)'
+  ```
+- dev db 移除 tc.log 后仍遇 ENOSYS（见下），最终仍靠 reboot 恢复。
+
+### syscall ENOSYS 扩散（宿主运行时层退化）
+
+- 症状：MariaDB entrypoint 报 `line 115: /dev/null: Function not implemented`、`line 116: /usr/bin/awk: Function not implemented`，`awk: libsigsegv.so.2: Error 38`；nginx 报 `unlink() /run/nginx.pid failed (38: Function not implemented)`。
+- 定性：临时 mariadb 容器和 prod db 里 `awk` 都正常（`awk 'BEGIN{print 1+1}'` = 2）、SecurityOpt 都为空、镜像相同 → 只有特定容器出现 ENOSYS，是宿主 syscall/netns 层残留状态，**容器层操作（重建容器/清 tc.log/清 netns）全部无效，只有 reboot 能修**。
+- netns 失效伴随 `setns: Invalid argument` + `/run/user/1000/netns/netns-<uuid>` 退化成 0 字节普通文件：`unlink` 掉失效文件后 `podman start` 可解。
+
+### 运维纪律（血泪）
+
+- **reboot 前必须做 DB volume 离线备份**，且**备份不能放 `/tmp`**（systemd-tmpfiles 会清空）：放持久化路径如 `/home/cui/backups/nexopos-<date>/`，并生成 SHA256SUMS。备份用临时容器挂载卷 tar（alpine拉不下来时用本地已有的 `nginx:1.27-alpine`）。
+- sandbox 下 `sudo reboot` 被 `no new privileges` 拦截，需用户在本机终端执行；`podman system migrate` 铁律禁用（见上第 2 条）。
+- 沙箱 `curl` 默认走代理，**所有本机端口验证必须 `--noproxy '*'`**。
+- 恢复顺序：先确认 prod 数据容器 healthy + 站点 200 → 再处理 dev；dev db 冷启动需等 healthy（约 15s），用 `podman exec <db> mariadb-admin ping -u root -proot_secret` 确认。
+- reboot 后 prod 容器按 `restart: unless-stopped` 自动起，dev 容器是 `Created` 需手动 `podman-compose ... up -d` 拉起（含本次被删的 nginx/php/worker）。
+
 ## Artisan
 
 - Run Artisan commands directly via the command line (e.g., `php artisan route:list`). Use `php artisan list` to discover available commands and `php artisan [command] --help` to check parameters.
