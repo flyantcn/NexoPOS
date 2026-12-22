@@ -472,6 +472,10 @@ class CategoryController extends DashboardController
 
     private function applyHideProducts( $query )
     {
+        if ( app( StoreOptionService::class )->get( 'ns_pos_allow_negative_stock' ) === 'yes' ) {
+            return;
+        }
+
         $exhaustedHidden = app( StoreOptionService::class )->get( 'ns_pos_hide_exhausted_products' );
 
         if ( $exhaustedHidden === 'yes' ) {
@@ -489,6 +493,10 @@ class CategoryController extends DashboardController
 
     private function applyHideCategories( Builder $query )
     {
+        if ( app( StoreOptionService::class )->get( 'ns_pos_allow_negative_stock' ) === 'yes' ) {
+            return;
+        }
+
         $exhaustedHidden = app( StoreOptionService::class )->get( 'ns_pos_hide_empty_categories' );
 
         if ( $exhaustedHidden === 'yes' ) {

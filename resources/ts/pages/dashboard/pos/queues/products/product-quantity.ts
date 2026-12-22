@@ -6,8 +6,9 @@ import { nsSnackBar } from '~/bootstrap';
 declare const POS;
 
 export class ProductQuantityPromise {
-    constructor( 
-        protected product 
+    constructor(
+        protected product,
+        protected quickAdd: boolean = false
     ) {}
 
     run( data ) {
@@ -16,10 +17,15 @@ export class ProductQuantityPromise {
             const options   =   POS.options.getValue();
 
             /**
-             * that will only bypass quantity selection when we're 
+             * that will only bypass quantity selection when we're
              * processing the addQueue. Otherwhise it will open the POPUP.
+             *
+             * quickAdd is used when a product tile is clicked once or a barcode
+             * is scanned once: the numpad popup is skipped and the quantity
+             * defaults to 1. A pre-set quantity (e.g. a scale barcode carrying
+             * a weight) is preserved.
              */
-            if ( options.ns_pos_show_quantity !== false || ! POS.processingAddQueue ) {
+            if ( ! this.quickAdd && ( options.ns_pos_show_quantity !== false || ! POS.processingAddQueue ) ) {
                 Popup.show( nsPosQuantityPopup, { resolve, reject, product, data });
             } else {
                 const quantity = this.product.quantity || 1;
@@ -29,7 +35,11 @@ export class ProductQuantityPromise {
                  * according to whether the stock management
                  * is enabled or not.
                  */
-                if ( product.$original().stock_management === 'enabled' && product.$original().type === 'materialized' ) {
+                if (
+                    ! options.allowNegativeStock &&
+                    product.$original().stock_management === 'enabled' &&
+                    product.$original().type === 'materialized'
+                ) {
 
                     /**
                      * If the stock management is enabled,

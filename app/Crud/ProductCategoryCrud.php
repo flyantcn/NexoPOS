@@ -370,7 +370,7 @@ class ProductCategoryCrud extends CrudService
                             'options' => [
                                 'search' => FormInput::searchSelectOptions(
                                     self::IDENTIFIER,
-                                    limit: 10,
+                                    limit: 1000,
                                     moreLabel: __( '+{count} more searchable categories. Type to search.' ),
                                     minLength: 1,
                                     query: [ 'exclude_id' => $entry->id ?? null ],
@@ -378,6 +378,9 @@ class ProductCategoryCrud extends CrudService
                                         'label' => __( 'No Parent' ),
                                         'value' => 0,
                                     ] ],
+                                    tree: true,
+                                    parentAttribute: 'parent_id',
+                                    parentLabelAttribute: 'parent_name',
                                 ),
                             ],
                             'name' => 'parent_id',

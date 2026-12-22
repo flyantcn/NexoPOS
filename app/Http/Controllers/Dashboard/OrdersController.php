@@ -184,6 +184,17 @@ class OrdersController extends DashboardController
             'orderTypes' => collect( $this->ordersService->getTypeOptions() )
                 ->filter( function ( $type, $label ) {
                     return in_array( $label, ns()->option->get( 'ns_pos_order_types' ) ?: [] );
+                } )
+                ->map( function ( $type, $label ) {
+                    /**
+                     * Preselect the default order type so cashiers don't have to
+                     * pick one at checkout. Falls back to "takeaway" (self
+                     * pickup) and only applies when that type is enabled.
+                     */
+                    $defaultType = ns()->option->get( 'ns_pos_default_order_type', 'takeaway' );
+                    $type[ 'selected' ] = $label === $defaultType;
+
+                    return $type;
                 } ),
             'options' => Hook::filter( 'ns-pos-options', [
                 'ns_pos_printing_document' => ns()->option->get( 'ns_pos_printing_document', 'receipt' ),

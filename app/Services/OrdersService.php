@@ -58,6 +58,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache as FacadesCache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\NsMultiStore\Services\StoreOptionService;
 use stdClass;
 
 class OrdersService
@@ -602,7 +603,8 @@ class OrdersService
                                     'orderProduct' => $adjustment[ 'orderProduct' ],
                                     'quantity' => $adjustment[ 'quantity' ],
                                     'order_id' => $order->id,
-                                ]
+                                ],
+                                $this->allowNegativeStock()
                             );
                         }
 
@@ -1278,7 +1280,7 @@ class OrdersService
                         ->count() === 1;
 
                     if ( ! $stockHistoryExists ) {
-                        $this->productService->stockAdjustment( ProductHistory::ACTION_SOLD, $history );
+                        $this->productService->stockAdjustment( ProductHistory::ACTION_SOLD, $history, $this->allowNegativeStock() );
                     }
                 }
             } );
@@ -1431,8 +1433,20 @@ class OrdersService
         return $orderProduct;
     }
 
+    /**
+     * Whether the current store allows selling from negative stock.
+     */
+    public function allowNegativeStock(): bool
+    {
+        return app( StoreOptionService::class )->get( 'ns_pos_allow_negative_stock' ) === 'yes';
+    }
+
     public function checkQuantityAvailability( Product $product, ?ProductUnitQuantity $productUnitQuantity, array $orderProduct, string $session_identifier ): void
     {
+        if ( $this->allowNegativeStock() ) {
+            return;
+        }
+
         if ( $product->stock_management === Product::STOCK_MANAGEMENT_ENABLED ) {
             /**
              * What we're doing here
@@ -2074,7 +2088,7 @@ class OrdersService
                     'orderProduct' => $orderProduct,
                     'unit_id' => $productRefund->unit_id,
                     'order_id' => $order->id,
-                ] );
+                ], $this->allowNegativeStock() );
             }
         }
 

@@ -45,9 +45,34 @@ class StorePosSettingsController extends DashboardController
 
         $this->assertCurrentStore();
 
+        /**
+         * The ns-settings component submits tab-grouped payloads, e.g.
+         * { display: { ... }, sales: { ... } }. Flatten the known keys onto
+         * the top level so validation and the settings form can keep reading
+         * flat keys. Plain top-level payloads from other callers keep working.
+         * Only nested values that are actually present are merged, so a missing
+         * key is not turned into an explicit null that would be saved as "no".
+         */
+        $flattened = [];
+
+        foreach ( [
+            StoreOptionService::KEY_HIDE_EXHAUSTED_PRODUCTS => 'display',
+            StoreOptionService::KEY_HIDE_EMPTY_CATEGORIES => 'display',
+            StoreOptionService::KEY_ALLOW_NEGATIVE_STOCK => 'sales',
+        ] as $key => $tab ) {
+            $nestedValue = $request->input( $tab . '.' . $key );
+
+            if ( $nestedValue !== null && ! $request->exists( $key ) ) {
+                $flattened[ $key ] = $nestedValue;
+            }
+        }
+
+        $request->merge( $flattened );
+
         $validated = $request->validate( [
             StoreOptionService::KEY_HIDE_EXHAUSTED_PRODUCTS => 'required|in:yes,no',
             StoreOptionService::KEY_HIDE_EMPTY_CATEGORIES => 'required|in:yes,no',
+            StoreOptionService::KEY_ALLOW_NEGATIVE_STOCK => 'nullable|in:yes,no',
         ] );
 
         return app( MyStorePosSettings::class )->saveForm(

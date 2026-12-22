@@ -89,6 +89,15 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         Hook::addFilter( 'ns-dashboard-header-tools', [ StoreSwitcher::class, 'render' ], 10 );
 
         /**
+         * Expose the current store's negative-stock setting to the POS frontend.
+         */
+        Hook::addFilter( 'ns-pos-options', function ( array $options ): array {
+            $options[ 'allowNegativeStock' ] = app( StoreOptionService::class )->get( StoreOptionService::KEY_ALLOW_NEGATIVE_STOCK ) === 'yes';
+
+            return $options;
+        }, 10 );
+
+        /**
          * The customers CRUD is a core resource, its "Opening Store" column
          * is injected through the CRUD hooks instead of editing the core class.
          */

@@ -125,16 +125,16 @@
                     </div>
 
                     <div v-if="hasProducts" id="pos-product-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                        <div @click="addToTheCart( product )" v-for="product of products" :key="product.id"
-                            class="cell-item w-full h-36 cursor-pointer border flex flex-col items-center justify-center overflow-hidden relative">
-                            <div class="h-full w-full flex items-center justify-center overflow-hidden">
+                        <div @click="addToTheCart( product, true )" v-for="product of products" :key="product.id"
+                            class="cell-item w-full h-28 cursor-pointer border flex flex-row overflow-hidden relative">
+                            <div class="h-full w-1/2 flex-shrink-0 flex items-center justify-center overflow-hidden">
                                 <img v-if="product.galleries && product.galleries.filter( i => i.featured ).length > 0" :src="product.galleries.filter( i => i.featured )[0].url" class="object-cover h-full w-full" :alt="product.name"/>
                                 <img v-else-if="hasNoFeatured( product )" :src="product.galleries[0].url" class="object-cover h-full w-full" :alt="product.name"/>
                                 <i v-else="! product.galleries || product.galleries.filter( i => i.featured ).length === 0" class="las la-image text-6xl"></i>
                             </div>
-                            <div class="w-full absolute z-10 -bottom-10">
-                                <div class="cell-item-label relative w-full flex flex-col items-center justify-center -top-10 h-20 p-2">
-                                    <h3 class="text-sm text-center w-full">{{ product.name }}</h3>
+                            <div class="w-1/2 h-full min-w-0 flex flex-col items-start justify-between p-2 overflow-hidden">
+                                <h3 class="text-sm text-left w-full break-words">{{ product.name }}</h3>
+                                <div class="w-full text-left">
                                     <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
                                         <template v-if="options && options.ns_pos_vat === 'disabled'">
                                             <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
@@ -440,7 +440,7 @@ export default {
                                 }
                             }
 
-                            POS.addToCart( product );
+                            POS.addToCart( product, true );
                         },
                         error: ( error ) => {
                             this.barcode     =   '';
@@ -604,8 +604,8 @@ export default {
             POS.breadcrumbs.next( this.breadcrumbs );
         },
 
-        addToTheCart( product ) {
-            POS.addToCart( product );
+        addToTheCart( product, quickAdd = false ) {
+            POS.addToCart( product, quickAdd );
         },
 
         inviteToMyNexoPOSConnexion() {

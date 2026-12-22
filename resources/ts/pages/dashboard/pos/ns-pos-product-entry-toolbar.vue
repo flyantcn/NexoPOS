@@ -26,10 +26,8 @@
 			<ns-pos-grid-wireless-barcode v-else></ns-pos-grid-wireless-barcode>
 		</template>
 		<div v-else>
-			<button :title="__('Toggle auto focus.')"
-				@click="options.ns_pos_force_autofocus = !options.ns_pos_force_autofocus"
-				:class="options.ns_pos_force_autofocus ? 'bg-input-button-active' : ''"
-				class="outline-hidden w-10 h-10 border-r bg-box-background border-input-edge hover:bg-input-button-hover">
+			<button :title="__('Barcode scanner is active. Scan without clicking any field.')"
+				class="outline-hidden w-10 h-10 border-r bg-input-button-active border-input-edge cursor-default">
 				<i class="las la-barcode"></i>
 			</button>
 		</div>
@@ -69,15 +67,17 @@ export default {
 			interval: null,
 			optionsSubscriber: null,
 			settingsSubscriber: null,
-			wirelessStateSubscriber: null
+			wirelessStateSubscriber: null,
+			// Global barcode-scanner capture (no input focus required).
+			scanBuffer: '',
+			scanLastKeyAt: 0,
+			scanResetTimeout: null
 		};
 	},
 	watch: {
 		barcode() {
-			if (this.options.ns_pos_force_autofocus) {
-				clearTimeout(this.searchTimeout);
-				this.searchTimeout = setTimeout(() => this.submitSearch(this.barcode), 200);
-			}
+			clearTimeout(this.searchTimeout);
+			this.searchTimeout = setTimeout(() => this.submitSearch(this.barcode), 200);
 		}
 	},
 	mounted() {
@@ -88,7 +88,9 @@ export default {
 		this.wirelessStateSubscriber = POS.wirelessBarcodeState.property('barcode').subscribe((state) => {
 			if (typeof state === 'string' && state.length > 0) this.submitSearch(state);
 		});
-		this.interval = setInterval(() => this.checkFocus(), 500);
+		// Capture barcode-scanner keystrokes globally so the barcode field never
+		// needs focus (and therefore never pops up the on-screen keyboard).
+		document.addEventListener('keydown', this.onGlobalKeydown, true);
 		nsHooks.addAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar', () => {
 			POS.wirelessBarcodeState.update({ barcode: '' });
 		});
@@ -117,7 +119,8 @@ export default {
 		this.settingsSubscriber?.unsubscribe();
 		this.optionsSubscriber?.unsubscribe();
 		this.wirelessStateSubscriber?.unsubscribe();
-		clearInterval(this.interval);
+		document.removeEventListener('keydown', this.onGlobalKeydown, true);
+		clearTimeout(this.scanResetTimeout);
 		clearTimeout(this.searchTimeout);
 		nsHooks.removeAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar');
 		nsHotPress.destroy('search-popup');
@@ -134,9 +137,54 @@ export default {
 		posToggleMerge() {
 			POS.set('ns_pos_items_merge', !this.settings.ns_pos_items_merge);
 		},
-		checkFocus() {
-			if (this.options.ns_pos_force_autofocus && document.querySelectorAll('.is-popup').length === 0)
-				this.$refs.search?.focus();
+		/**
+		 * Global barcode-capture. A scanner emits characters very quickly and
+		 * ends with Enter. We only capture when the user is not typing into a
+		 * field and no popup is open, so normal keyboard work is untouched.
+		 */
+		isEditableTarget(target: any): boolean {
+			if (!target) return false;
+			const tag = target.tagName;
+			return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
+		},
+		resetScanBuffer() {
+			this.scanBuffer = '';
+			this.scanLastKeyAt = 0;
+		},
+		onGlobalKeydown(event: KeyboardEvent) {
+			if (document.querySelectorAll('.is-popup').length > 0) return;
+			if (this.isEditableTarget(event.target)) return;
+
+			const now = Date.now();
+
+			if (event.key === 'Enter') {
+				const code = this.scanBuffer.trim();
+				const elapsed = now - this.scanLastKeyAt;
+				// A scanner types fast (<80ms/char) and produces a code >=4 chars.
+				if (code.length >= 4 && elapsed <= 2000) {
+					event.preventDefault();
+					this.resetScanBuffer();
+					clearTimeout(this.scanResetTimeout);
+					this.submitSearch(code);
+				} else {
+					this.resetScanBuffer();
+				}
+				return;
+			}
+
+			// Only single printable characters make up a barcode.
+			if (event.key.length !== 1 || event.ctrlKey || event.altKey || event.metaKey) return;
+
+			const gap = this.scanLastKeyAt ? now - this.scanLastKeyAt : 0;
+			// Reset when this looks like slow human typing or a new sequence.
+			if (this.scanBuffer.length === 0 || gap > 80) {
+				this.scanBuffer = '';
+			}
+			this.scanBuffer += event.key;
+			this.scanLastKeyAt = now;
+
+			clearTimeout(this.scanResetTimeout);
+			this.scanResetTimeout = setTimeout(() => this.resetScanBuffer(), 300);
 		},
 		async resolveBarcodeProduct(result) {
 			if (result.unit === null && result.product.id) {
@@ -179,7 +227,7 @@ export default {
 				next: async (result) => {
 					this.barcode = '';
 					try {
-						POS.addToCart(await this.resolveBarcodeProduct(result));
+						POS.addToCart(await this.resolveBarcodeProduct(result), true);
 					} catch (error) {
 						nsSnackBar.error(__('An unexpected error occurred while fetching the unit quantity for this product.'));
 					}

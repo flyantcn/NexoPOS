@@ -45,6 +45,10 @@ class PosPinnedProductService
 
     private function applyStockVisibility( Builder $query ): void
     {
+        if ( app( StoreOptionService::class )->get( 'ns_pos_allow_negative_stock' ) === 'yes' ) {
+            return;
+        }
+
         if ( app( StoreOptionService::class )->get( 'ns_pos_hide_exhausted_products' ) !== 'yes' ) {
             return;
         }

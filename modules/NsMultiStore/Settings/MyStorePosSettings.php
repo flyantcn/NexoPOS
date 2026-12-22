@@ -52,12 +52,24 @@ class MyStorePosSettings extends SettingsPage
                         ),
                     ],
                 ],
+                'sales' => [
+                    'label' => __m( 'Sales', 'NsMultiStore' ),
+                    'fields' => [
+                        FormInput::switch(
+                            label: __m( 'Allow Negative Stock', 'NsMultiStore' ),
+                            name: StoreOptionService::KEY_ALLOW_NEGATIVE_STOCK,
+                            options: $yesNo,
+                            value: $storeOptions->get( StoreOptionService::KEY_ALLOW_NEGATIVE_STOCK ),
+                            description: __m( 'Allow selling when stock is 0 or negative (POS only).', 'NsMultiStore' )
+                        ),
+                    ],
+                ],
             ],
         ];
     }
 
     /**
-     * Save only the two supported keys, for the current store.
+     * Save only the supported keys, for the current store.
      */
     public function saveForm( Request $request )
     {

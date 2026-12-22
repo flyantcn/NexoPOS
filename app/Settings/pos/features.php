@@ -102,6 +102,14 @@ return [
             description: __( 'Control the order type enabled.' )
         ),
 
+        FormInput::select(
+            label: __( 'Default Order Type' ),
+            name: 'ns_pos_default_order_type',
+            options: Helper::kvToJsOptions( app()->make( OrdersService::class )->getTypeLabels() ),
+            value: ns()->option->get( 'ns_pos_default_order_type', 'takeaway' ),
+            description: __( 'Preselected order type on the POS. Cashiers can still change it before checkout.' )
+        ),
+
         FormInput::switch(
             label: __( 'Numpad' ),
             name: 'ns_pos_numpad',

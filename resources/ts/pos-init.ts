@@ -232,6 +232,20 @@ export class POS {
                 await this.processBootGuards();
                 await this.processInitialQueue();
 
+                /**
+                 * Reapply the preselected order type after every reset. The
+                 * order was just rebuilt via defaultOrder() (type undefined),
+                 * so the selected type must be restored from the type list.
+                 */
+                const selectedTypes = Object.values( this.types.getValue() )
+                    .filter( ( type: any ) => type.selected );
+
+                if ( selectedTypes.length > 0 ) {
+                    const order = this.order.getValue();
+                    order.type = selectedTypes[ 0 ];
+                    this.order.next( order );
+                }
+
                 nsHooks.doAction( 'ns-after-cart-changed' );
                 nsHooks.doAction( 'ns-after-cart-reset' );
 
@@ -1638,7 +1652,7 @@ export class POS {
      * Process the item to add it to the cart
      * @param product 
      */
-    async addToCart(product) {
+    async addToCart(product, quickAdd = false) {
 
         /**
          * This is where all the mutation made by the  
@@ -1690,7 +1704,7 @@ export class POS {
                  * updating the product should mutate that once the queue is handled.
                  */
                 try {
-                    const promiseInstance = new this.addToCartQueue[index](cartProduct);
+                    const promiseInstance = new this.addToCartQueue[index](cartProduct, quickAdd);
                     const result = <Object>(await promiseInstance.run(productData));
 
                     /**
@@ -1735,7 +1749,7 @@ export class POS {
          * If it's the case, we'll have to compare the added product
          * with what already exists and decide to increase the quantity or not.
          */
-        if ( this.settings.getValue().ns_pos_items_merge ) {
+        if ( quickAdd || this.settings.getValue().ns_pos_items_merge ) {
             const existing      =   products.filter( product => {
                 /**
                  * we might check other arguments

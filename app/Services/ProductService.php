@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ProductService
@@ -1262,15 +1263,15 @@ class ProductService
      * @param string                                                                                                                                                                                                                                                                                                                                       $action Operation: deducted, sold, procured, deleted, adjusted, damaged
      * @param array{unit_id?: int, unit?: Unit, product_id?: int, sku?: string, unit_price: float|int, total_price?: float|int, procurement_id?: int|null, procurement_product_id?: int|null, sale_id?: int|null, quantity: float|int, orderProduct?: OrderProduct|null, procurementProduct?: ProcurementProduct|null, description?: string, author?: int} $data   Data to manage
      */
-    public function stockAdjustment( string $action, array $data ): ProductHistory|EloquentCollection|bool
+    public function stockAdjustment( string $action, array $data, bool $allowNegative = false ): ProductHistory|EloquentCollection|bool
     {
         return DB::transaction(
-            fn() => $this->persistStockAdjustment( $action, $data ),
+            fn() => $this->persistStockAdjustment( $action, $data, $allowNegative ),
             attempts: 3
         );
     }
 
-    private function persistStockAdjustment( string $action, array $data ): ProductHistory|EloquentCollection|bool
+    private function persistStockAdjustment( string $action, array $data, bool $allowNegative = false ): ProductHistory|EloquentCollection|bool
     {
         extract( $data, EXTR_REFS );
         /**
@@ -1336,6 +1337,7 @@ class ProductService
                     orderProduct: isset( $orderProduct ) ? $orderProduct : null,
                     parentUnit: $unit,
                     author: $author ?? 0,
+                    allowNegative: $allowNegative,
                 );
             } else {
                 return $this->handleStockAdjustmentRegularProducts(
@@ -1349,6 +1351,7 @@ class ProductService
                     procurementProduct: isset( $procurementProduct ) ? $procurementProduct : null,
                     author: $author ?? 0,
                     description: $description ?? '',
+                    allowNegative: $allowNegative,
                 );
             }
         }
@@ -1365,7 +1368,8 @@ class ProductService
         Product $product,
         Unit $parentUnit,
         int $author = 0,
-        ?OrderProduct $orderProduct = null ): EloquentCollection
+        ?OrderProduct $orderProduct = null,
+        bool $allowNegative = false ): EloquentCollection
     {
         $product->load( 'sub_items' );
 
@@ -1373,7 +1377,7 @@ class ProductService
             throw new Exception( __( 'Adjusting grouped product inventory must result of a create, update, delete sale operation.' ) );
         }
 
-        $products = $product->sub_items->map( function ( ProductSubItem $subItem ) use ( $author, $action, $orderProductQuantity, $parentUnit, $orderProduct ) {
+        $products = $product->sub_items->map( function ( ProductSubItem $subItem ) use ( $author, $action, $orderProductQuantity, $parentUnit, $orderProduct, $allowNegative ) {
             $finalQuantity = $this->computeSubItemQuantity(
                 subItemQuantity: $subItem->quantity,
                 parentUnit: $parentUnit,
@@ -1388,7 +1392,12 @@ class ProductService
             if ( in_array( $action, $this->getReduceActions() ) ) {
                 $this->preventNegativity(
                     oldQuantity: $oldQuantity,
-                    quantity: $finalQuantity
+                    quantity: $finalQuantity,
+                    allowNegative: $allowNegative,
+                    productId: $subItem->product_id,
+                    unitId: $subItem->unit_id,
+                    action: $action,
+                    orderId: $orderProduct->order_id ?? null
                 );
 
                 /**
@@ -1453,13 +1462,23 @@ class ProductService
     }
 
     /**
-     * Will prevent negativity to occurs
+     * Will prevent negativity to occurs.
+     *
+     * When $allowNegative is true the exception is skipped and the operation
+     * is recorded, so that negative stock sales remain auditable.
      *
      * @param float $oldQuantity
      * @param float $quantity
      */
-    private function preventNegativity( float|int $oldQuantity, float|int $quantity ): void
-    {
+    private function preventNegativity(
+        float|int $oldQuantity,
+        float|int $quantity,
+        bool $allowNegative = false,
+        ?int $productId = null,
+        ?int $unitId = null,
+        ?string $action = null,
+        ?int $orderId = null
+    ): void {
         $diffQuantity = $this->currency
             ->define( $oldQuantity )
             ->subtractBy( $quantity )
@@ -1470,14 +1489,27 @@ class ProductService
          * stock on the current item
          */
         if ( $diffQuantity < 0 ) {
-            throw new NotAllowedException( sprintf( __( 'Unable to proceed, this action will cause negative stock (%s). Old Quantity : (%s),  Quantity : (%s).' ), $diffQuantity, $oldQuantity, $quantity ) );
+            if ( ! $allowNegative ) {
+                throw new NotAllowedException( sprintf( __( 'Unable to proceed, this action will cause negative stock (%s). Old Quantity : (%s),  Quantity : (%s).' ), $diffQuantity, $oldQuantity, $quantity ) );
+            }
+
+            Log::info( 'negative_stock_sale', [
+                'store_id' => app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null,
+                'product_id' => $productId,
+                'order_id' => $orderId,
+                'unit_id' => $unitId,
+                'before_qty' => $oldQuantity,
+                'after_qty' => $diffQuantity,
+                'operator_id' => Auth::id(),
+                'action_type' => $action,
+            ] );
         }
     }
 
     /**
      * Handle stock adjustment for regular products.
      */
-    private function handleStockAdjustmentRegularProducts( string $action, float|int $quantity, int $product_id, int $unit_id, int $author = 0, ?OrderProduct $orderProduct = null, float|int $unit_price = 0, float|int $total_price = 0, ?ProcurementProduct $procurementProduct = null, string $description = '' ): ProductHistory
+    private function handleStockAdjustmentRegularProducts( string $action, float|int $quantity, int $product_id, int $unit_id, int $author = 0, ?OrderProduct $orderProduct = null, float|int $unit_price = 0, float|int $total_price = 0, ?ProcurementProduct $procurementProduct = null, string $description = '', bool $allowNegative = false ): ProductHistory
     {
         /**
          * we would like to verify if
@@ -1490,7 +1522,12 @@ class ProductService
             if ( in_array( $action, $this->getReduceActions() ) ) {
                 $this->preventNegativity(
                     oldQuantity: $oldQuantity,
-                    quantity: $quantity
+                    quantity: $quantity,
+                    allowNegative: $allowNegative,
+                    productId: $product_id,
+                    unitId: $unit_id,
+                    action: $action,
+                    orderId: $orderProduct->order_id ?? null
                 );
 
                 /**
