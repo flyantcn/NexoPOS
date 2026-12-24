@@ -128,6 +128,7 @@ export default {
             }
 
             this.popup.params.resolve({
+                unit_id             :   unitQuantity.unit.id,
                 unit_quantity_id    :   unitQuantity.id,
                 unit_name           :   unitQuantity.unit.name,
                 $quantities         :   () => unitQuantity

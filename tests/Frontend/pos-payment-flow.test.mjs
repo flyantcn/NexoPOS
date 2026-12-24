@@ -18,6 +18,9 @@ function loadOptions( source ) {
         __: ( value ) => value,
         nsCurrency: ( value ) => String( value ),
         nsSnackBar: { error: () => {}, success: () => {}, info: () => {} },
+        nsHttpClient: { get: () => ( { subscribe: () => {} } ) },
+        popupCloser: () => {},
+        popupResolver: () => {},
         Popup: { show: () => {} },
         nsPosDiscountPopupVue: { name: 'ns-pos-discount-popup' },
         nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
@@ -425,6 +428,32 @@ test( 'payment popup releases the submit guard when POS.submitOrder throws synch
     instance.submitOrder();
     assert.equal( settledError?.message, 'Synchronous submit failure' );
     assert.equal( sandbox.lastError, 'Synchronous submit failure' );
+} );
+
+test( 'unit selector hydrates unit_id and stock quantities into the cart line', () => {
+    const unitsSource = readSource( '../../resources/ts/popups/ns-pos-units.vue' );
+    const { component } = loadOptions( unitsSource );
+
+    let resolved = null;
+    let closed = false;
+    const instance = createInstance( component, {
+        popup: {
+            params: {
+                product: { $original: () => ( { name: 'Demo Product' } ) },
+                resolve: ( value ) => { resolved = value; },
+                reject: () => {},
+            },
+            close: () => { closed = true; },
+        },
+    } );
+
+    instance.selectUnit( { id: 70, quantity: 4, unit: { id: 2, name: '无' } } );
+
+    assert.equal( resolved.unit_id, 2 );
+    assert.equal( resolved.unit_quantity_id, 70 );
+    assert.equal( resolved.unit_name, '无' );
+    assert.equal( resolved.$quantities().quantity, 4 );
+    assert.equal( closed, true );
 } );
 
 test( 'POS.header keeps conditional nsPosCashRegister in the Menu dropdown group', () => {
