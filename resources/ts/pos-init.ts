@@ -736,12 +736,14 @@ export class POS {
         const data = {
             buttons: {
                 nsPosDashboardButton,
-                nsPosPendingOrderButton,
                 nsPosOrderTypeButton,
                 nsPosCustomersButton,
                 nsPosResetButton,
-            }
+            },
+            defaultButtonKeys: [] as string[],
         };
+
+        data.defaultButtonKeys = Object.keys( data.buttons );
 
         /**
          * if the cash register is enabled

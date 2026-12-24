@@ -10,22 +10,8 @@
             </div>
         </div>
         <div id="grid-container" class="rounded shadow  overflow-hidden flex-auto flex flex-col">
-            <div id="grid-header" class="p-2 border-b flex items-center justify-between gap-2">
+            <div id="grid-header" class="p-2 border-b flex items-center gap-2">
                 <ns-pos-product-entry-toolbar></ns-pos-product-entry-toolbar>
-                <div id="grid-sort-control" class="flex items-center flex-shrink-0">
-                    <label for="pos-product-sort" class="text-sm mr-2">{{ __( 'Sort' ) }}</label>
-                    <select
-                        id="pos-product-sort"
-                        v-model="sortBy"
-                        @change="applySort"
-                        class="border rounded px-2 py-1 text-sm"
-                    >
-                        <option value="default">{{ __( 'Default' ) }}</option>
-                        <option value="price_asc">{{ __( 'Price: Low to High' ) }}</option>
-                        <option value="sales_volume_desc">{{ __( '销量从高到低' ) }}</option>
-                        <option value="sales_amount_desc">{{ __( '销售额从高到低' ) }}</option>
-                    </select>
-                </div>
             </div>
             <div style="height: 0px">
                 <div v-if="isLoading" class="fade-in-entrance ns-loader">
@@ -33,15 +19,7 @@
                 </div>
             </div>
             <div id="pos-category-tabs" class="border-b p-2 relative" v-if="level1Categories.length > 0">
-                <button
-                    type="button"
-                    @click="refreshCurrentCategory()"
-                    class="absolute right-2 top-1 z-10 rounded border border-gray-300 bg-white px-2 py-1 text-xs"
-                    :title="__( 'Refresh categories' )"
-                >
-                    <i class="las la-sync"></i>
-                </button>
-                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-32 overflow-y-auto pb-2 pr-8">
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-32 overflow-y-auto pb-2 pr-2">
                     <button
                         v-for="category of level1Categories"
                         :key="`level1-${ category.id }`"
@@ -53,7 +31,7 @@
                         {{ category.name }}
                     </button>
                 </div>
-                <div v-if="level2Categories.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-28 overflow-y-auto pt-1 pr-8">
+                <div v-if="level2Categories.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 max-h-28 overflow-y-auto pt-1 pr-2">
                     <button
                         type="button"
                         @click="loadCategories( currentCategory )"
@@ -169,7 +147,7 @@ import NsPosGridWirelessBarcode from './ns-pos-grid-wireless-barcode.vue';
 import NsPosProductEntryToolbar from './ns-pos-product-entry-toolbar.vue';
 import { ProductUnitPromise } from './queues/products/product-unit';
 
-declare const nsNotice;
+declare const nsNotice, nsEvent;
 
 export default {
     name: 'ns-pos-grid',
@@ -280,8 +258,19 @@ export default {
 
         this.orderSubscription      =   POS.order.subscribe( order => this.order = order );
 
+        // 阶段 1：接收工具下拉组（组 B）的排序与刷新指令
+        this.gridToolsSubscription  =   nsEvent.subject().subscribe( ( { identifier, value } ) => {
+            if ( identifier === 'ns.pos.grid-sort-changed' ) {
+                this.sortBy = value;
+                this.applySort();
+            } else if ( identifier === 'ns.pos.grid-refresh' ) {
+                this.refreshCurrentCategory();
+            }
+        });
+
     },
     unmounted() {
+        this.gridToolsSubscription?.unsubscribe();
         this.orderSubscription.unsubscribe();
         this.breadcrumbssSubsribe.unsubscribe();
         this.visibleSectionSubscriber.unsubscribe();
@@ -552,6 +541,7 @@ export default {
         },
 
         applySort() {
+            POS.gridSortBy = this.sortBy;
             this.loadCategories( this.selectedCategory || this.currentCategory, this.sortBy );
         },
 

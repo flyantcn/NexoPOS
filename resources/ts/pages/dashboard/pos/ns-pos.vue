@@ -1,8 +1,8 @@
 <template>
     <div class="h-full flex-auto flex flex-col" id="pos-container">
-        <div class="flex overflow-hidden flex-shrink-0 px-2 pt-2">
+        <div v-if="extraButtons.length > 0" class="flex overflow-hidden flex-shrink-0 px-2 pt-2">
             <div class="-mx-2 flex overflow-x-auto pb-1">
-                <div class="header-buttons flex px-2 flex-shrink-0" :key="index" v-for="(component,index) of buttons">
+                <div class="header-buttons flex px-2 flex-shrink-0" :key="index" v-for="(component,index) of extraButtons">
                     <component :is="component"></component>
                 </div>
             </div>
@@ -28,7 +28,14 @@ export default {
     name: 'ns-pos',
     computed: {
         buttons() {
-            return POS.header.buttons;
+            return POS.header;
+        },
+        extraButtons() {
+            const header = this.buttons;
+            const defaults = header.defaultButtonKeys || [];
+            return Object.keys( header.buttons || {} )
+                .filter( key => ! defaults.includes( key ) )
+                .map( key => header.buttons[ key ] );
         },
         isUnified() {
             return normalizePosLayout( this.options.ns_pos_layout ) === 'unified';

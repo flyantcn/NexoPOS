@@ -22,6 +22,25 @@
                             <template v-for="component of cartHeaderButtons" :key="component">
                                 <component :is="component" :order="order" :settings="settings" :options="options"></component>
                             </template>
+                            <!-- 阶段 1：组 A 收纳原顶部全局按钮（仪表盘/订单类型/客户/重置/收银台） -->
+                            <ns-pos-dropdown ref="groupA" :label="__( 'Menu' )" icon="las la-bars">
+                                <template #default="{ close }">
+                                    <div v-for="( component, key ) of headerButtons" :key="key" class="w-full" @click="close">
+                                        <component :is="component"></component>
+                                    </div>
+                                </template>
+                            </ns-pos-dropdown>
+                            <!-- 阶段 1：组 B 收纳右侧分类区辅助控件（排序/刷新），搜索与扫码输入保持原位可见 -->
+                            <ns-pos-dropdown ref="groupB" :label="__( 'Grid Tools' )" icon="las la-sliders-h">
+                                <template #default="{ close }">
+                                    <div @change="close">
+                                        <ns-pos-grid-sort-control></ns-pos-grid-sort-control>
+                                    </div>
+                                    <div @click="close">
+                                        <ns-pos-grid-refresh-button></ns-pos-grid-refresh-button>
+                                    </div>
+                                </template>
+                            </ns-pos-dropdown>
                         </div>
                     </div>
                 </div>
@@ -108,143 +127,30 @@
                     <!-- End Loop -->
 
                 </div>
-                <div id="cart-products-summary" class="flex">
-                    <table class="table ns-table w-full text-sm " v-if="visibleSection === 'both'">
-                        <tbody>
-                            <template v-if="[ 'products_vat' ].includes( options.ns_pos_vat )">
-                                <tr>
-                                    <td width="200" class="border p-2" colspan="2">
-                                        <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="py-1">{{  __( 'Product Taxes (included)' ) }}</span>
-                                        <span v-else class="py-1">{{  __( 'Product Taxes' ) }}</span>
-                                    </td>
-                                    <td width="200" class="border p-2 text-right">{{ nsCurrency( order.products_tax_value ) }}</td>
-                                </tr>
-                            </template>
-                            <tr>
-                                <td width="200" class="border p-2">
-                                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Customer' ) }}: {{ customerName }}</a>
-                                </td>
-                                <td width="200" class="border p-2">{{ __( 'Sub Total' ) }}</td>
-                                <td width="200" class="border p-2 text-right">{{ nsCurrency( order.subtotal ) }}</td>
-                            </tr>
-                            <tr v-if="order.coupons.length > 0">
-                                <td width="200" class="border p-2"></td>
-                                <td width="200" class="border p-2">
-                                    <a @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Coupons' ) }}</a>
-                                </td>
-                                <td width="200" class="border p-2 text-right">{{ nsCurrency( summarizeCoupons() ) }}</td>
-                            </tr>
-                            <tr>
-                                <td width="200" class="border p-2">
-                                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Type' ) }}: {{ selectedType }}</a>
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <span>{{ __( 'Discount' ) }}</span>
-                                    <span v-if="order.discount_type === 'percentage'">({{ order.discount_percentage }}%)</span>
-                                    <span v-if="order.discount_type === 'flat'">({{ __( 'Flat' ) }})</span>
-                                </td>
-                                <td width="200" class="border p-2 text-right">
-                                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ nsCurrency( order.discount ) }}</a>
-                                </td>
-                            </tr>
-                            <tr v-if="order.type && order.type.identifier === 'delivery'">
-                                <td width="200" class="border p-2">
-                                    <!--  -->
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <a @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Shipping' ) }}</a>
-                                </td>
-                                <td width="200" class="border p-2 text-right">{{ nsCurrency( order.shipping ) }}</td>
-                            </tr>
-                            <tr class="success">
-                                <template v-if="[ 'flat_vat', 'variable_vat' ].includes( options.ns_pos_vat )">
-                                    <td width="200" class="border p-2">
-                                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ order.tax_group.name ? order.tax_group.name : __( 'Tax' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
-                                    </td>
-                                </template>
-                                <template v-else>
-                                    <td width="200" class="border p-2"></td>
-                                </template>
-                                <td width="200" class="border p-2">{{ __( 'Total' ) }}</td>
-                                <td width="200" class="border p-2 text-right">{{ nsCurrency( order.total ) }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    <table class="table ns-table w-full text-sm" v-if="visibleSection === 'cart'">
-                        <tbody>
-                            <template v-if="[ 'products_vat' ].includes( options.ns_pos_vat )">
-                                <tr>
-                                    <td width="200" class="border p-2">
-                                        <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="py-1">{{  __( 'Product Taxes (included)' ) }}</span>
-                                        <span v-else class="py-1">{{  __( 'Product Taxes' ) }}</span>
-                                    </td>
-                                    <td width="200" class="border p-2 text-right">{{ nsCurrency( order.products_tax_value ) }}</td>
-                                </tr>
-                            </template>
-                            <tr>
-                                <td width="200" class="border p-2">
-                                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Customer' ) }}: {{ customerName }}</a>
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <div class="flex justify-between">
-                                        <span>{{ __( 'Sub Total' ) }}</span>
-                                        <span>{{ nsCurrency( order.subtotal ) }}</span>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr v-if="order.coupons.length > 0">
-                                <td width="200" class="border p-2"></td>
-                                <td width="200" class="border p-2">
-                                    <a @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Coupons' ) }}</a>
-                                </td>
-                                <td width="200" class="border p-2 text-right">{{ nsCurrency( summarizeCoupons() ) }}</td>
-                            </tr>
-                            <tr>
-                                <td width="200" class="border p-2">
-                                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Type' ) }}: {{ selectedType }}</a>
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <div class="flex justify-between items-center">
-                                        <p>
-                                            <span>{{ __( 'Discount' ) }}</span>
-                                            <span v-if="order.discount_type === 'percentage'">({{ order.discount_percentage }}%)</span>
-                                            <span v-if="order.discount_type === 'flat'">({{ __( 'Flat' ) }})</span>
-                                        </p>
-                                        <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ nsCurrency( order.discount ) }}</a>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr v-if="order.type && order.type.identifier === 'delivery'">
-                                <td width="200" class="border p-2">
-                                    <!--  -->
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <a @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Shipping' ) }}</a>
-                                    <span></span>                          
-                                </td>
-                            </tr>
-                            <tr class="success">
-                                <td width="200" class="border p-2">
-                                    <template v-if="options.ns_pos_vat !== 'disabled'">
-                                        <template v-if="order && options.ns_pos_tax_type === 'exclusive'">
-                                            <a v-if="options.ns_pos_prefered_price === 'gross_prices'" @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Tax' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
-                                            <a v-else-if="options.ns_pos_prefered_price === 'net_prices'" @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Tax Inclusive' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
-                                        </template>
-                                        <template v-else-if="order && options.ns_pos_tax_type === 'inclusive'">
-                                            <a v-if="options.ns_pos_prefered_price === 'gross_prices'" @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Tax Included' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
-                                            <a v-else-if="options.ns_pos_prefered_price === 'net_prices'" @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Tax Included' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
-                                        </template>
-                                    </template>
-                                </td>
-                                <td width="200" class="border p-2">
-                                    <div class="flex justify-between w-full">
-                                        <span>{{ __( 'Total' ) }}</span>
-                                        <span>{{ nsCurrency( order.total ) }}</span>    
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div id="cart-products-summary" class="flex items-center flex-nowrap gap-2 px-2 py-1 text-xs whitespace-nowrap overflow-x-auto border-t border-box-edge">
+                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
+                        <i class="las la-user-circle mr-1"></i>{{ customerName }}
+                    </a>
+                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0" :title="__( 'Type' )">
+                        <i class="las la-truck mr-1"></i>{{ selectedType }}
+                    </a>
+                    <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                        {{ __( 'Coupons' ) }}: {{ nsCurrency( summarizeCoupons() ) }}
+                    </a>
+                    <span v-if="[ 'products_vat' ].includes( options.ns_pos_vat )" class="text-fontcolor-soft shrink-0" :title="__( 'Product Taxes' )">
+                        {{ __( 'Tax' ) }}: {{ nsCurrency( order.products_tax_value ) }}
+                    </span>
+                    <span v-if="options.ns_pos_vat !== 'disabled'" class="text-fontcolor-soft shrink-0">
+                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
+                    </span>
+                    <span class="shrink-0 text-fontcolor-soft">{{ __( 'Sub' ) }}: {{ nsCurrency( order.subtotal ) }}</span>
+                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: {{ nsCurrency( order.discount ) }}
+                    </a>
+                    <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                        {{ __( 'Ship' ) }}: {{ nsCurrency( order.shipping ) }}
+                    </a>
+                    <span class="shrink-0 font-semibold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsCurrency( order.total ) }}</span>
                 </div>
                 <div class="h-16 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
                     <template v-for="button of (new Array(4)).fill()" v-if="Object.keys( cartButtons ).length === 0"> 
@@ -274,8 +180,11 @@ import { ProductQuantityPromise } from "./queues/products/product-quantity";
 
 import nsPosPayButton from '~/pages/dashboard/pos/cart-buttons/ns-pos-pay-button.vue';
 import nsPosHoldButton from '~/pages/dashboard/pos/cart-buttons/ns-pos-hold-button.vue';
-import nsPosDiscountButton from '~/pages/dashboard/pos/cart-buttons/ns-pos-discount-button.vue';
 import nsPosVoidButton from '~/pages/dashboard/pos/cart-buttons/ns-pos-void-button.vue';
+import nsPosPendingOrderButton from '~/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue';
+import nsPosDropdown from '~/pages/dashboard/pos/ns-pos-dropdown.vue';
+import nsPosGridSortControl from '~/pages/dashboard/pos/cart-header-buttons/ns-pos-grid-sort-control.vue';
+import nsPosGridRefreshButton from '~/pages/dashboard/pos/cart-header-buttons/ns-pos-grid-refresh-button.vue';
 
 import nsPosCartCommentButton from '~/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-comment-button.vue';
 import nsPosCartTaxesButton from '~/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-taxes-button.vue';
@@ -314,7 +223,7 @@ export default {
             defaultCartButtons: {
                 nsPosPayButton: markRaw( nsPosPayButton ),
                 nsPosHoldButton: markRaw( nsPosHoldButton ),
-                nsPosDiscountButton: markRaw( nsPosDiscountButton ),
+                nsPosPendingOrderButton: markRaw( nsPosPendingOrderButton ),
                 nsPosVoidButton: markRaw( nsPosVoidButton ),
             },
             cartHeaderButtons: {},
@@ -355,6 +264,17 @@ export default {
         },
         couponName() {
             return __( 'Apply Coupon' );
+        },
+        headerButtons() {
+            const header = POS.header;
+            const buttons = header.buttons || {};
+            const defaults = header.defaultButtonKeys || Object.keys( buttons );
+            return Object.keys( buttons )
+                .filter( key => defaults.includes( key ) )
+                .reduce( ( carry, key ) => {
+                    carry[ key ] = buttons[ key ];
+                    return carry;
+                }, {} );
         }
     },
     mounted() {
@@ -441,6 +361,9 @@ export default {
     },
     components: {
         nsPosProductEntryToolbar,
+        nsPosDropdown,
+        nsPosGridSortControl,
+        nsPosGridRefreshButton,
     },
     methods: {
         __,
