@@ -13,9 +13,13 @@
             <div class="cart-table flex flex-auto flex-col overflow-hidden">
                 <div id="cart-toolbox" class="w-full p-2 border-b">
                     <div class="border rounded overflow-hidden">
-                        <div class="flex flex-wrap">
+                        <div class="flex flex-nowrap">
                             <template v-for="component of cartHeaderButtons" :key="component">
-                                <component :is="component" :order="order" :settings="settings" :options="options"></component>
+                                <component
+                                    :is="component"
+                                    :order="order" :settings="settings" :options="options"
+                                    :class="isIconifiedCartHeaderButton( component ) ? 'pos-icon-only-button' : null"
+                                ></component>
                             </template>
                             <!-- 阶段 1：组 A 收纳原顶部全局按钮（仪表盘/订单类型/客户/重置/收银台） -->
                             <ns-pos-dropdown ref="groupA" :label="__( 'Menu' )" icon="las la-bars">
@@ -39,9 +43,7 @@
                                     </div>
                                 </template>
                             </ns-pos-dropdown>
-                        </div>
-                        <!-- 第二行：搜索放大镜与条码输入框保持外露，不挤占第一行按钮 -->
-                        <div id="cart-entry-row" class="flex items-center border-t border-box-edge">
+                            <!-- 搜索放大镜 + 条码输入框与 7 项同行，扫码枪全局捕获保持不变 -->
                             <ns-pos-product-entry-toolbar embedded mode="entry"></ns-pos-product-entry-toolbar>
                         </div>
                     </div>
@@ -129,7 +131,7 @@
                     <!-- End Loop -->
 
                 </div>
-                <div id="cart-products-summary" class="flex items-center flex-nowrap gap-2 px-2 py-1 text-xs whitespace-nowrap overflow-x-auto border-t border-box-edge">
+                <div id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-xs whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
                     <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
                         <i class="las la-user-circle mr-1"></i>{{ customerName }}
                     </a>
@@ -154,7 +156,7 @@
                     </a>
                     <span class="shrink-0 font-semibold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsCurrency( order.total ) }}</span>
                 </div>
-                <div class="h-16 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
+                <div class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
                     <template v-for="button of (new Array(4)).fill()" v-if="Object.keys( cartButtons ).length === 0"> 
                         <div :class="takeRandomClass()" class="animate-pulse flex-shrink-0 w-1/4 flex items-center font-bold cursor-pointer justify-center  border-r  flex-auto">
                             <i class="mx-4 rounded-full bg-slate-300 h-5 w-5"></i>
@@ -253,7 +255,7 @@ export default {
     },
     computed: {
         selectedType() {
-            return this.order.type ? this.order.type.label : 'N/A';
+            return this.order.type ? this.order.type.label : __( 'N/A' );
         },
         isVisible() {
             return this.visibleSection === 'cart';
@@ -262,7 +264,7 @@ export default {
             return normalizePosLayout( this.options.ns_pos_layout ) === 'unified';
         },
         customerName() {
-            return this.order.customer ? `${this.order.customer.first_name || this.order.customer.last_name ? this.getFirstName() : this.getUserName() }` : 'N/A';
+            return this.order.customer ? `${this.order.customer.first_name || this.order.customer.last_name ? this.getFirstName() : this.getUserName() }` : __( 'N/A' );
         },
         couponName() {
             return __( 'Apply Coupon' );
@@ -407,6 +409,10 @@ export default {
 
         takeRandomClass() {
             return 'border-gray-500 bg-gray-400 text-white hover:bg-gray-500';
+        },
+
+        isIconifiedCartHeaderButton( component ) {
+            return Object.values( this.defaultCartHeaderButtons ).includes( component );
         },
 
         displayProductQuantity( product ) {
@@ -781,3 +787,19 @@ export default {
     }
 }
 </script>
+<style scoped>
+#cart-toolbox .pos-icon-only-button {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    max-width: 2.5rem;
+    flex-shrink: 0;
+}
+#cart-toolbox .pos-icon-only-button :deep(button) {
+    width: 2.5rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+}
+#cart-toolbox .pos-icon-only-button :deep(button > span) {
+    display: none !important;
+}
+</style>

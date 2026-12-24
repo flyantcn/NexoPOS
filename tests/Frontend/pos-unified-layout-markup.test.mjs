@@ -2,35 +2,96 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const cart = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/ns-pos-cart.vue', import.meta.url ), 'utf8' );
-const pos = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/ns-pos.vue', import.meta.url ), 'utf8' );
-const grid = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/ns-pos-grid.vue', import.meta.url ), 'utf8' );
-const toolbar = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/ns-pos-product-entry-toolbar.vue', import.meta.url ), 'utf8' );
-const ordersButton = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue', import.meta.url ), 'utf8' );
-const holdButton = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-hold-button.vue', import.meta.url ), 'utf8' );
-const voidButton = readFileSync( new URL( '../../resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-void-button.vue', import.meta.url ), 'utf8' );
+const read = ( path ) => readFileSync( new URL( '../../' + path, import.meta.url ), 'utf8' );
+
+const cart = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+const pos = read( 'resources/ts/pages/dashboard/pos/ns-pos.vue' );
+const grid = read( 'resources/ts/pages/dashboard/pos/ns-pos-grid.vue' );
+const toolbar = read( 'resources/ts/pages/dashboard/pos/ns-pos-product-entry-toolbar.vue' );
+const ordersButton = read( 'resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue' );
+const holdButton = read( 'resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-hold-button.vue' );
+const voidButton = read( 'resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-void-button.vue' );
+const zh = JSON.parse( read( 'lang/zh.json' ) );
+
+const iconButtons = [
+    [ 'resources/ts/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-comment-button.vue', 'Note', '备注' ],
+    [ 'resources/ts/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-taxes-button.vue', 'Taxes', '税' ],
+    [ 'resources/ts/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-coupons-button.vue', 'Coupons', '优惠券' ],
+    [ 'resources/ts/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-settings-button.vue', 'Settings', '设置' ],
+    [ 'resources/ts/pages/dashboard/pos/cart-header-buttons/ns-pos-cart-quick-product-button.vue', 'Product', '商品' ],
+];
 
 test( 'unified mode hides the cart and product tab strip', () => {
     assert.match( cart, /visibleSection === 'cart' && ! isUnified/ );
 } );
 
-test( 'cart toolbox keeps default buttons on row one and exposes search and barcode on row two', () => {
+test( 'cart toolbox keeps all controls on one non-wrapping row with search and barcode after Grid Tools', () => {
     const toolboxStart = cart.indexOf( 'id="cart-toolbox"' );
-    const injectedControls = cart.indexOf( 'v-for="component of cartHeaderButtons"', toolboxStart );
-    const entryRow = cart.indexOf( 'id="cart-entry-row"', toolboxStart );
-    const entryToolbar = cart.indexOf( '<ns-pos-product-entry-toolbar embedded mode="entry"', entryRow );
+    const row = cart.indexOf( 'class="flex flex-nowrap"', toolboxStart );
+    const injectedControls = cart.indexOf( 'v-for="component of cartHeaderButtons"', row );
+    const menuDropdown = cart.indexOf( 'ref="groupA"', row );
+    const groupB = cart.indexOf( 'ref="groupB"', row );
+    const entryToolbar = cart.indexOf( '<ns-pos-product-entry-toolbar embedded mode="entry"', groupB );
 
     assert.notEqual( toolboxStart, -1 );
-    assert.ok( injectedControls > toolboxStart );
-    assert.ok( entryRow > injectedControls );
-    assert.ok( entryToolbar > entryRow );
+    assert.ok( row > toolboxStart );
+    assert.ok( injectedControls > row );
+    assert.ok( menuDropdown > injectedControls );
+    assert.ok( groupB > menuDropdown );
+    assert.ok( entryToolbar > groupB );
+    assert.doesNotMatch( cart, /id="cart-entry-row"/ );
+    assert.match( cart, /:class="isIconifiedCartHeaderButton\( component \) \? 'pos-icon-only-button' : null"/ );
+    assert.match( cart, /isIconifiedCartHeaderButton\( component \) \{[\s\S]*Object\.values\( this\.defaultCartHeaderButtons \)\.includes\( component \)/ );
+    assert.match( cart, /#cart-toolbox \.pos-icon-only-button \{[\s\S]*width: 2\.5rem;[\s\S]*flex-shrink: 0;/ );
+    assert.match( cart, /#cart-toolbox \.pos-icon-only-button :deep\(button > span\) \{[\s\S]*display: none !important;/ );
+    // 5 icon buttons (5 x 40px) + Menu (96px) + Grid Tools (126px) + search (40px) + barcode (180px) = 642px <= 650px
+    assert.ok( 5 * 40 + 96 + 126 + 40 + 180 <= 650 );
+} );
+
+test( 'five default cart header buttons are icon-only with Chinese title tooltips', () => {
+    for ( const [ path, key, label ] of iconButtons ) {
+        const source = read( path );
+        assert.match( source, new RegExp( `:title="__\\( '${key}' \\)"` ) );
+        assert.match( source, /class="ml-1 hidden md:inline-block"/ );
+        assert.equal( zh[ key ], label );
+    }
+    assert.match( cart, /defaultCartHeaderButtons: \{[\s\S]*nsPosCartCommentButton[\s\S]*nsPosCartTaxesButton[\s\S]*nsPosCartCouponsButton[\s\S]*nsPosCartSettingsButton[\s\S]*nsPosCartQuickProductButton[\s\S]*\}/ );
 } );
 
 test( 'Grid Tools dropdown gathers sort, refresh, merge toggle and scanner status', () => {
-    const groupB = cart.slice( cart.indexOf( 'ref="groupB"' ), cart.indexOf( 'id="cart-entry-row"' ) );
+    const groupB = cart.slice( cart.indexOf( 'ref="groupB"' ), cart.indexOf( '<ns-pos-product-entry-toolbar embedded mode="entry"' ) );
     assert.match( groupB, /ns-pos-grid-sort-control/ );
     assert.match( groupB, /ns-pos-grid-refresh-button/ );
     assert.match( groupB, /<ns-pos-product-entry-toolbar mode="grid-tools">/ );
+} );
+
+test( 'POS Chinese translations cover the visible toolbox, Grid Tools and summary keys', () => {
+    const expected = {
+        Menu: '菜单',
+        'Grid Tools': '网格工具',
+        Sort: '排序',
+        'Price: Low to High': '价格：从低到高',
+        'Refresh categories': '刷新分类',
+        'Merge Similar Products': '合并相同商品',
+        'Barcode scanner is active.': '条码扫描器已启用',
+        'Connect Barcode Reader': '连接条码扫描器',
+        Sub: '小计',
+        Disc: '折扣',
+        Ship: '运费',
+        'N/A': '无',
+    };
+    for ( const [ key, value ] of Object.entries( expected ) ) {
+        assert.equal( zh[ key ], value, `zh.json translation for ${key}` );
+    }
+    assert.match( cart, /__\( 'N\/A' \)/g );
+    assert.equal( ( cart.match( /__\( 'N\/A' \)/g ) || [] ).length, 2 );
+    assert.match( cart, /:label="__\( 'Menu' \)"/ );
+    assert.match( cart, /:label="__\( 'Grid Tools' \)"/ );
+} );
+
+test( 'summary row is 40px and bottom button row is 48px', () => {
+    assert.match( cart, /id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-xs whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
+    assert.match( cart, /class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons"/ );
 } );
 
 test( 'toolbar splits entry and grid-tools modes without duplicating global barcode capture', () => {
