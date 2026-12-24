@@ -15,10 +15,8 @@ export default {
 }
 </script>
 <template>
-    <div class="ns-button default">
-        <button @click="openPendingOrdersPopup()" class="rounded shadow flex-shrink-0 h-12 flex items-center px-2 py-1 text-sm">
-            <i class="mr-1 text-xl lar la-hand-pointer"></i>
-            <span>{{ __( 'Orders' ) }}</span>
-        </button>
+    <div @click="openPendingOrdersPopup()" id="orders-button" class="flex-shrink-0 w-1/4 flex items-center font-bold cursor-pointer justify-center text-white border-r border-pos-button-edge bg-warning-secondary hover:bg-warning-tertiary flex-auto">
+        <i class="mr-2 text-2xl lg:text-xl las la-list-alt"></i>
+        <span class="text-lg hidden md:inline lg:text-2xl">{{ __( 'Orders' ) }}</span>
     </div>
 </template>

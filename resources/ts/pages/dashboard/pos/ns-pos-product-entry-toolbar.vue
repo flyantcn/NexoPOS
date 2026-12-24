@@ -1,5 +1,42 @@
 <template>
-	<div :class="embedded ? 'flex-auto min-w-64 border-0 rounded-none' : 'border rounded'"
+	<!-- 左侧顶部外露：搜索放大镜 + 条码输入框 -->
+	<div v-if="mode === 'entry'"
+		class="flex-auto min-w-0 flex overflow-hidden bg-input-background border-input-edge text-fontcolor">
+		<div class="ns-button">
+			<button :title="__('Search for products.')" @click="openSearchPopup()"
+				class="w-10 h-10 border-r border-input-edge outline-hidden hover:bg-input-button-hover">
+				<i class="las la-search"></i>
+			</button>
+		</div>
+		<input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
+			class="min-w-0 flex-auto max-w-[180px] bg-input-background text-fontcolor outline-hidden px-2 border border-input-edge" />
+	</div>
+	<!-- Grid Tools 下拉组：合并切换 + 扫码状态 -->
+	<div v-else-if="mode === 'grid-tools'" class="w-full flex flex-col text-fontcolor">
+		<button :title="__('Toggle merging similar products.')" @click="posToggleMerge()"
+			:class="settings.ns_pos_items_merge ? 'bg-input-button-active' : ''"
+			class="outline-hidden w-full h-10 flex items-center gap-2 px-2 hover:bg-input-button-hover">
+			<i class="las la-compress-arrows-alt"></i>
+			<span>{{ __('Merge Similar Products') }}</span>
+		</button>
+		<template v-if="options.ns_pos_barcode_reader_type === 'wireless'">
+			<div v-if="!settings.marketplace_connected" class="ns-button border-t border-input-edge text-error-secondary">
+				<button :title="__('Connect/Disconnect wireless barcode reader.')"
+					@click="inviteToMyNexoPOSConnexion()"
+					class="outline-hidden w-full h-10 flex items-center gap-2 px-2">
+					<i class="las la-exclamation-triangle text-lg"></i>
+					<span>{{ __('Connect Barcode Reader') }}</span>
+				</button>
+			</div>
+			<ns-pos-grid-wireless-barcode v-else></ns-pos-grid-wireless-barcode>
+		</template>
+		<div v-else class="w-full h-10 flex items-center gap-2 px-2 border-t border-input-edge bg-input-button-active">
+			<i class="las la-barcode"></i>
+			<span>{{ __('Barcode scanner is active.') }}</span>
+		</div>
+	</div>
+	<!-- 兼容旧用法 -->
+	<div v-else :class="embedded ? 'flex-auto min-w-64 border-0 rounded-none' : 'border rounded'"
 		class="flex overflow-hidden bg-input-background border-input-edge text-fontcolor">
 		<div class="ns-button">
 			<button :title="__('Search for products.')" @click="openSearchPopup()"
@@ -55,7 +92,8 @@ export default {
 	name: 'ns-pos-product-entry-toolbar',
 	props: {
 		embedded: { type: Boolean, default: false },
-		showPinnedProducts: { type: Boolean, default: false }
+		showPinnedProducts: { type: Boolean, default: false },
+		mode: { type: String, default: 'full' }
 	},
 	components: { 'ns-pos-grid-wireless-barcode': NsPosGridWirelessBarcode },
 	data() {
@@ -90,28 +128,32 @@ export default {
 		});
 		// Capture barcode-scanner keystrokes globally so the barcode field never
 		// needs focus (and therefore never pops up the on-screen keyboard).
-		document.addEventListener('keydown', this.onGlobalKeydown, true);
-		nsHooks.addAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar', () => {
-			POS.wirelessBarcodeState.update({ barcode: '' });
-		});
-		for (const shortcut in nsShortcuts) {
-			if (shortcut === 'ns_pos_keyboard_quick_search') {
-				nsHotPress
-					.create('search-popup')
-					.whenNotVisible(['.is-popup', '#product-search'])
-					.whenPressed(nsShortcuts[shortcut] !== null ? nsShortcuts[shortcut].join('+') : null, (event) => {
-						event.preventDefault();
-						this.openSearchPopup();
-					});
-			}
-			if (shortcut === 'ns_pos_keyboard_toggle_merge') {
-				nsHotPress
-					.create('toggle-merge')
-					.whenNotVisible(['.is-popup'])
-					.whenPressed(nsShortcuts[shortcut] !== null ? nsShortcuts[shortcut].join('+') : null, (event) => {
-						event.preventDefault();
-						this.posToggleMerge();
-					});
+		// Only the entry/full instance owns the global listener; the Grid Tools
+		// instance is purely presentational and must not duplicate capture.
+		if (this.mode !== 'grid-tools') {
+			document.addEventListener('keydown', this.onGlobalKeydown, true);
+			nsHooks.addAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar', () => {
+				POS.wirelessBarcodeState.update({ barcode: '' });
+			});
+			for (const shortcut in nsShortcuts) {
+				if (shortcut === 'ns_pos_keyboard_quick_search') {
+					nsHotPress
+						.create('search-popup')
+						.whenNotVisible(['.is-popup', '#product-search'])
+						.whenPressed(nsShortcuts[shortcut] !== null ? nsShortcuts[shortcut].join('+') : null, (event) => {
+							event.preventDefault();
+							this.openSearchPopup();
+						});
+				}
+				if (shortcut === 'ns_pos_keyboard_toggle_merge') {
+					nsHotPress
+						.create('toggle-merge')
+						.whenNotVisible(['.is-popup'])
+						.whenPressed(nsShortcuts[shortcut] !== null ? nsShortcuts[shortcut].join('+') : null, (event) => {
+							event.preventDefault();
+							this.posToggleMerge();
+						});
+				}
 			}
 		}
 	},
@@ -119,12 +161,14 @@ export default {
 		this.settingsSubscriber?.unsubscribe();
 		this.optionsSubscriber?.unsubscribe();
 		this.wirelessStateSubscriber?.unsubscribe();
-		document.removeEventListener('keydown', this.onGlobalKeydown, true);
 		clearTimeout(this.scanResetTimeout);
 		clearTimeout(this.searchTimeout);
-		nsHooks.removeAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar');
-		nsHotPress.destroy('search-popup');
-		nsHotPress.destroy('toggle-merge');
+		if (this.mode !== 'grid-tools') {
+			document.removeEventListener('keydown', this.onGlobalKeydown, true);
+			nsHooks.removeAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar');
+			nsHotPress.destroy('search-popup');
+			nsHotPress.destroy('toggle-merge');
+		}
 	},
 	methods: {
 		__,

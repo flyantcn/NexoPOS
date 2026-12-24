@@ -14,11 +14,6 @@
                 <div id="cart-toolbox" class="w-full p-2 border-b">
                     <div class="border rounded overflow-hidden">
                         <div class="flex flex-wrap">
-                            <ns-pos-product-entry-toolbar
-                                v-if="isUnified"
-                                embedded
-                                :show-pinned-products="options.ns_pos_enable_pinned_products"
-                            ></ns-pos-product-entry-toolbar>
                             <template v-for="component of cartHeaderButtons" :key="component">
                                 <component :is="component" :order="order" :settings="settings" :options="options"></component>
                             </template>
@@ -30,7 +25,7 @@
                                     </div>
                                 </template>
                             </ns-pos-dropdown>
-                            <!-- 阶段 1：组 B 收纳右侧分类区辅助控件（排序/刷新），搜索与扫码输入保持原位可见 -->
+                            <!-- 组 B：排序/刷新/合并切换/扫码状态 -->
                             <ns-pos-dropdown ref="groupB" :label="__( 'Grid Tools' )" icon="las la-sliders-h">
                                 <template #default="{ close }">
                                     <div @change="close">
@@ -39,8 +34,15 @@
                                     <div @click="close">
                                         <ns-pos-grid-refresh-button></ns-pos-grid-refresh-button>
                                     </div>
+                                    <div @click="close">
+                                        <ns-pos-product-entry-toolbar mode="grid-tools"></ns-pos-product-entry-toolbar>
+                                    </div>
                                 </template>
                             </ns-pos-dropdown>
+                        </div>
+                        <!-- 第二行：搜索放大镜与条码输入框保持外露，不挤占第一行按钮 -->
+                        <div id="cart-entry-row" class="flex items-center border-t border-box-edge">
+                            <ns-pos-product-entry-toolbar embedded mode="entry"></ns-pos-product-entry-toolbar>
                         </div>
                     </div>
                 </div>

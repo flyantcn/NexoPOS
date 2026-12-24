@@ -10,9 +10,6 @@
             </div>
         </div>
         <div id="grid-container" class="rounded shadow  overflow-hidden flex-auto flex flex-col">
-            <div id="grid-header" class="p-2 border-b flex items-center gap-2">
-                <ns-pos-product-entry-toolbar></ns-pos-product-entry-toolbar>
-            </div>
             <div style="height: 0px">
                 <div v-if="isLoading" class="fade-in-entrance ns-loader">
                     <div class="bar"></div>
@@ -144,7 +141,6 @@ import nsPosSearchProductVue from '~/popups/ns-pos-search-product.vue';
 import { __ } from '~/libraries/lang';
 import { nsCurrency, nsRawCurrency } from '~/filters/currency';
 import NsPosGridWirelessBarcode from './ns-pos-grid-wireless-barcode.vue';
-import NsPosProductEntryToolbar from './ns-pos-product-entry-toolbar.vue';
 import { ProductUnitPromise } from './queues/products/product-unit';
 
 declare const nsNotice, nsEvent;
@@ -204,7 +200,6 @@ export default {
     },
     components: {
         'ns-pos-grid-wireless-barcode': NsPosGridWirelessBarcode,
-        'ns-pos-product-entry-toolbar': NsPosProductEntryToolbar,
     },
     watch: {
         options: {
