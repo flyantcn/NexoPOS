@@ -1483,7 +1483,7 @@ export class POS {
          * as if we listen to cart update by subscribing,
          * that will create a loop (huge performance issue).
          */
-        this.refreshCart();
+        return this.refreshCart();
     }
 
     /**

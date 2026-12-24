@@ -35,6 +35,7 @@
                         <template v-slot:numpad-footer>
                             <div
                             @click="makeFullPayment()"
+                            :class="isPaying ? 'opacity-50 pointer-events-none' : ''"
                             class="hover:bg-success-tertiary col-span-3 bg-success-secondary text-2xl text-white border border-success-secondary h-16 flex items-center justify-center cursor-pointer">
                             {{ __( 'Full Payment' ) }}</div>
                         </template>
@@ -65,8 +66,9 @@
 </template>
 <script>
 import nsNumpad from "~/components/ns-numpad.vue";
+import { Popup } from '~/libraries/popup';
+import nsPosDiscountPopupVue from '~/popups/ns-pos-discount-popup.vue';
 import { nsSnackBar } from '~/bootstrap';
-import nsPosConfirmPopupVue from '~/popups/ns-pos-confirm-popup.vue';
 import { __ } from '~/libraries/lang';
 import { nsCurrency } from '~/filters/currency';
 
@@ -79,13 +81,30 @@ export default {
     data() {
         return {
             subscription: null,
+            settingsSubscription: null,
+            settings: {},
             screenValue: 0,
             order: null,
+            isPaying: false,
         }
     },
     methods: {
         __,
         nsCurrency,
+        toggleDiscount() {
+            if ( this.settings.cart_discount !== undefined && this.settings.cart_discount === true ) {
+                Popup.show( nsPosDiscountPopupVue, {
+                    reference : this.order,
+                    type : 'cart',
+                    onSubmit : async ( response ) => {
+                        await POS.updateCart( this.order, response );
+                        POS.computePaid();
+                    }
+                });
+            } else {
+                return nsSnackBar.error( __( `You're not allowed to add a discount on the cart.` ) );
+            }
+        },
         handleChange( event ) {
             this.screenValue    =   event;
         },
@@ -94,18 +113,21 @@ export default {
             const payments  =   this.order.payments;
 
             if ( value <= 0 ) {
-                return nsSnackBar.error( __( 'Please provide a valid payment amount.' ) );
+                nsSnackBar.error( __( 'Please provide a valid payment amount.' ) );
+                return false;
             }
 
             if ( payments.filter( p => p.identifier === 'account-payment' ).length > 0 ) {
-                return nsSnackBar.error( __( 'The customer account can only be used once per order. Consider deleting the previously used payment.' ) );
+                nsSnackBar.error( __( 'The customer account can only be used once per order. Consider deleting the previously used payment.' ) );
+                return false;
             }
 
             if ( value > this.order.customer.account_amount ) {
-                return nsSnackBar.error( __( 'Not enough funds to add {amount} as a payment. Available balance {balance}.' )
+                nsSnackBar.error( __( 'Not enough funds to add {amount} as a payment. Available balance {balance}.' )
                     .replace( '{amount}', nsCurrency( value ) ) 
                     .replace( '{balance}', nsCurrency( this.order.customer.account_amount ) ) 
                 );
+                return false;
             }
 
             POS.addPayment({
@@ -119,35 +141,48 @@ export default {
             this.order.customer.account_amount  -=  value;
             
             POS.selectCustomer( this.order.customer );
+
+            return true;
         },
         proceedFullPayment() {
-            const payments  =   this.order.payments;
-
-            if ( payments.filter( p => p.identifier === 'account-payment' ).length > 0 ) {
-                return nsSnackBar.error( __( 'The customer account can only be used once per order. Consider deleting the previously used payment.' ) );
+            if ( this.isPaying ) {
+                return;
             }
 
-            this.proceedAddingPayment( this.order.total );
+            /**
+             * Should the order already be fully tendered, we only submit.
+             */
+            if ( this.order.tendered >= this.order.total ) {
+                this.isPaying   =   true;
+                this.$emit( 'submit' );
+                return;
+            }
+
+            this.isPaying   =   true;
+
+            if ( this.proceedAddingPayment( this.order.total - this.order.tendered ) === false ) {
+                this.isPaying   =   false;
+                return;
+            }
 
             this.$emit( 'submit' );
         },
         makeFullPayment() {
-            Popup.show( nsPosConfirmPopupVue, {
-                title: __( 'Confirm Full Payment' ),
-                message: __( 'You\'re about to use {amount} from the customer account to make a payment. Would you like to proceed ?' ).replace( '{amount}', nsCurrency( this.order.total ) ),
-                onAction: ( action ) => {
-                    if ( action ) {
-                        this.proceedFullPayment();
-                    }
-                }
-            });
+            this.proceedFullPayment();
         },
     },
     mounted() {
         this.subscription   =   POS.order.subscribe( order => this.order = order );
+        this.settingsSubscription   =   POS.settings.subscribe( settings => this.settings = settings );
+
+        nsHooks.addAction( 'ns-pos-payment-submit-settled', 'account-payment-submit-guard', () => {
+            this.isPaying  =   false;
+        });
     },
     unmounted() {
+        nsHooks.removeAction( 'ns-pos-payment-submit-settled', 'account-payment-submit-guard' );
         this.subscription.unsubscribe();
+        this.settingsSubscription.unsubscribe();
     }
 }
 </script>

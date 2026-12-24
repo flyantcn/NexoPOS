@@ -1,0 +1,345 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const readSource = ( relative ) => readFileSync( new URL( relative, import.meta.url ), 'utf8' );
+
+const popupSource = readSource( '../../resources/ts/popups/ns-pos-payment-popup.vue' );
+const sampleSource = readSource( '../../resources/ts/pages/dashboard/pos/payments/sample-payment.vue' );
+const accountSource = readSource( '../../resources/ts/pages/dashboard/pos/payments/account-payment.vue' );
+const posInitSource = readSource( '../../resources/ts/pos-init.ts' );
+const cartSource = readSource( '../../resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+const posRootSource = readSource( '../../resources/ts/pages/dashboard/pos/ns-pos.vue' );
+
+function loadOptions( source ) {
+    const script = source.match( /<script[^>]*>([\s\S]*?)<\/script>/ )[ 1 ];
+    const sandbox = {
+        __: ( value ) => value,
+        nsCurrency: ( value ) => String( value ),
+        nsSnackBar: { error: () => {}, success: () => {}, info: () => {} },
+        Popup: { show: () => {} },
+        nsPosDiscountPopupVue: { name: 'ns-pos-discount-popup' },
+        nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
+        nsPosLoadingPopupVue: { name: 'ns-pos-loading-popup' },
+        nsSelectPopupVue: { name: 'ns-select-popup' },
+        nsNumpad: { name: 'ns-numpad' },
+        resolveIfQueued: () => {},
+        ns: { currency: { ns_currency_precision: '2' } },
+        nsShortcuts: { ns_pos_amount_shortcut: null },
+        nsHotPress: { create: () => ({ whenVisible: () => ({ whenPressed: () => {} }) }), destroy: () => {} },
+        shallowRef: ( value ) => value,
+        ref: ( value ) => value,
+        POS: {},
+        nsHooks: {},
+        console,
+        Promise,
+    };
+    const code = script
+        .replace( /^\s*import .*?;\s*$/gm, '' )
+        .replace( /export default\s*/, 'globalThis.__component = ' )
+        .replace( /declare const .*?;/g, '' )
+        .replace( /:\s*HttpStatusResponse/g, '' );
+    vm.runInNewContext( code, sandbox );
+    return { component: sandbox.__component, sandbox };
+}
+
+function createInstance( options, extra = {} ) {
+    const instance = {
+        ...options.data(),
+        ...extra,
+        emitted: [],
+        $emit( event, ...args ) {
+            this.emitted.push( { event, args } );
+        },
+    };
+    for ( const [ name, method ] of Object.entries( options.methods || {} ) ) {
+        instance[ name ] = method.bind( instance );
+    }
+    for ( const lifecycle of [ 'mounted', 'unmounted', 'beforeDestroy' ] ) {
+        if ( typeof options[ lifecycle ] === 'function' ) {
+            instance[ lifecycle ] = options[ lifecycle ].bind( instance );
+        }
+    }
+    for ( const [ name, getter ] of Object.entries( options.computed || {} ) ) {
+        Object.defineProperty( instance, name, {
+            get: () => getter.call( instance ),
+            configurable: true,
+        } );
+    }
+    return instance;
+}
+
+function makePOS( order, { cartDiscount = true } = {} ) {
+    const hooks = {};
+    const pos = {
+        order: {
+            getValue: () => order,
+            next: ( next ) => { order = next; },
+            subscribe: ( callback ) => {
+                callback( order );
+                return { unsubscribe: () => {} };
+            },
+        },
+        settings: {
+            getValue: () => ( { cart_discount: cartDiscount } ),
+            next: () => {},
+            subscribe: ( callback ) => {
+                callback( { cart_discount: cartDiscount } );
+                return { unsubscribe: () => {} };
+            },
+        },
+        paymentsType: { subscribe: () => ( { unsubscribe: () => {} } ) },
+        selectedPaymentType: {
+            next: () => {},
+            subscribe: () => ( { unsubscribe: () => {} } ),
+        },
+        _isSubmitting: false,
+        addPayment( payment ) {
+            order.payments.push( payment );
+            this.computePaid();
+            return true;
+        },
+        removePayment( payment ) {
+            order.payments.splice( order.payments.indexOf( payment ), 1 );
+            this.computePaid();
+        },
+        computePaid() {
+            order.tendered = order.payments.reduce( ( sum, payment ) => sum + payment.value, 0 );
+            order.payment_status = order.tendered >= order.total ? 'paid' : ( order.tendered > 0 ? 'partially_paid' : 'unpaid' );
+            order.change = order.tendered - order.total;
+            this.order.next( order );
+        },
+        setPaymentActive: ( payment ) => {
+            pos.selectedPaymentType.lastCalled = payment.identifier;
+        },
+        updateCart: async ( current, update ) => {
+            Object.assign( current, update );
+            if ( current.discount_type === 'percentage' ) {
+                current.discount = ( current.discount_percentage * current.subtotal ) / 100;
+            }
+            current.total = current.subtotal - current.discount;
+            pos.computePaid();
+            return Promise.resolve();
+        },
+        selectCustomer: () => {},
+        submitOrder() {
+            if ( this._isSubmitting ) {
+                return Promise.reject( { message: 'An order is currently being processed.' } );
+            }
+            this._isSubmitting = true;
+            return Promise.resolve( { message: 'The order has been placed.', data: { order } } );
+        },
+    };
+    const nsHooks = {
+        addAction( tag, name, callback ) {
+            hooks[ `${ tag }:${ name }` ] = callback;
+        },
+        removeAction( tag, name ) {
+            delete hooks[ `${ tag }:${ name }` ];
+        },
+        doAction( tag ) {
+            for ( const key of Object.keys( hooks ) ) {
+                if ( key.startsWith( `${ tag }:` ) ) {
+                    hooks[ key ]();
+                }
+            }
+        },
+        hooks,
+    };
+    return { pos, nsHooks, getOrder: () => order };
+}
+
+test( 'sample-payment Full Payment has no confirmation popup and guards repeated clicks', () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    assert.doesNotMatch( sampleSource, /nsPosConfirmPopupVue/ );
+
+    const { pos, nsHooks, getOrder } = makePOS( { total: 100, tendered: 0, change: 0, discount: 0, payments: [] } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+
+    const instance = createInstance( component, { label: 'Cash', identifier: 'cash-payment' } );
+    instance.mounted();
+
+    instance.makeFullPayment();
+    instance.makeFullPayment();
+    instance.makeFullPayment();
+    nsHooks.doAction( 'ns-pos-payment-submit-settled' );
+
+    assert.equal( getOrder().payments.length, 1 );
+    assert.equal( getOrder().payments[ 0 ].value, 100 );
+    assert.equal( getOrder().payments[ 0 ].identifier, 'cash-payment' );
+    assert.equal( getOrder().tendered, 100 );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 1 );
+    assert.equal( sandbox.Popup.showCalls, undefined );
+    instance.unmounted();
+} );
+
+test( 'sample-payment skips top-up payment when the order is already fully tendered', () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    const { pos, nsHooks, getOrder } = makePOS( {
+        total: 100,
+        tendered: 100,
+        change: 0,
+        discount: 0,
+        payments: [ { identifier: 'cash-payment', value: 100 } ],
+    } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+
+    const instance = createInstance( component, { label: 'Cash', identifier: 'cash-payment' } );
+    instance.mounted();
+    instance.makeFullPayment();
+
+    assert.equal( getOrder().payments.length, 1 );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 1 );
+    instance.unmounted();
+} );
+
+test( 'account-payment Full Payment removes confirmation and debits the account once on double click', () => {
+    const { component, sandbox } = loadOptions( accountSource );
+    assert.doesNotMatch( accountSource, /nsPosConfirmPopupVue/ );
+    assert.match( accountSource, /toggleDiscount\(\)/ );
+
+    const { pos, nsHooks, getOrder } = makePOS( {
+        total: 80,
+        tendered: 0,
+        change: 0,
+        discount: 0,
+        payments: [],
+        customer: { account_amount: 200 },
+    } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    sandbox.nsSnackBar = { error: ( message ) => { sandbox.lastError = message; }, success: () => {} };
+
+    const instance = createInstance( component, { label: 'Customer Account', identifier: 'account-payment' } );
+    instance.mounted();
+    instance.makeFullPayment();
+    instance.makeFullPayment();
+    nsHooks.doAction( 'ns-pos-payment-submit-settled' );
+
+    assert.equal( getOrder().payments.length, 1 );
+    assert.equal( getOrder().payments[ 0 ].value, 80 );
+    assert.equal( getOrder().customer.account_amount, 120 );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 1 );
+    instance.unmounted();
+} );
+
+test( 'payment popup discount recomputes total, paid and remaining consistently', async () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    const { pos, nsHooks, getOrder } = makePOS( {
+        total: 100,
+        subtotal: 100,
+        tendered: 0,
+        change: 0,
+        discount: 0,
+        discount_type: 'flat',
+        payments: [],
+    } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+
+    let discountSubmitted = null;
+    sandbox.Popup.show = ( popup, params ) => {
+        assert.equal( popup.name, 'ns-pos-discount-popup' );
+        discountSubmitted = params.onSubmit;
+    };
+
+    const instance = createInstance( component, { label: 'Cash', identifier: 'cash-payment' } );
+    instance.mounted();
+    instance.toggleDiscount();
+
+    assert.ok( discountSubmitted );
+    await discountSubmitted( { discount_type: 'flat', discount: 15 } );
+
+    assert.equal( getOrder().discount, 15 );
+    assert.equal( getOrder().total, 85 );
+    assert.equal( getOrder().tendered, 0 );
+    assert.equal( getOrder().change, -85 );
+
+    instance.makeFullPayment();
+    assert.equal( getOrder().payments[ 0 ].value, 85 );
+    assert.equal( getOrder().tendered, 85 );
+    assert.equal( getOrder().change, 0 );
+    assert.equal( getOrder().payment_status, 'paid' );
+    instance.unmounted();
+} );
+
+test( 'payment popup discount respects settings.cart_discount switch', () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    const { pos, nsHooks } = makePOS( { total: 100, tendered: 0, payments: [] }, { cartDiscount: false } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    let popupShown = false;
+    let errorShown = false;
+    sandbox.Popup.show = () => { popupShown = true; };
+    sandbox.nsSnackBar = { error: () => { errorShown = true; } };
+
+    const instance = createInstance( component );
+    instance.mounted();
+    instance.toggleDiscount();
+
+    assert.equal( popupShown, false );
+    assert.equal( errorShown, true );
+} );
+
+test( 'Payment List exposes Add Payment, live totals, and returns to list after adding a payment', async () => {
+    assert.match( popupSource, /@click="addAnotherPayment\(\)"/ );
+    assert.match( popupSource, /id="payment-summary"/ );
+    assert.match( popupSource, /\{\{ __\( 'Remaining' \) \}\}/ );
+    assert.match( popupSource, /v-if="order\.tendered >= order\.total" @click="submitOrder\(\)"/ );
+    assert.match( popupSource, /submiAsUnpaid\(\)/ );
+
+    const { component, sandbox } = loadOptions( popupSource );
+    const order = { total: 100, tendered: 0, change: 0, payments: [] };
+    const { pos, nsHooks } = makePOS( order );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    sandbox.nsSnackBar = { error: () => {} };
+
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        showPayment: true,
+        paymentsType: [ { identifier: 'cash-payment', label: 'Cash' }, { identifier: 'bank-payment', label: 'Bank' } ],
+        activePayment: { identifier: 'cash-payment', label: 'Cash' },
+    } );
+
+    let gatewayPopup = null;
+    sandbox.Popup.show = ( popup, params ) => {
+        gatewayPopup = { popup, params };
+    };
+    instance.mounted();
+
+    instance.addAnotherPayment();
+    assert.equal( instance.pendingReturnToList, true );
+    assert.equal( gatewayPopup.popup.name, 'ns-select-popup' );
+
+    gatewayPopup.params.resolve( 'bank-payment' );
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( instance.showPayment, false );
+    assert.equal( pos.selectedPaymentType.lastCalled, 'bank-payment' );
+
+    pos.addPayment( { identifier: 'bank-payment', value: 40 } );
+    component.watch[ 'order.payments.length' ].call( instance, order.payments.length );
+    assert.equal( instance.showPayment, true );
+    assert.equal( instance.remainingAmount, 60 );
+    assert.equal( order.tendered, 40 );
+
+    pos.addPayment( { identifier: 'cash-payment', value: 60 } );
+    component.watch[ 'order.payments.length' ].call( instance, order.payments.length );
+    assert.equal( order.tendered, 100 );
+    assert.equal( order.payment_status, 'paid' );
+    assert.equal( instance.remainingAmount, 0 );
+    instance.unmounted();
+} );
+
+test( 'POS.header keeps conditional nsPosCashRegister in the Menu dropdown group', () => {
+    assert.match( posInitSource, /if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)[\s\S]*?data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
+    assert.match( posInitSource, /data\.defaultButtonKeys = Object\.keys\( data\.buttons \);[\s\S]*?if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)/ );
+    assert.match( cartSource, /<ns-pos-dropdown ref="groupA" :label="__\( 'Menu' \)"/ );
+    assert.match( cartSource, /headerButtons\(\)[\s\S]*?\.filter\( key => defaults\.includes\( key \) \)/ );
+    assert.match( posRootSource, /extraButtons\(\)[\s\S]*?\.filter\( key => ! defaults\.includes\( key \) \)/ );
+    assert.match( posInitSource, /updateCart\(current, update\)[\s\S]*?return this\.refreshCart\(\);/ );
+} );

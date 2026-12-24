@@ -30,12 +30,27 @@ export default {
             orderSubscription: null,
             currentPaymentComponent: null,
             activePaymentSubscription: null,
+            pendingReturnToList: false,
+            paymentsCountBeforeAdd: 0,
         } 
     },
     computed: {
         expectedPayment() {
             const minimalPaymentPercent     =   this.order.customer.group.minimal_credit_payment;
             return ( this.order.total * minimalPaymentPercent ) / 100;
+        },
+        remainingAmount() {
+            return this.order.total - this.order.tendered;
+        }
+    },
+    watch: {
+        'order.payments.length'( current ) {
+            if ( this.pendingReturnToList && current > this.paymentsCountBeforeAdd ) {
+                this.pendingReturnToList    =   false;
+                this.showPayment            =   true;
+            }
+
+            this.paymentsCountBeforeAdd     =   current;
         }
     },
     mounted() {
@@ -108,10 +123,27 @@ export default {
                     })
                 });
 
-                this.select( this.paymentsType.filter( p => p.identifier === result[0].value )[0] );
+                const identifier    =   Array.isArray( result )
+                    ? ( result[0]?.value ?? result[0] )
+                    : result;
+                const payment       =   this.paymentsType.filter( p => p.identifier === identifier )[0];
+
+                if ( payment ) {
+                    this.select( payment );
+                }
             } catch( exception ) {
                 // not necessary to throw an error.
             }
+        },
+        async addAnotherPayment() {
+            if ( this.paymentsType.length === 0 ) {
+                return nsSnackBar.error( __( 'Unable to proceed. No payment gateway is available.' ) );
+            }
+
+            this.paymentsCountBeforeAdd  =   this.order.payments.length;
+            this.pendingReturnToList     =   true;
+
+            await this.selectPayment();
         },
         select( payment ) {
             this.showPayment    =   false;
@@ -192,6 +224,8 @@ export default {
                     // close spinner
                     popup.close();
 
+                    nsHooks.doAction( 'ns-pos-payment-submit-settled', result );
+
                     nsSnackBar.success( result.message );
 
                     POS.printOrderReceipt( result.data.order, 'silent' );
@@ -201,6 +235,8 @@ export default {
                 }, ( error ) => {
                     // close loading popup
                     popup.close();
+
+                    nsHooks.doAction( 'ns-pos-payment-submit-settled', error );
 
                     if ( error !== false ) {
                         // show error message
@@ -258,12 +294,31 @@ export default {
                         </div>
                     </div>
                     <div class="flex flex-auto ns-payment-wrapper overflow-y-auto p-2 flex-col" v-if="showPayment">
-                        <h3 class="text-center font-bold py-2">{{ __( 'List Of Payments' ) }}</h3>
+                        <div class="flex items-center justify-between py-2">
+                            <h3 class="font-bold">{{ __( 'List Of Payments' ) }}</h3>
+                            <ns-button type="info" @click="addAnotherPayment()">
+                                <span><i class="las la-plus-circle"></i> {{ __( 'Add Payment' ) }}</span>
+                            </ns-button>
+                        </div>
+                        <div id="payment-summary" class="grid grid-cols-3 gap-2 mb-2 text-center">
+                            <div class="border p-2 elevation-surface">
+                                <div class="text-xs">{{ __( 'Total Due' ) }}</div>
+                                <div class="font-bold">{{ nsCurrency( order.total ) }}</div>
+                            </div>
+                            <div class="border p-2 elevation-surface success">
+                                <div class="text-xs">{{ __( 'Paid' ) }}</div>
+                                <div class="font-bold">{{ nsCurrency( order.tendered ) }}</div>
+                            </div>
+                            <div class="border p-2 elevation-surface warning">
+                                <div class="text-xs">{{ __( 'Remaining' ) }}</div>
+                                <div class="font-bold">{{ nsCurrency( remainingAmount > 0 ? remainingAmount : 0 ) }}</div>
+                            </div>
+                        </div>
                         <ul class="flex-auto">
                             <li v-if="order.payments.length === 0" class="p-2 flex justify-center mb-2 items-center">
                                 <h3 class="font-semibold">{{ __( 'No Payment added.' ) }}</h3>
                             </li>
-                            <li :key="index" v-for="(payment,index) of order.payments" class="p-2 flex justify-between mb-2 items-center">
+                            <li :key="index" v-for="(payment,index) of order.payments" class="p-2 flex justify-between mb-2 items-center border-b">
                                 <span>{{ getPaymentLabel( payment ) }}</span>
                                 <div class="flex items-center">
                                     <span>{{ nsCurrency( payment.value ) }}</span>

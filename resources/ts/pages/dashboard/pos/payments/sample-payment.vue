@@ -39,6 +39,7 @@
                         </div>
                         <div
                             @click="makeFullPayment()"
+                            :class="isPaying ? 'opacity-50 pointer-events-none' : ''"
                             class="hover:bg-green-500 col-span-3 bg-success-secondary border-success-tertiary text-2xl text-white border h-16 flex items-center justify-center cursor-pointer">
                             {{ __( 'Full Payment' ) }}</div>
                     </div>
@@ -60,7 +61,6 @@
 <script>
 import { Popup } from '~/libraries/popup';
 import nsPosDiscountPopupVue from '~/popups/ns-pos-discount-popup.vue';
-import nsPosConfirmPopupVue from '~/popups/ns-pos-confirm-popup.vue';
 import { __ } from '~/libraries/lang';
 import { nsSnackBar } from '~/bootstrap';
 import { nsCurrency } from '~/filters/currency';
@@ -83,6 +83,7 @@ export default {
             cursor: parseInt( ns.currency.ns_currency_precision ),
             orderSubscription: null,
             allSelected: true,
+            isPaying: false,
             keys: [
                 ...([7,8,9].map( key => ({ identifier: key, value: key }))),
                 ...([4,5,6].map( key => ({ identifier: key, value: key }))),
@@ -139,6 +140,10 @@ export default {
                     this.inputValue({ identifier: 'next' });
                 }
             })
+
+        nsHooks.addAction( 'ns-pos-payment-submit-settled', 'sample-payment-submit-guard', () => {
+            this.isPaying  =   false;
+        });
     },
     beforeDestroy() {
         nsHotPress.destroy( 'numpad-keys' );
@@ -146,7 +151,9 @@ export default {
         nsHotPress.destroy( 'numpad-save' );
     },
     unmounted() {
+        nsHooks.removeAction( 'ns-pos-payment-submit-settled', 'sample-payment-submit-guard' );
         this.orderSubscription.unsubscribe();
+        this.settingsSubscription.unsubscribe();
     },
     methods: {
         __,
@@ -156,8 +163,9 @@ export default {
                 Popup.show( nsPosDiscountPopupVue, {
                     reference : this.order,
                     type : 'cart',
-                    onSubmit : ( response ) => {
-                        POS.updateCart( this.order, response );
+                    onSubmit : async ( response ) => {
+                        await POS.updateCart( this.order, response );
+                        POS.computePaid();
                     }
                 });
             } else {
@@ -165,35 +173,34 @@ export default {
             }
         },
         makeFullPayment() {
+            if ( this.isPaying ) {
+                return;
+            }
+
             const order     =   POS.order.getValue();
-            Popup.show( nsPosConfirmPopupVue, {
-                title: __( 'Confirm Full Payment' ),
-                message: __( 'A full payment will be made using {paymentType} for {total}' )
-                    .replace( '{paymentType}', this.label )
-                    .replace( '{total}', nsCurrency( this.order.total ) ),
-                onAction: ( action ) => {
-                    if ( action ) {
-                        const order     =   POS.order.getValue();
 
-                        /**
-                         * to avoid inputing
-                         * new amount when first payment fails.
-                         */
-                        if ( order.tendered < order.total ) {
-                            POS.addPayment({
-                                value: this.order.total - order.tendered,
-                                identifier: this.identifier,
-                                selected: false,
-                                label: this.label,
-                                readonly: false,
-                            });
-                        }
+            /**
+             * Prevent double submission: the first click sets the guard
+             * before adding a payment and submitting the order. The second
+             * click exits immediately, avoiding a doubled payment.
+             */
+            this.isPaying   =   true;
 
-                        this.$emit( 'submit' );
-                        this.backValue     =   '0';
-                    }
-                }
-            })
+            /**
+             * Should the order already be fully tendered, we only submit.
+             */
+            if ( order.tendered < order.total ) {
+                POS.addPayment({
+                    value: order.total - order.tendered,
+                    identifier: this.identifier,
+                    selected: false,
+                    label: this.label,
+                    readonly: false,
+                });
+            }
+
+            this.$emit( 'submit' );
+            this.backValue     =   '0';
         },
         increaseBy( key ) {
             let number    =   parseInt(
