@@ -25,6 +25,7 @@
       <directory suffix="DashboardMultiStoreMenuVisibilityTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="ProductCategoryTemplateTest.php">../modules/NsMultiStore/Tests/Feature</directory>
       <directory suffix="PosCombinedPaymentTest.php">./Feature</directory>
+      <directory suffix="PosPendingOrderEnhancementTest.php">./Feature</directory>
     </testsuite>
   </testsuites>
   <php>

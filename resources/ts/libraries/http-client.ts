@@ -31,6 +31,10 @@ export class HttpClient {
         return this._request( 'put', url, data, config );
     }
 
+    patch( url, data , config = {} ) {
+        return this._request( 'patch', url, data, config );
+    }
+
     get response() {
         return this._lastRequestData;
     }

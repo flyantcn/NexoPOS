@@ -2223,6 +2223,121 @@ class OrdersService
     }
 
     /**
+     * Update only the editable metadata of an existing order.
+     *
+     * Unlike create(), this never rebuilds products, payments or totals.
+     */
+    public function updateOrderDetails( Order $order, array $fields ): array
+    {
+        $updates = [];
+
+        foreach ( [ 'title', 'note' ] as $attribute ) {
+            if ( array_key_exists( $attribute, $fields ) ) {
+                $value = $fields[ $attribute ];
+
+                if ( $value !== null && ! is_string( $value ) ) {
+                    throw new NotAllowedException( sprintf( __( 'The %s provided is not valid.' ), $attribute ) );
+                }
+
+                $updates[ $attribute ] = $value;
+            }
+        }
+
+        if ( empty( $updates ) ) {
+            throw new NotAllowedException( __( 'No editable detail has been provided.' ) );
+        }
+
+        foreach ( $updates as $attribute => $value ) {
+            $order->$attribute = $value;
+        }
+
+        $order->save();
+
+        return [
+            'status' => 'success',
+            'message' => __( 'The order details has been updated.' ),
+            'data' => compact( 'order' ),
+        ];
+    }
+
+    /**
+     * Update the discount of a hold order and recompute its totals.
+     */
+    public function updateOrderDiscount( Order $order, array $fields ): array
+    {
+        if ( $order->payment_status !== Order::PAYMENT_HOLD ) {
+            throw new NotAllowedException( __( 'Unable to change the discount of an order which payment status has been updated already.' ) );
+        }
+
+        $discountType = $fields[ 'discount_type' ] ?? 'none';
+
+        if ( ! in_array( $discountType, [ 'none', 'flat', 'percentage' ], true ) ) {
+            throw new NotAllowedException( __( 'The discount type provided is not valid.' ) );
+        }
+
+        $discountPercentage = $this->currencyService->define( $fields[ 'discount_percentage' ] ?? 0 )->toFloat();
+        $discount = $this->currencyService->define( $fields[ 'discount' ] ?? 0 )->toFloat();
+
+        if ( $discount < 0 || $discountPercentage < 0 ) {
+            throw new NotAllowedException( __( 'The discount provided is not valid.' ) );
+        }
+
+        $order->discount_type = $discountType;
+        $order->discount_percentage = $discountPercentage;
+        $order->discount = $discount;
+
+        $validationFields = $fields;
+        $validationFields[ 'discount_type' ] = $discountType;
+        $validationFields[ 'discount' ] = $discount;
+        $validationFields[ 'discount_percentage' ] = $discountPercentage;
+        $validationFields[ 'products' ] = $order->products->map( fn( $product ) => [
+            'quantity' => $product->quantity,
+            'unit_price' => $product->unit_price,
+        ] );
+
+        $this->__checkDiscountValidity( $validationFields );
+
+        $this->refreshOrder( $order );
+
+        return [
+            'status' => 'success',
+            'message' => __( 'The order discount has been updated.' ),
+            'data' => compact( 'order' ),
+        ];
+    }
+
+    /**
+     * Add a product to a hold order after hydrating its product relation
+     * so stock availability is validated before saving.
+     */
+    public function addOrderProduct( Order $order, array $products ): array
+    {
+        if ( $order->payment_status !== Order::PAYMENT_HOLD ) {
+            throw new NotAllowedException( __( 'Unable to add products to an order which payment status has been updated already.' ) );
+        }
+
+        $builtProducts = collect( $products )->map( function ( $product ) use ( $order ) {
+            $product = is_array( $product ) ? $product : (array) $product;
+            $productModel = null;
+            $productUnitQuantity = null;
+
+            if ( ! empty( $product[ 'product_id' ] ) ) {
+                $productModel = $this->productService->get( $product[ 'product_id' ] );
+            } elseif ( ! empty( $product[ 'sku' ] ) ) {
+                $productModel = $this->productService->getProductUsingSKUOrFail( $product[ 'sku' ] );
+            }
+
+            if ( $productModel instanceof Product && ! empty( $product[ 'unit_quantity_id' ] ) ) {
+                $productUnitQuantity = ProductUnitQuantity::findOrFail( $product[ 'unit_quantity_id' ] );
+            }
+
+            return $this->__buildOrderProduct( $product, $productUnitQuantity, $productModel, $order->toArray() );
+        } )->toArray();
+
+        return $this->addProducts( $order, $builtProducts );
+    }
+
+    /**
      * Adding a product to an order
      */
     public function addProducts( Order $order, array $products ): array

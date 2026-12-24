@@ -28,6 +28,8 @@ Route::post( 'orders/{order}/instalments', [ OrdersController::class, 'createIns
 
 Route::put( 'orders/{order}/instalments/{instalment}', [ OrdersController::class, 'updateInstalment' ] )->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.orders-instalments' ) );
 Route::put( 'orders/{id}', [ OrdersController::class, 'updateOrder' ] )->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.orders' ) );
+Route::patch( 'orders/{id}', [ OrdersController::class, 'updateOrderDetails' ] )->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.orders' ) );
+Route::patch( 'orders/{id}/discount', [ OrdersController::class, 'updateOrderDiscount' ] )->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.orders' ) );
 
 Route::delete( 'orders/{order}/instalments/{instalment}', [ OrdersController::class, 'deleteInstalment' ] )
     ->middleware( NsRestrictMiddleware::arguments( 'nexopos.delete.orders-instalments' ) );

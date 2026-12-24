@@ -74,7 +74,17 @@ class OrdersController extends DashboardController
     {
         $order = $this->ordersService->getOrder( $order_id );
 
-        return $this->ordersService->addProducts( $order, $request->input( 'products' ) );
+        return $this->ordersService->addOrderProduct( $order, $request->input( 'products' ) );
+    }
+
+    public function updateOrderDetails( Order $id, Request $request )
+    {
+        return $this->ordersService->updateOrderDetails( $id, $request->all() );
+    }
+
+    public function updateOrderDiscount( Order $id, Request $request )
+    {
+        return $this->ordersService->updateOrderDiscount( $id, $request->all() );
     }
 
     public function getOrderPaymentReceipt( OrderPayment $orderPayment, Request $request )
