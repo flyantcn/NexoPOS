@@ -91,9 +91,9 @@
       "_runtime-dom.esm-bundler-pT1DGyi2.js"
     ]
   },
-  "_ns-pos-product-entry-toolbar-DnN8Us9p.js": {
-    "file": "assets/ns-pos-product-entry-toolbar-DnN8Us9p.js",
-    "name": "ns-pos-product-entry-toolbar",
+  "_ns-pos-grid-wireless-barcode-gB9Ntpd4.js": {
+    "file": "assets/ns-pos-grid-wireless-barcode-gB9Ntpd4.js",
+    "name": "ns-pos-grid-wireless-barcode",
     "imports": [
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
@@ -101,9 +101,7 @@
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
-      "_currency-D3_TCvZd.js",
-      "_browser-DP6ZXyFS.js",
-      "_product-unit-BdE0675n.js"
+      "_browser-DP6ZXyFS.js"
     ]
   },
   "_ns-procurement-quantity-ULGaoYK8.js": {
@@ -217,7 +215,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-CuHJcClf.css",
+    "file": "assets/app-Ch6g9foq.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -226,7 +224,7 @@
     ]
   },
   "resources/css/dark.css": {
-    "file": "assets/dark-x-OYcq3Y.css",
+    "file": "assets/dark-DLtBlc6t.css",
     "src": "resources/css/dark.css",
     "isEntry": true,
     "name": "dark",
@@ -244,7 +242,7 @@
     ]
   },
   "resources/css/grid.css": {
-    "file": "assets/grid-BpoG5mvx.css",
+    "file": "assets/grid-DEDHYfYD.css",
     "src": "resources/css/grid.css",
     "isEntry": true,
     "name": "grid",
@@ -253,7 +251,7 @@
     ]
   },
   "resources/css/light.css": {
-    "file": "assets/light-DXiYabLA.css",
+    "file": "assets/light-BmfvXtFz.css",
     "src": "resources/css/light.css",
     "isEntry": true,
     "name": "light",
@@ -262,7 +260,7 @@
     ]
   },
   "resources/css/phosphor.css": {
-    "file": "assets/phosphor-CedTw0cq.css",
+    "file": "assets/phosphor-Bos4gyeB.css",
     "src": "resources/css/phosphor.css",
     "isEntry": true,
     "name": "phosphor",
@@ -760,7 +758,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue": {
-    "file": "assets/ns-pos-pending-orders-button-BVDUQuu-.js",
+    "file": "assets/ns-pos-pending-orders-button-DLtemv2K.js",
     "name": "ns-pos-pending-orders-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue",
     "isDynamicEntry": true,
@@ -808,7 +806,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-cart.vue": {
-    "file": "assets/ns-pos-cart-BK40kZM1.js",
+    "file": "assets/ns-pos-cart-DLBco_--.js",
     "name": "ns-pos-cart",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-cart.vue",
     "isDynamicEntry": true,
@@ -816,7 +814,7 @@
       "resources/ts/bootstrap.ts",
       "_currency-D3_TCvZd.js",
       "_lang-BINodpp-.js",
-      "_ns-pos-product-entry-toolbar-DnN8Us9p.js",
+      "_ns-pos-grid-wireless-barcode-gB9Ntpd4.js",
       "_pos-layout-state-qvkRRR87.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-BIaDI_DU.js",
@@ -824,9 +822,9 @@
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-Bva2ZZr2.js",
       "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue",
+      "_product-unit-BdE0675n.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_browser-DP6ZXyFS.js",
-      "_product-unit-BdE0675n.js",
       "_ns-orders-preview-popup-Ck-keQoi.js"
     ],
     "css": [
@@ -834,13 +832,13 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-grid.vue": {
-    "file": "assets/ns-pos-grid-Dw7VLx1E.js",
+    "file": "assets/ns-pos-grid-D-_sF4Ql.js",
     "name": "ns-pos-grid",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-grid.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_ns-pos-product-entry-toolbar-DnN8Us9p.js",
+      "_ns-pos-grid-wireless-barcode-gB9Ntpd4.js",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "_product-unit-BdE0675n.js",
@@ -853,7 +851,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos.vue": {
-    "file": "assets/ns-pos-dWzqqCw_.js",
+    "file": "assets/ns-pos-DelwYyvP.js",
     "name": "ns-pos",
     "src": "resources/ts/pages/dashboard/pos/ns-pos.vue",
     "isDynamicEntry": true,
@@ -868,12 +866,12 @@
       "_lang-BINodpp-.js",
       "_vue.esm-bundler-BXeb_0Bx.js",
       "_runtime-dom.esm-bundler-pT1DGyi2.js",
-      "_ns-pos-product-entry-toolbar-DnN8Us9p.js",
+      "_ns-pos-grid-wireless-barcode-gB9Ntpd4.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-Bva2ZZr2.js",
       "_browser-DP6ZXyFS.js",
-      "_product-unit-BdE0675n.js",
       "_action-permissions-ClZU_n6C.js",
       "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue",
+      "_product-unit-BdE0675n.js",
       "_ns-orders-preview-popup-Ck-keQoi.js"
     ]
   },
@@ -1308,7 +1306,7 @@
     ]
   },
   "resources/ts/pos-init.ts": {
-    "file": "assets/pos-init-BUVAzSFp.js",
+    "file": "assets/pos-init-DJ6kjgSH.js",
     "name": "pos-init",
     "src": "resources/ts/pos-init.ts",
     "isEntry": true,
@@ -1336,7 +1334,7 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-ztohgEod.js",
+    "file": "assets/pos-fegWVfSw.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
