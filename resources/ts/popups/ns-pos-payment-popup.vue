@@ -246,7 +246,9 @@ export default {
                 });
             } catch( exception ) {
                 popup.close();
-    
+
+                nsHooks.doAction( 'ns-pos-payment-submit-settled', exception );
+
                 // show error message
                 nsSnackBar.error( exception.message || __( 'An unexpected error occurred while submitting the order.' ) );
                 console.log( exception );

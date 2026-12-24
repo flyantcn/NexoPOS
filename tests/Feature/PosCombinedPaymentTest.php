@@ -106,6 +106,28 @@ class PosCombinedPaymentTest extends TestCase
         ] );
     }
 
+    public function test_first_payment_then_full_payment_top_up_creates_one_order(): void
+    {
+        $ordersBefore = Order::count();
+
+        $response = $this->json( 'POST', 'api/orders', $this->orderPayload( [
+            [ 'identifier' => OrderPayment::PAYMENT_CASH, 'value' => 40 ],
+            [ 'identifier' => OrderPayment::PAYMENT_CASH, 'value' => 60 ],
+        ] ) );
+
+        $response->assertOk()->assertJsonPath( 'status', 'success' );
+
+        $order = Order::findOrFail( $response->json( 'data.order.id' ) );
+
+        $this->assertEquals( $ordersBefore + 1, Order::count() );
+        $this->assertCount( 2, $order->payments );
+        $this->assertEqualsCanonicalizing( [ 40, 60 ], $order->payments->pluck( 'value' )->toArray() );
+        $this->assertEquals( 100, $order->tendered );
+        $this->assertEquals( 0, $order->change );
+        $this->assertEquals( Order::PAYMENT_PAID, $order->payment_status );
+        $this->assertEquals( 100, $order->total );
+    }
+
     public function test_discount_in_payment_popup_submits_correct_total_and_change(): void
     {
         $response = $this->json( 'POST', 'api/orders', $this->orderPayload( [

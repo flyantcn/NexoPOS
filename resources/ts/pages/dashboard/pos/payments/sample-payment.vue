@@ -145,12 +145,10 @@ export default {
             this.isPaying  =   false;
         });
     },
-    beforeDestroy() {
+    unmounted() {
         nsHotPress.destroy( 'numpad-keys' );
         nsHotPress.destroy( 'numpad-backspace' );
         nsHotPress.destroy( 'numpad-save' );
-    },
-    unmounted() {
         nsHooks.removeAction( 'ns-pos-payment-submit-settled', 'sample-payment-submit-guard' );
         this.orderSubscription.unsubscribe();
         this.settingsSubscription.unsubscribe();
@@ -185,22 +183,37 @@ export default {
              * click exits immediately, avoiding a doubled payment.
              */
             this.isPaying   =   true;
+            let submitted   =   false;
 
-            /**
-             * Should the order already be fully tendered, we only submit.
-             */
-            if ( order.tendered < order.total ) {
-                POS.addPayment({
-                    value: order.total - order.tendered,
-                    identifier: this.identifier,
-                    selected: false,
-                    label: this.label,
-                    readonly: false,
-                });
+            try {
+                /**
+                 * Should the order already be fully tendered, we only submit.
+                 */
+                if ( order.tendered < order.total ) {
+                    POS.addPayment({
+                        value: order.total - order.tendered,
+                        identifier: this.identifier,
+                        selected: false,
+                        label: this.label,
+                        readonly: false,
+                    });
+                }
+
+                this.$emit( 'submit' );
+                submitted       =   true;
+                this.backValue  =   '0';
+            } catch ( exception ) {
+                nsSnackBar.error( exception?.message || __( 'Unable to process the payment.' ) );
+            } finally {
+                /**
+                 * The submit hook clears isPaying once the request settles.
+                 * If anything fails before submit starts, release the guard
+                 * here so the cashier can retry instead of being stuck.
+                 */
+                if ( ! submitted ) {
+                    this.isPaying   =   false;
+                }
             }
-
-            this.$emit( 'submit' );
-            this.backValue     =   '0';
         },
         increaseBy( key ) {
             let number    =   parseInt(

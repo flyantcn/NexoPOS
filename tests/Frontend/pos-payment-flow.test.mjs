@@ -138,10 +138,10 @@ function makePOS( order, { cartDiscount = true } = {} ) {
         removeAction( tag, name ) {
             delete hooks[ `${ tag }:${ name }` ];
         },
-        doAction( tag ) {
+        doAction( tag, ...args ) {
             for ( const key of Object.keys( hooks ) ) {
                 if ( key.startsWith( `${ tag }:` ) ) {
-                    hooks[ key ]();
+                    hooks[ key ]( ...args );
                 }
             }
         },
@@ -333,6 +333,98 @@ test( 'Payment List exposes Add Payment, live totals, and returns to list after 
     assert.equal( order.payment_status, 'paid' );
     assert.equal( instance.remainingAmount, 0 );
     instance.unmounted();
+} );
+
+test( 'sample-payment Full Payment tops up an existing payment once and blocks repeated clicks', () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    const { pos, nsHooks, getOrder } = makePOS( {
+        total: 100,
+        tendered: 40,
+        change: -60,
+        discount: 0,
+        payment_status: 'partially_paid',
+        payments: [ { identifier: 'cash-payment', value: 40 } ],
+    } );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+
+    const instance = createInstance( component, { label: 'Cash', identifier: 'cash-payment' } );
+    instance.mounted();
+
+    instance.makeFullPayment();
+    instance.makeFullPayment();
+    instance.makeFullPayment();
+    nsHooks.doAction( 'ns-pos-payment-submit-settled' );
+
+    assert.equal( getOrder().payments.length, 2 );
+    assert.deepEqual( getOrder().payments.map( ( payment ) => payment.value ), [ 40, 60 ] );
+    assert.equal( getOrder().tendered, 100 );
+    assert.equal( getOrder().change, 0 );
+    assert.equal( getOrder().payment_status, 'paid' );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 1 );
+    instance.unmounted();
+} );
+
+test( 'sample-payment releases isPaying when addPayment fails before submit', () => {
+    const { component, sandbox } = loadOptions( sampleSource );
+    const { pos, nsHooks, getOrder } = makePOS( { total: 100, tendered: 0, change: 0, discount: 0, payments: [] } );
+    const originalAddPayment = pos.addPayment.bind( pos );
+    let shouldFail = true;
+    let lastError = null;
+    pos.addPayment = ( payment ) => {
+        if ( shouldFail ) {
+            throw new Error( 'Payment queue unavailable' );
+        }
+        return originalAddPayment( payment );
+    };
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    sandbox.nsSnackBar = { error: ( message ) => { lastError = message; }, success: () => {} };
+
+    const instance = createInstance( component, { label: 'Cash', identifier: 'cash-payment' } );
+    instance.mounted();
+
+    instance.makeFullPayment();
+    assert.equal( instance.isPaying, false );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 0 );
+    assert.equal( lastError, 'Payment queue unavailable' );
+
+    shouldFail = false;
+    instance.makeFullPayment();
+    assert.equal( getOrder().payments.length, 1 );
+    assert.equal( getOrder().tendered, 100 );
+    assert.equal( instance.emitted.filter( ( e ) => e.event === 'submit' ).length, 1 );
+    nsHooks.doAction( 'ns-pos-payment-submit-settled' );
+    assert.equal( instance.isPaying, false );
+    instance.unmounted();
+} );
+
+test( 'payment popup releases the submit guard when POS.submitOrder throws synchronously', () => {
+    const { component, sandbox } = loadOptions( popupSource );
+    const order = { total: 100, tendered: 100, change: 0, payments: [ { identifier: 'cash-payment', value: 100 } ] };
+    const { pos, nsHooks } = makePOS( order );
+    pos.submitOrder = () => { throw new Error( 'Synchronous submit failure' ); };
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    sandbox.Popup = { show: () => ( { close: () => {} } ) };
+    sandbox.nsSnackBar = { error: ( message ) => { sandbox.lastError = message; }, success: () => {} };
+
+    let settledError = null;
+    nsHooks.addAction( 'ns-pos-payment-submit-settled', 'test-guard-observer', ( error ) => {
+        settledError = error;
+    } );
+
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        showPayment: false,
+        paymentsType: [ { identifier: 'cash-payment', label: 'Cash' } ],
+        activePayment: { identifier: 'cash-payment', label: 'Cash' },
+    } );
+
+    instance.submitOrder();
+    assert.equal( settledError?.message, 'Synchronous submit failure' );
+    assert.equal( sandbox.lastError, 'Synchronous submit failure' );
 } );
 
 test( 'POS.header keeps conditional nsPosCashRegister in the Menu dropdown group', () => {
