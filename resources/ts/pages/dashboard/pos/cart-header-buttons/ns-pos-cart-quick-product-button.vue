@@ -1,6 +1,6 @@
 <template>
     <div class="ns-button" v-if="options.ns_pos_quick_product === 'yes'">
-        <button :title="__( 'Product' )" @click="openAddQuickProduct()" class="w-full h-10 px-2 outline-hidden flex items-center">
+        <button :title="__( 'Product' )" @click="openAddQuickProduct()" class="w-full h-10 px-1 outline-hidden flex items-center">
             <i class="las la-plus"></i>
             <span class="ml-1 hidden md:inline-block">{{ __( 'Product' ) }}</span>
         </button>

@@ -42,9 +42,9 @@ test( 'cart toolbox keeps all labelled controls on one non-wrapping row within 6
     assert.ok( entryToolbar > groupB );
     assert.doesNotMatch( cart, /id="cart-entry-row"/ );
     assert.doesNotMatch( cart, /pos-icon-only-button|isIconifiedCartHeaderButton/ );
-    assert.match( dropdown, /py-2 px-2 font-semibold outline-hidden/ );
-    // 5 labelled buttons (68.7+52.7+84.7+68.7+68.7=343.5) + Menu (80.7) + Grid Tools (108.7) + 110px input = 642.9px <= 650px
-    assert.ok( 343.5 + 80.7 + 108.7 + 110 <= 650 );
+    assert.match( dropdown, /py-2 px-1 font-semibold outline-hidden/ );
+    // 5 labelled buttons (302.3) + Menu (72.7) + Grid Tools (100.7) + 160px input = 635.7px <= 650px
+    assert.ok( 302.3 + 72.7 + 100.7 + 160 <= 650 );
 } );
 
 test( 'five default cart header buttons keep visible text with Chinese title tooltips', () => {
@@ -52,20 +52,20 @@ test( 'five default cart header buttons keep visible text with Chinese title too
         const source = read( path );
         assert.match( source, new RegExp( `:title="__\\( '${key}' \\)"` ) );
         assert.match( source, /class="ml-1 hidden md:inline-block"/ );
-        assert.match( source, /h-10 px-2 outline-hidden/ );
-        assert.doesNotMatch( source, /h-10 px-3/ );
+        assert.match( source, /h-10 px-1 outline-hidden/ );
+        assert.doesNotMatch( source, /h-10 px-[23]/ );
         assert.equal( zh[ key ], label );
     }
     assert.match( cart, /defaultCartHeaderButtons: \{[\s\S]*nsPosCartCommentButton[\s\S]*nsPosCartTaxesButton[\s\S]*nsPosCartCouponsButton[\s\S]*nsPosCartSettingsButton[\s\S]*nsPosCartQuickProductButton[\s\S]*\}/ );
 } );
 
-test( 'entry mode merges search icon into a 110px barcode input control', () => {
+test( 'entry mode merges search icon into a 160px barcode input control sized for 15-digit barcodes', () => {
     const entry = toolbar.slice( toolbar.indexOf( "mode === 'entry'" ), toolbar.indexOf( "mode === 'grid-tools'" ) );
-    assert.match( entry, /w-\[110px\] shrink-0 flex items-center/ );
+    assert.match( entry, /w-\[160px\] shrink-0 flex items-center/ );
     assert.match( entry, /:title="__\('Search for products\.'\)" @click="openSearchPopup\(\)"/ );
     assert.match( entry, /las la-search/ );
     assert.match( entry, /v-model="barcode"/ );
-    assert.match( entry, /min-w-0 flex-auto h-10/ );
+    assert.match( entry, /min-w-0 flex-auto h-10 text-sm/ );
     assert.doesNotMatch( entry, /max-w-\[180px\]/ );
 } );
 
@@ -100,8 +100,8 @@ test( 'POS Chinese translations cover the visible toolbox, Grid Tools and summar
     assert.match( cart, /:label="__\( 'Grid Tools' \)"/ );
 } );
 
-test( 'summary row uses 16px text in a 40px row and bottom button row is 48px', () => {
-    assert.match( cart, /id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-base whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
+test( 'summary row uses 18px text with 12px gaps in a 44px row and bottom button row is 48px', () => {
+    assert.match( cart, /id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-3 px-2 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
     assert.doesNotMatch( summary, /text-xs/ );
     assert.match( summary, /selectCustomer\(\)/ );

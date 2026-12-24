@@ -1,13 +1,13 @@
 <template>
-	<!-- 左侧顶部外露：搜索图标并入 110px 条码输入控件（点击图标打开搜索弹窗） -->
+	<!-- 左侧顶部外露：搜索图标并入 160px 条码输入控件（点击图标打开搜索弹窗） -->
 	<div v-if="mode === 'entry'"
-		class="w-[110px] shrink-0 flex items-center overflow-hidden bg-input-background border border-input-edge text-fontcolor">
+		class="w-[160px] shrink-0 flex items-center overflow-hidden bg-input-background border border-input-edge text-fontcolor">
 		<button type="button" :title="__('Search for products.')" @click="openSearchPopup()"
 			class="shrink-0 w-7 h-10 flex items-center justify-center border-r border-input-edge outline-hidden hover:bg-input-button-hover">
 			<i class="las la-search"></i>
 		</button>
 		<input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
-			class="min-w-0 flex-auto h-10 bg-input-background text-fontcolor outline-hidden px-1.5" />
+			class="min-w-0 flex-auto h-10 text-sm bg-input-background text-fontcolor outline-hidden px-1.5" />
 	</div>
 	<!-- Grid Tools 下拉组：合并切换 + 扫码状态 -->
 	<div v-else-if="mode === 'grid-tools'" class="w-full flex flex-col text-fontcolor">

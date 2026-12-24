@@ -1,6 +1,6 @@
 <template>
     <div class="ns-button">
-        <button :title="__( 'Taxes' )" @click="selectTaxGroup()" class="w-full h-10 px-2 outline-hidden flex items-center">
+        <button :title="__( 'Taxes' )" @click="selectTaxGroup()" class="w-full h-10 px-1 outline-hidden flex items-center">
             <i class="las la-balance-scale-left"></i>
             <span class="ml-1 hidden md:inline-block">{{ __( 'Taxes' ) }}</span>
             <span v-if="order.taxes && order.taxes.length > 0" class="ml-1 rounded-full flex items-center justify-center h-6 w-6 bg-info-secondary text-white">{{ order.taxes.length }}</span>

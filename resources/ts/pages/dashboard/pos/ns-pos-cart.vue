@@ -127,7 +127,7 @@
                     <!-- End Loop -->
 
                 </div>
-                <div id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-base whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
+                <div id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-3 px-2 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
                     <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
                         <i class="las la-user-circle mr-1"></i>{{ customerName }}
                     </a>

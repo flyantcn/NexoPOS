@@ -1,7 +1,7 @@
 <template>
     <div class="relative ns-pos-dropdown flex-shrink-0" ref="root">
         <div class="ns-button" :class="type || undefined">
-            <button ref="trigger" class="flex items-center justify-center py-2 px-2 font-semibold outline-hidden" @click="toggle">
+            <button ref="trigger" class="flex items-center justify-center py-2 px-1 font-semibold outline-hidden" @click="toggle">
                 <i v-if="icon" :class="icon" class="mr-1"></i>
                 <span class="text-sm">{{ label }}</span>
                 <i class="las la-angle-down ml-1 text-xs"></i>
