@@ -1,6 +1,6 @@
 <template>
     <div class="ns-button">
-        <button :title="__( 'Settings' )" @click="defineOrderSettings()" class="w-full h-10 px-3 outline-hidden flex items-center">
+        <button :title="__( 'Settings' )" @click="defineOrderSettings()" class="w-full h-10 px-2 outline-hidden flex items-center">
             <i class="las la-tools"></i>
             <span class="ml-1 hidden md:inline-block">{{ __( 'Settings' ) }}</span>
         </button>

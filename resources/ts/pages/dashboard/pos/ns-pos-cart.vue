@@ -15,11 +15,7 @@
                     <div class="border rounded overflow-hidden">
                         <div class="flex flex-nowrap">
                             <template v-for="component of cartHeaderButtons" :key="component">
-                                <component
-                                    :is="component"
-                                    :order="order" :settings="settings" :options="options"
-                                    :class="isIconifiedCartHeaderButton( component ) ? 'pos-icon-only-button' : null"
-                                ></component>
+                                <component :is="component" :order="order" :settings="settings" :options="options"></component>
                             </template>
                             <!-- 阶段 1：组 A 收纳原顶部全局按钮（仪表盘/订单类型/客户/重置/收银台） -->
                             <ns-pos-dropdown ref="groupA" :label="__( 'Menu' )" icon="las la-bars">
@@ -131,14 +127,14 @@
                     <!-- End Loop -->
 
                 </div>
-                <div id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-xs whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
-                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
+                <div id="cart-products-summary" class="h-10 flex items-center flex-nowrap gap-2 px-2 py-1 text-base whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
+                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
                         <i class="las la-user-circle mr-1"></i>{{ customerName }}
                     </a>
-                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0" :title="__( 'Type' )">
+                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0" :title="__( 'Type' )">
                         <i class="las la-truck mr-1"></i>{{ selectedType }}
                     </a>
-                    <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                    <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
                         {{ __( 'Coupons' ) }}: {{ nsCurrency( summarizeCoupons() ) }}
                     </a>
                     <span v-if="[ 'products_vat' ].includes( options.ns_pos_vat )" class="text-fontcolor-soft shrink-0" :title="__( 'Product Taxes' )">
@@ -148,10 +144,10 @@
                         <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
                     </span>
                     <span class="shrink-0 text-fontcolor-soft">{{ __( 'Sub' ) }}: {{ nsCurrency( order.subtotal ) }}</span>
-                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
                         {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: {{ nsCurrency( order.discount ) }}
                     </a>
-                    <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary text-xs shrink-0">
+                    <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
                         {{ __( 'Ship' ) }}: {{ nsCurrency( order.shipping ) }}
                     </a>
                     <span class="shrink-0 font-semibold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsCurrency( order.total ) }}</span>
@@ -409,10 +405,6 @@ export default {
 
         takeRandomClass() {
             return 'border-gray-500 bg-gray-400 text-white hover:bg-gray-500';
-        },
-
-        isIconifiedCartHeaderButton( component ) {
-            return Object.values( this.defaultCartHeaderButtons ).includes( component );
         },
 
         displayProductQuantity( product ) {
@@ -787,19 +779,3 @@ export default {
     }
 }
 </script>
-<style scoped>
-#cart-toolbox .pos-icon-only-button {
-    width: 2.5rem;
-    min-width: 2.5rem;
-    max-width: 2.5rem;
-    flex-shrink: 0;
-}
-#cart-toolbox .pos-icon-only-button :deep(button) {
-    width: 2.5rem;
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
-}
-#cart-toolbox .pos-icon-only-button :deep(button > span) {
-    display: none !important;
-}
-</style>
