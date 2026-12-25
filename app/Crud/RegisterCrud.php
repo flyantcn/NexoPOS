@@ -208,8 +208,8 @@ class RegisterCrud extends CrudService
                                 Register::STATUS_DISABLED => __( 'Disabled' ),
                                 Register::STATUS_CLOSED => __( 'Closed' ),
                             ] ),
-                            'description' => __( 'Define what is the status of the register.' ),
-                            'value' => $entry->status ?? '',
+                            'description' => __( 'Define what is the status of the register.' ) . ' ' . __( 'New registers start closed. Open a session from Shift Handover before accepting payments.' ),
+                            'value' => $entry->status ?? Register::STATUS_CLOSED,
                             'validation' => 'required',
                         ],
                         [

@@ -82,4 +82,42 @@ final class RegisterCrudStoreScopeTest extends TestCase
         $put = $crud->filterPutInputs( [ 'name' => 'Renamed', 'store_id' => 99999 ], new Register );
         $this->assertEquals( $store->id, $put[ 'store_id' ] );
     }
+
+    public function test_new_register_form_defaults_to_closed_and_explains_opening(): void
+    {
+        $crud = new RegisterCrud;
+        $form = $crud->getForm( null );
+        $statusField = collect( $form[ 'tabs' ][ 'general' ][ 'fields' ] )
+            ->firstWhere( 'name', 'status' );
+
+        $this->assertSame( Register::STATUS_CLOSED, $statusField[ 'value' ] );
+        $this->assertSame( 'required', $statusField[ 'validation' ] );
+        $this->assertCount( 2, $statusField[ 'options' ] );
+        $this->assertSame( Register::STATUS_DISABLED, $statusField[ 'options' ][ 0 ][ 'value' ] );
+        $this->assertSame( Register::STATUS_CLOSED, $statusField[ 'options' ][ 1 ][ 'value' ] );
+        $this->assertStringContainsString(
+            '新建为已关闭，收款前请通过交接班开班',
+            $statusField[ 'description' ]
+        );
+
+        $zh = json_decode( file_get_contents( base_path( 'lang/zh.json' ) ), true );
+        $this->assertSame(
+            '新建为已关闭，收款前请通过交接班开班',
+            $zh[ 'New registers start closed. Open a session from Shift Handover before accepting payments.' ]
+        );
+
+        $store = Store::factory()->create();
+        app()->instance( 'current_store_id', $store->id );
+
+        $response = $crud->submitPreparedRequest( [
+            'name' => 'Default Status Register',
+            'general' => [ 'status' => $statusField[ 'value' ] ],
+        ] );
+
+        $this->assertSame( 'success', $response[ 'status' ] );
+        $this->assertSame(
+            Register::STATUS_CLOSED,
+            DB::table( 'nexopos_registers' )->where( 'id', $response[ 'data' ][ 'entry' ]->id )->value( 'status' )
+        );
+    }
 }
