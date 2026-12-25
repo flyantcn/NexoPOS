@@ -448,6 +448,166 @@ test( 'unit selector hydrates unit_id and stock quantities into the cart line', 
     assert.equal( closed, true );
 } );
 
+function makePaymentPopup( order, { combinedPayment = false, paymentsType = null } = {} ) {
+    const { component, sandbox } = loadOptions( popupSource );
+    const { pos, nsHooks } = makePOS( order );
+    sandbox.POS = pos;
+    sandbox.nsHooks = nsHooks;
+    sandbox.Popup = { show: () => ( { close: () => {} } ) };
+    sandbox.nsSnackBar = { error: ( message ) => { sandbox.lastError = message; }, success: () => {} };
+    let submitted = 0;
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        combinedPayment,
+        paymentsType: paymentsType || [
+            { identifier: 'cash-payment', label: 'Cash' },
+            { identifier: 'unionpay-payment', label: 'UnionPay' },
+        ],
+        activePayment: { identifier: 'cash-payment', label: 'Cash' },
+    } );
+    instance.submitOrder = () => { submitted++; instance.isPaying = true; };
+    return { instance, sandbox, pos, nsHooks, getSubmitted: () => submitted };
+}
+
+test( 'remaining due is clamped, paid-in-full is explicit, and zero-value payments never appear', () => {
+    const order = { total: 50, tendered: 50, change: 0, payments: [ { identifier: 'cash-payment', value: 50 }, { identifier: 'unionpay-payment', value: 0 } ] };
+    const { instance } = makePaymentPopup( order, { combinedPayment: true } );
+    instance.mounted();
+
+    assert.equal( instance.remainingAmount, 0 );
+    assert.equal( instance.isFullyPaid, true );
+    assert.equal( instance.visiblePayments.length, 1 );
+    assert.equal( instance.visiblePayments[ 0 ].value, 50 );
+    assert.match( popupSource, /v-for="\(payment, index\) of visiblePayments"/ );
+    assert.match( popupSource, /\{\{ __\( 'Paid In Full' \) \}\}/ );
+    assert.match( popupSource, /\{\{ nsPosAmount\( displayedChange \) \}\}/ );
+    assert.match( popupSource, /id="payment-list" v-if="combinedPayment"/ );
+    instance.unmounted();
+} );
+
+test( 'zero amount is rejected in both modes and never submits', () => {
+    for ( const combined of [ false, true ] ) {
+        const order = { total: 50, tendered: 0, change: -50, payments: [] };
+        const { instance, sandbox, getSubmitted } = makePaymentPopup( order, { combinedPayment: combined } );
+        instance.mounted();
+        instance.backValue = '0';
+        instance.confirmAmount();
+        assert.equal( order.payments.length, 0 );
+        assert.equal( getSubmitted(), 0 );
+        assert.equal( sandbox.lastError, 'Invalid amount.' );
+        instance.unmounted();
+    }
+} );
+
+test( 'deleting a combined payment recalculates received, remaining and change', () => {
+    const order = { total: 50, tendered: 0, change: -50, payments: [] };
+    const { instance, pos } = makePaymentPopup( order, { combinedPayment: true } );
+    instance.mounted();
+
+    instance.backValue = '20';
+    instance.confirmAmount();
+    instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+    instance.backValue = '30';
+    instance.confirmAmount();
+    assert.equal( order.tendered, 50 );
+    assert.equal( instance.remainingAmount, 0 );
+    assert.equal( order.change, 0 );
+
+    instance.deletePayment( order.payments[ 1 ] );
+    assert.equal( order.payments.length, 1 );
+    assert.equal( order.tendered, 20 );
+    assert.equal( instance.remainingAmount, 30 );
+    assert.equal( order.change, -30 );
+    assert.equal( instance.isFullyPaid, false );
+    instance.unmounted();
+} );
+
+test( 'payment method buttons distinguish active selection from already-added methods', () => {
+    const order = { total: 50, tendered: 5.8, change: -44.2, payments: [ { identifier: 'unionpay-payment', value: 5.8 } ] };
+    const { instance } = makePaymentPopup( order, { combinedPayment: true } );
+    const cash = { identifier: 'cash-payment', label: 'Cash' };
+    const unionpay = { identifier: 'unionpay-payment', label: 'UnionPay' };
+
+    assert.equal( instance.isPaymentUsed( unionpay ), true );
+    assert.equal( instance.isPaymentUsed( cash ), false );
+    assert.equal( instance.paymentButtonClass( cash ), 'bg-success-secondary text-white border-success-secondary' );
+    assert.equal( instance.paymentButtonClass( unionpay ), 'border-success-secondary bg-success-primary/40 text-success-tertiary ns-payment-used-method' );
+
+    instance.activePayment = unionpay;
+    assert.equal( instance.paymentButtonClass( unionpay ), 'bg-success-secondary text-white border-success-secondary' );
+    assert.match( popupSource, /ns-payment-used-method/ );
+    assert.match( popupSource, /w-2 h-2 rounded-full bg-success-tertiary/ );
+} );
+
+test( 'combined confirm adds splits step by step then finishes, single mode submits directly', () => {
+    const combinedOrder = { total: 5.8, tendered: 0, change: -5.8, payments: [] };
+    const combined = makePaymentPopup( combinedOrder, { combinedPayment: true } );
+    combined.instance.mounted();
+
+    assert.equal( combined.instance.confirmActionLabel, 'Add Payment' );
+    combined.instance.backValue = '2';
+    combined.instance.confirmAmount();
+    assert.equal( combinedOrder.payments.length, 1 );
+    assert.equal( combined.instance.remainingAmount, 3.8 );
+    assert.equal( combined.getSubmitted(), 0 );
+
+    combined.instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+    combined.instance.backValue = '3.8';
+    combined.instance.confirmAmount();
+    assert.equal( combinedOrder.tendered, 5.8 );
+    assert.equal( combined.instance.remainingAmount, 0 );
+    assert.equal( combined.instance.confirmActionLabel, 'Finish Payment' );
+    assert.equal( combined.getSubmitted(), 0 );
+
+    combined.instance.confirmAmount();
+    assert.equal( combined.getSubmitted(), 1 );
+    combined.instance.unmounted();
+
+    const singleOrder = { total: 50, tendered: 0, change: -50, payments: [] };
+    const single = makePaymentPopup( singleOrder );
+    single.instance.mounted();
+    assert.equal( single.instance.backValue, '50' );
+    assert.equal( single.instance.confirmActionLabel, 'Confirm Payment' );
+    single.instance.confirmAmount();
+    assert.equal( singleOrder.tendered, 50 );
+    assert.equal( single.getSubmitted(), 1 );
+    single.instance.unmounted();
+} );
+
+test( 'cash allows overpay with change while non-cash blocks exceeding remaining due', () => {
+    const cashOrder = { total: 50, tendered: 0, change: -50, payments: [] };
+    const cash = makePaymentPopup( cashOrder );
+    cash.instance.mounted();
+    cash.instance.backValue = '100';
+    assert.equal( cash.instance.displayedChange, 50 );
+    cash.instance.confirmAmount();
+    assert.equal( cashOrder.tendered, 100 );
+    assert.equal( cashOrder.change, 50 );
+    assert.equal( cash.getSubmitted(), 1 );
+    cash.instance.unmounted();
+
+    for ( const combined of [ false, true ] ) {
+        const order = { total: 50, tendered: 0, change: -50, payments: [] };
+        const { instance, sandbox, getSubmitted } = makePaymentPopup( order, { combinedPayment: combined } );
+        instance.mounted();
+        instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+        instance.backValue = '60';
+        assert.equal( instance.overpayBlocked, ! combined );
+        instance.confirmAmount();
+        assert.equal( order.payments.length, 0 );
+        assert.equal( getSubmitted(), 0 );
+        assert.equal( sandbox.lastError, 'Amount exceeds remaining due.' );
+        instance.unmounted();
+    }
+} );
+
+test( 'amount input keeps normal digits and a clear focus border without inverse highlight', () => {
+    assert.match( popupSource, /id="payment-amount-input" class="flex justify-between items-center border-2 border-success-secondary rounded p-1\.5 text-lg select-none"/ );
+    assert.doesNotMatch( popupSource, /id="payment-numpad"[\s\S]*?ns-numpad-key/ );
+    assert.match( popupSource, /select-none text-fontcolor text-xl border border-pos-button-edge rounded hover:bg-success-primary\/10/ );
+} );
+
 test( 'POS.header keeps conditional nsPosShiftButton in the Menu dropdown group', () => {
     assert.match( posInitSource, /if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;[\s\S]*?data\.defaultButtonKeys\.push\('nsPosShiftButton'\);/ );
     assert.doesNotMatch( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );

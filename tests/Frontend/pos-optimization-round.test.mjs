@@ -13,14 +13,14 @@ const zhLang = JSON.parse( read( 'lang/zh.json' ) );
 test( 'payment popup renders as a compact centered card instead of full screen', () => {
     assert.match( paymentPopup, /id="ns-payment-popup" class="w-full h-full md:w-auto md:h-auto md:p-2 flex items-center justify-center overflow-hidden"/ );
     assert.match( paymentPopup, /md:w-\[860px\] md:h-\[640px\]/ );
-    assert.match( paymentPopup, /class="ns-numpad-key text-xl border h-11 flex items-center justify-center cursor-pointer"/ );
+    assert.match( paymentPopup, /class="select-none text-fontcolor text-xl border border-pos-button-edge rounded hover:bg-success-primary\/10 hover:border-success-secondary h-11 flex items-center justify-center cursor-pointer"/ );
     assert.match( paymentPopup, /class="text-3xl font-bold text-success-secondary"/ );
     assert.doesNotMatch( paymentPopup, /w-screen h-screen p-4/ );
     assert.doesNotMatch( paymentPopup, /ns-numpad-key text-2xl border h-14/ );
     assert.match( paymentPopup, /id="payment-methods" class="flex flex-wrap items-center gap-2"/ );
     assert.match( paymentPopup, /<label class="flex items-center gap-2 text-lg cursor-pointer border border-pos-button-edge rounded px-3 h-12">/ );
     assert.match( paymentPopup, /class="w-4 h-4"/ );
-    assert.match( paymentPopup, /class="border border-pos-button-edge rounded px-3 h-12 text-lg outline-hidden flex items-center justify-center"/ );
+    assert.match( paymentPopup, /class="border border-pos-button-edge rounded px-3 h-12 text-lg outline-hidden flex items-center justify-center gap-1\.5"/ );
 } );
 
 test( 'cart delete icon decrements quantity without confirmation and removes last unit', async () => {
