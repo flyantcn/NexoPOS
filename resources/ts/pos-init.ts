@@ -46,6 +46,7 @@ const nsPosOrderTypeButton      = (<any>window).nsPosOrderTypeButton = defineAsy
 const nsPosCustomersButton      = (<any>window).nsPosCustomersButton = defineAsyncComponent( () => import('./pages/dashboard/pos/header-buttons/ns-pos-' + 'customers' + '-button.vue' ) );
 const nsPosResetButton          = (<any>window).nsPosResetButton = defineAsyncComponent( () => import('./pages/dashboard/pos/header-buttons/ns-pos-' + 'reset' + '-button.vue' ) );
 const nsPosCashRegister         = (<any>window).nsPosCashRegister = defineAsyncComponent( () => import('./pages/dashboard/pos/header-buttons/ns-pos-' + 'registers' + '-button.vue' ) );
+const nsPosShiftButton          = (<any>window).nsPosShiftButton = defineAsyncComponent( () => import('./pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue' ) );
 
 (<any>window).nsLayawayPopup        = nsLayawayPopup;
 (<any>window).nsPosShippingPopup    = nsPosShippingPopup;
@@ -751,6 +752,7 @@ export class POS {
          * of button available.
          */
         if (this.options.getValue().ns_pos_registers_enabled === 'yes') {
+            data.buttons['nsPosShiftButton'] = nsPosShiftButton;
             data.buttons['nsPosCashRegister'] = nsPosCashRegister;
         }
 

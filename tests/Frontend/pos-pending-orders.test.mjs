@@ -110,8 +110,53 @@ test( 'popup renders a split list and detail layout with three tabs', () => {
     assert.match( popupSource, /<div class="w-1\/2 flex flex-col overflow-hidden border-r">/ );
     assert.match( popupSource, /<div class="w-1\/2 flex flex-col overflow-hidden ns-box-body">/ );
     assert.match( popupSource, /Select an order to view its details\./ );
-    assert.equal( ( popupSource.match( /ns-tabs-item identifier=/g ) || [] ).length, 3 );
+    assert.equal( ( popupSource.match( /ns-tabs-item identifier=/g ) || [] ).length, 4 );
+    assert.match( popupSource, /identifier="ns\.orders" :label="__\( 'History Orders' \)"/ );
+    assert.match( popupSource, /:readonly="true"/ );
+    assert.match( popupSource, /id="history-order-payments" v-if="isHistoryTab"/ );
     assert.match( popupSource, /id="pending-order-totals"/ );
+} );
+
+test( 'history orders tab uses paid CRUD filter with 30-day default and read-only detail actions', () => {
+    assert.match( popupSource, /isHistoryTab\(\) \{\s*return this\.active === 'ns\.orders';/ );
+    assert.match( popupSource, /canRefund\(\)[\s\S]*?POS\.userCan\( 'nexopos\.refund\.orders' \)/ );
+    assert.match( popupSource, /v-if="isHistoryTab && canRefund" type="info" @click="openRefundPopup\( selectedOrder \)"/ );
+    assert.match( popupSource, /<ns-button v-if="! isHistoryTab" type="success" @click="proceedOpenOrder\( selectedOrder \)"/ );
+    assert.match( listSource, /v-if="! readonly"/ );
+    assert.match( listSource, /if \( this\.readonly \|\| this\.savingDetail \)/ );
+    assert.match( popupSource, /historyRange: 30/ );
+
+    const calls = [];
+    const { component } = loadOptions( popupSource, {
+        POS: {
+            printOrderReceipt: ( order ) => calls.push( [ 'receipt', order.id ] ),
+            print: { process: ( id ) => calls.push( [ 'process', id ] ) },
+            userCan: () => true,
+        },
+    } );
+    const instance = createInstance( component, { active: 'ns.orders', historyRange: 30 } );
+    assert.equal( instance.canRefund, true );
+    assert.equal( instance.extractOrders( { data: [ { id: 1 }, { id: 2 } ] } ).length, 2 );
+    assert.equal( instance.extractOrders( [ { id: 3 } ] ).length, 1 );
+    const url = instance.buildListUrl( 'ns.orders' );
+    assert.match( url, /^\/api\/crud\/ns\.orders\?/ );
+    assert.match( decodeURIComponent( url ), /per_page=100/ );
+    assert.match( decodeURIComponent( url ), /"payment_status":"paid"/ );
+    assert.match( decodeURIComponent( url ), /"nexopos_orders\.created_at"/ );
+
+    const allUrl = ( () => {
+        instance.historyRange = 0;
+        return decodeURIComponent( instance.buildListUrl( 'ns.orders' ) );
+    } )();
+    assert.match( allUrl, /"payment_status":"paid"/ );
+    assert.doesNotMatch( allUrl, /nexopos_orders\.created_at/ );
+
+    instance.printOrder( { id: 7, payment_status: 'paid' } );
+    assert.deepEqual( calls[ 0 ], [ 'receipt', 7 ] );
+
+    instance.active = 'ns.hold-orders';
+    instance.printOrder( { id: 8, payment_status: 'hold' } );
+    assert.deepEqual( calls[ 1 ], [ 'process', 8 ] );
 } );
 
 test( 'discount editor and add product are limited to On Hold tab', () => {

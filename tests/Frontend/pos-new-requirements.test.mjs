@@ -63,10 +63,11 @@ test('hold button submits directly with generated title and no reference popup',
     assert.match( holdPopup, /this\.\$nextTick\( \(\) => \{[\s\S]*?this\.\$refs\[ 'reference' \]\?\.focus\(\);/ );
 });
 
-test('combined payment Add Payment entry remains available in payment popup', () => {
-    assert.match( paymentPopup, /@click="showPayment = true"/ );
-    assert.match( paymentPopup, /<ns-button type="info" @click="addAnotherPayment\(\)">/ );
-    assert.match( paymentPopup, /<span><i class="las la-plus-circle"><\/i> \{\{ __\( 'Add Payment' \) \}\}<\/span>/ );
-    assert.match( paymentPopup, /async addAnotherPayment\(\)/ );
-    assert.match( paymentPopup, /this\.pendingReturnToList\s*=\s*true;/ );
+test('combined payment checkbox and dynamic gateways remain available in payment popup', () => {
+    assert.match( paymentPopup, /v-model="combinedPayment" @change="toggleCombinedPayment\(\)"/ );
+    assert.match( paymentPopup, /v-for="payment of paymentsType"/ );
+    assert.match( paymentPopup, /id="payment-list" v-if="combinedPayment"/ );
+    assert.match( paymentPopup, /confirmAmount\(\)/ );
+    assert.match( paymentPopup, /POS\.addPayment\(\{/ );
+    assert.match( paymentPopup, /nsHooks\.addAction\( 'ns-pos-payment-submit-settled', 'ns-pos-payment-submit-guard'/ );
 });

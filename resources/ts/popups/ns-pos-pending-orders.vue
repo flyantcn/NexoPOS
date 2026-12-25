@@ -42,9 +42,11 @@
                     </div>
                     <div class="flex justify-end w-full mt-2" v-if="editingId !== order.id" @click.stop>
                         <div class="flex flex-wrap rounded-lg overflow-hidden ns-buttons">
-                            <button @click="startEdit( order, 'title' )" class="info outline-hidden px-2 py-1"><i class="las la-pen"></i> {{ __( 'Rename' ) }}</button>
-                            <button @click="startEdit( order, 'note' )" class="info outline-hidden px-2 py-1"><i class="las la-sticky-note"></i> {{ __( 'Note' ) }}</button>
-                            <button @click="proceedOpenOrder( order )" class="success outline-hidden px-2 py-1"><i class="las la-lock-open"></i> {{ __( 'Open' ) }}</button>
+                            <template v-if="! readonly">
+                                <button @click="startEdit( order, 'title' )" class="info outline-hidden px-2 py-1"><i class="las la-pen"></i> {{ __( 'Rename' ) }}</button>
+                                <button @click="startEdit( order, 'note' )" class="info outline-hidden px-2 py-1"><i class="las la-sticky-note"></i> {{ __( 'Note' ) }}</button>
+                                <button @click="proceedOpenOrder( order )" class="success outline-hidden px-2 py-1"><i class="las la-lock-open"></i> {{ __( 'Open' ) }}</button>
+                            </template>
                             <button @click="printOrder( order )" class="warning outline-hidden px-2 py-1"><i class="las la-print"></i> {{ __( 'Print' ) }}</button>
                         </div>
                     </div>
@@ -64,7 +66,7 @@ import { nsCurrency } from "~/filters/currency";
 declare const nsHooks;
 
 export default {
-    props: [ 'orders', 'selectedOrderId', 'saveDetail' ],
+    props: [ 'orders', 'selectedOrderId', 'saveDetail', 'readonly' ],
     data() {
         return {
             searchField: '',
@@ -133,7 +135,7 @@ export default {
             this.$emit( 'selectOrder', order );
         },
         startEdit( order, field ) {
-            if ( this.savingDetail ) {
+            if ( this.readonly || this.savingDetail ) {
                 return;
             }
 

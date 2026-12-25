@@ -33,6 +33,19 @@
                             @proceedOpenOrder="proceedOpenOrder( $event )">
                         </ns-pos-pending-orders>
                     </ns-tabs-item>
+                    <ns-tabs-item identifier="ns.orders" :label="__( 'History Orders' )" padding="p-0" class="flex flex-col overflow-hidden">
+                        <div class="p-1 flex items-center justify-end gap-1 border-b text-xs">
+                            <span class="mr-auto text-font">{{ __( 'Paid Orders' ) }}</span>
+                            <button @click="historyRange = 30; loadOrderFromType( 'ns.orders' )" :class="historyRange === 30 ? 'info outline-hidden px-2 py-1' : 'outline-hidden px-2 py-1'">{{ __( 'Last 30 Days' ) }}</button>
+                            <button @click="historyRange = 0; loadOrderFromType( 'ns.orders' )" :class="historyRange === 0 ? 'info outline-hidden px-2 py-1' : 'outline-hidden px-2 py-1'">{{ __( 'All' ) }}</button>
+                        </div>
+                        <ns-pos-pending-orders :orders="orders" :selected-order-id="selectedOrder ? selectedOrder.id : null" :save-detail="saveOrderDetail" :readonly="true"
+                            @selectOrder="selectOrder( $event )"
+                            @searchOrder="searchOrder( $event )"
+                            @printOrder="printOrder( $event )"
+                            @proceedOpenOrder="proceedOpenOrder( $event )">
+                        </ns-pos-pending-orders>
+                    </ns-tabs-item>
                 </ns-tabs>
             </div>
             <div class="w-1/2 flex flex-col overflow-hidden ns-box-body">
@@ -48,7 +61,8 @@
                         </div>
                         <div class="flex flex-wrap justify-end gap-1 ml-2">
                             <ns-button type="warning" @click="printOrder( selectedOrder )">{{ __( 'Print' ) }}</ns-button>
-                            <ns-button type="success" @click="proceedOpenOrder( selectedOrder )">{{ __( 'Open' ) }}</ns-button>
+                            <ns-button v-if="isHistoryTab && canRefund" type="info" @click="openRefundPopup( selectedOrder )">{{ __( 'Refunds' ) }}</ns-button>
+                            <ns-button v-if="! isHistoryTab" type="success" @click="proceedOpenOrder( selectedOrder )">{{ __( 'Open' ) }}</ns-button>
                         </div>
                     </div>
                     <div class="p-2 overflow-y-auto flex-auto">
@@ -131,6 +145,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <div id="history-order-payments" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
+                                <strong class="text-fontcolor text-sm">{{ __( 'Payments' ) }}</strong>
+                                <table class="w-full text-sm mt-1">
+                                    <tbody>
+                                        <tr v-for="payment of selectedOrder.payments" :key="payment.id" class="border-b text-fontcolor">
+                                            <td class="p-1">{{ getPaymentLabel( payment ) }}</td>
+                                            <td class="p-1 text-right">{{ nsCurrency( payment.value ) }}</td>
+                                        </tr>
+                                        <tr v-if="! selectedOrder.payments || selectedOrder.payments.length === 0">
+                                            <td colspan="2" class="p-1 text-center text-font">{{ __( 'No Payment added.' ) }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                             <div id="pending-order-totals" class="border-t pt-2 text-sm text-font">
                                 <div class="flex justify-between"><span>{{ __( 'Subtotal' ) }}</span><span>{{ nsCurrency( selectedOrder.subtotal ) }}</span></div>
                                 <div class="flex justify-between"><span>{{ __( 'Discount' ) }}</span><span>- {{ nsCurrency( selectedOrder.discount ) }}</span></div>
@@ -154,6 +182,7 @@
 <script lang="ts">
 import nsPosConfirmPopupVue from './ns-pos-confirm-popup.vue';
 import nsPosPendingOrders from './ns-pos-pending-orders.vue';
+import nsOrdersRefundPopupVue from '~/popups/ns-orders-refund-popup.vue';
 import { __ } from '~/libraries/lang';
 import { nsCurrency } from '~/filters/currency';
 import popupResolver from '~/libraries/popup-resolver';
@@ -170,6 +199,12 @@ export default {
     computed: {
         isHoldTab() {
             return this.active === 'ns.hold-orders';
+        },
+        isHistoryTab() {
+            return this.active === 'ns.orders';
+        },
+        canRefund() {
+            return typeof POS !== 'undefined' && typeof POS.userCan === 'function' && POS.userCan( 'nexopos.refund.orders' );
         }
     },
     methods: {
@@ -178,12 +213,70 @@ export default {
         popupResolver,
         popupCloser,
 
+        historyQueryFilters() {
+            const filters = { payment_status: 'paid' };
+
+            if ( this.historyRange === 30 ) {
+                const formatDate    =   ( date ) => {
+                    const pad   =   ( value ) => String( value ).padStart( 2, '0' );
+                    return `${date.getFullYear()}-${pad( date.getMonth() + 1 )}-${pad( date.getDate() )}`;
+                };
+                const end           =   new Date();
+                const start         =   new Date();
+
+                start.setDate( start.getDate() - 30 );
+
+                filters[ 'nexopos_orders.created_at' ] = {
+                    startDate: `${formatDate( start )} 00:00:00`,
+                    endDate: `${formatDate( end )} 23:59:59`,
+                };
+            }
+
+            return encodeURIComponent( JSON.stringify( filters ) );
+        },
+
+        buildListUrl( type, search = '' ) {
+            const parts             =   [];
+
+            if ( type === 'ns.orders' ) {
+                parts.push( 'per_page=100' );
+                parts.push( `queryFilters=${this.historyQueryFilters()}` );
+            }
+
+            if ( search ) {
+                parts.push( `search=${encodeURIComponent( search )}` );
+            }
+
+            return `/api/crud/${type}${parts.length > 0 ? '?' + parts.join( '&' ) : ''}`;
+        },
+
+        getPaymentLabel( payment ) {
+            return payment.label || payment.identifier || __( 'Payment' );
+        },
+
+        async openRefundPopup( order ) {
+            try {
+                await new Promise( ( resolve, reject ) => {
+                    Popup.show( nsOrdersRefundPopupVue, { order, resolve, reject });
+                });
+            } catch( exception ) {
+                if ( exception && Object.keys( exception ).length > 0 ) {
+                    nsSnackBar.error( exception.message );
+                }
+            }
+        },
+
+        extractOrders( result ) {
+            return Array.isArray( result ) ? result : ( result?.data || [] );
+        },
+
         searchOrder( search ) {
-            nsHttpClient.get( `/api/crud/${this.active}?search=${search}` )
+            nsHttpClient.get( this.buildListUrl( this.active, search ) )
                 .subscribe({
                     next: (result) => {
-                        this.orders     =   result.data;
-                        this.syncSelectedOrder( result.data );
+                        const entries   =   this.extractOrders( result );
+                        this.orders     =   entries;
+                        this.syncSelectedOrder( entries );
                     },
                     error: error => {
                         nsSnackBar.error( error?.message || __( 'An unexpected error occurred.' ) );
@@ -204,11 +297,12 @@ export default {
         },
 
         loadOrderFromType( type ) {
-            nsHttpClient.get( `/api/crud/${type}` )
+            nsHttpClient.get( this.buildListUrl( type ) )
                 .subscribe({
                     next: result => {
-                        this.orders     =   result.data;
-                        this.syncSelectedOrder( result.data );
+                        const entries   =   this.extractOrders( result );
+                        this.orders     =   entries;
+                        this.syncSelectedOrder( entries );
                     },
                     error: error => {
                         nsSnackBar.error( error?.message || __( 'An unexpected error occurred.' ) );
@@ -434,6 +528,10 @@ export default {
         },
 
         printOrder( order ) {
+            if ( this.isHistoryTab ) {
+                return POS.printOrderReceipt( order, 'silent' );
+            }
+
             POS.print.process( order.id, 'sale' );
         },
         proceedOpenOrder( order ) {
@@ -457,6 +555,7 @@ export default {
     data() {
         return {
             active: 'ns.hold-orders',
+            historyRange: 30,
             searchField: '',
             orders: [],
             selectedOrder: null,

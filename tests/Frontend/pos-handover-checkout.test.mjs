@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const readSource = ( relative ) => readFileSync( new URL( relative, import.meta.url ), 'utf8' );
+
+const shiftSource = readSource( '../../resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue' );
+const posInitSource = readSource( '../../resources/ts/pos-init.ts' );
+const paymentSource = readSource( '../../resources/ts/popups/ns-pos-payment-popup.vue' );
+const zhLang = JSON.parse( readSource( '../../lang/zh.json' ) );
+
+function loadOptions( source, sandboxExtra = {} ) {
+    const script = source.match( /<script[^>]*>([\s\S]*?)<\/script>/ )[ 1 ];
+    const sandbox = {
+        __: ( value ) => value,
+        nsCurrency: ( value ) => String( value ),
+        nsSnackBar: { error: () => {}, success: () => {}, info: () => {} },
+        Popup: { show: () => {} },
+        nsHttpClient: { get: ( url ) => ( { subscribe: ( { next } ) => next( url === '/api/users' ? [] : null ) } ) },
+        nsPosLoadingPopupVue: { name: 'ns-pos-loading-popup' },
+        nsPosDiscountPopupVue: { name: 'ns-pos-discount-popup' },
+        nsPosCouponsLoadPopupVue: { name: 'ns-pos-coupons-load-popup' },
+        nsPosOrderSettingsVue: { name: 'ns-pos-order-settings' },
+        nsPosCashRegistersPopupVue: { name: 'ns-pos-cash-registers-popup' },
+        nsPosCashRegistersOptionsPopupVue: { name: 'ns-pos-cash-registers-options-popup' },
+        nsConfirmPopup: { name: 'ns-confirm-popup' },
+        resolveIfQueued: () => {},
+        ns: { user: { id: 67, username: 'ssg105' }, currency: { ns_currency_precision: '2' } },
+        nsShortcuts: { ns_pos_amount_shortcut: null },
+        nsHotPress: { create: () => ( { whenVisible: () => ( { whenPressed: () => {} } ) } ), destroy: () => {} },
+        shallowRef: ( value ) => value,
+        ref: ( value ) => value,
+        POS: {},
+        nsHooks: { addAction: () => {}, removeAction: () => {}, doAction: () => {} },
+        console,
+        Promise,
+        ...sandboxExtra,
+    };
+    const code = script
+        .replace( /^\s*import .*?;\s*$/gm, '' )
+        .replace( /export default\s*/, 'globalThis.__component = ' )
+        .replace( /declare const .*?;/g, '' )
+        .replace( /:\s*HttpStatusResponse/g, '' );
+    vm.runInNewContext( code, sandbox );
+    return { component: sandbox.__component, sandbox };
+}
+
+function createInstance( options, extra = {} ) {
+    const instance = {
+        ...options.data(),
+        ...extra,
+        emitted: [],
+        $emit( event, ...args ) {
+            this.emitted.push( { event, args } );
+        },
+    };
+    for ( const [ name, method ] of Object.entries( options.methods || {} ) ) {
+        instance[ name ] = method.bind( instance );
+    }
+    for ( const lifecycle of [ 'mounted', 'unmounted', 'beforeDestroy' ] ) {
+        if ( typeof options[ lifecycle ] === 'function' ) {
+            instance[ lifecycle ] = options[ lifecycle ].bind( instance );
+        }
+    }
+    for ( const [ name, getter ] of Object.entries( options.computed || {} ) ) {
+        Object.defineProperty( instance, name, {
+            get: () => getter.call( instance ),
+            configurable: true,
+        } );
+    }
+    return instance;
+}
+
+function makePOS( order, extra = {} ) {
+    const printed = [];
+    const submitted = [];
+    const pos = {
+        order: {
+            getValue: () => order,
+            next: ( next ) => { order = next; },
+            subscribe: ( callback ) => {
+                callback( order );
+                return { unsubscribe: () => {} };
+            },
+        },
+        settings: {
+            getValue: () => ( { cart_discount: true, edit_settings: true, register: undefined } ),
+            next: () => {},
+            subscribe: ( callback ) => {
+                callback( { cart_discount: true, edit_settings: true, register: undefined } );
+                return { unsubscribe: () => {} };
+            },
+        },
+        options: {
+            getValue: () => ( { ns_pos_registers_enabled: 'yes', ns_pos_printing_enabled_for: 'only_paid_orders' } ),
+        },
+        paymentsType: { subscribe: () => ( { unsubscribe: () => {} } ) },
+        selectedPaymentType: { next: () => {}, subscribe: () => ( { unsubscribe: () => {} } ) },
+        userCan: () => false,
+        set: () => {},
+        unset: () => {},
+        reset: () => {},
+        setPaymentActive: () => {},
+        printOrderReceipt: ( value ) => printed.push( value ),
+        submitOrder: ( value ) => {
+            submitted.push( value );
+            return Promise.resolve( { message: 'OK', data: { order } } );
+        },
+        addPayment( payment ) {
+            order.payments.push( payment );
+            this.computePaid();
+        },
+        removePayment( payment ) {
+            order.payments.splice( order.payments.indexOf( payment ), 1 );
+            this.computePaid();
+        },
+        computePaid() {
+            order.tendered = order.payments.reduce( ( sum, p ) => sum + p.value, 0 );
+            order.change = Math.max( 0, order.tendered - order.total );
+            order.payment_status = order.tendered >= order.total ? 'paid' : 'partially_paid';
+        },
+        ...extra,
+    };
+    return { pos, printed, submitted, getOrder: () => order };
+}
+
+test( 'handover button is injected with registers and reuses register options popup', () => {
+    assert.match( posInitSource, /nsPosShiftButton[\s\S]*?ns-pos-shift-button\.vue/ );
+    assert.match( posInitSource, /ns_pos_registers_enabled === 'yes'[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;/ );
+    assert.match( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
+    assert.match( shiftSource, /nsPosCashRegistersOptionsPopupVue/ );
+    assert.match( shiftSource, /nsPosCashRegistersPopupVue/ );
+    assert.match( shiftSource, /Please open the cash register before handover\./ );
+    assert.match( shiftSource, /session-history\/\$\{register\.id\}/ );
+    assert.equal( zhLang[ 'Shift Handover' ], '交接班' );
+    assert.equal( zhLang[ 'Please open the cash register before handover.' ], '请先开班再交接班。' );
+} );
+
+test( 'handover button opens register selection when no register is opened', async () => {
+    const { component, sandbox } = loadOptions( shiftSource );
+    const displayed = [];
+    sandbox.Popup.show = ( popup, params ) => {
+        displayed.push( popup.name );
+        params?.reject?.( {} );
+    };
+    const instance = createInstance( component, { settings: { register: undefined } } );
+
+    await instance.openShiftOptions();
+    assert.deepEqual( displayed, [ 'ns-pos-cash-registers-popup' ] );
+} );
+
+test( 'handover button shows shift summary then register options popup', async () => {
+    const { component, sandbox } = loadOptions( shiftSource, {
+        POS: {
+            order: { getValue: () => ( {} ), next: () => {} },
+            settings: { next: () => {}, subscribe: () => ( { unsubscribe: () => {} } ) },
+            set: () => {},
+            reset: () => {},
+        },
+    } );
+    const displayed = [];
+    const paths = [];
+    sandbox.nsHttpClient.get = ( url ) => {
+        paths.push( url );
+        return {
+            subscribe: ( { next } ) => next(
+                url.includes( 'session-history' )
+                    ? { summary: [ { label: 'Sales', value: 50 }, { label: 'Balance', value: 50 } ] }
+                    : { id: 1, name: '前台收银机 01', status: 'opened', balance: 50 }
+            ),
+        };
+    };
+    sandbox.Popup.show = ( popup, params ) => {
+        displayed.push( popup.name );
+        params?.resolve?.( { status: 'success' } );
+        return Promise.resolve( { status: 'success' } );
+    };
+    const instance = createInstance( component, { settings: { register: { id: 1 } } } );
+
+    await instance.openShiftOptions();
+    assert.deepEqual( displayed, [ 'ns-pos-cash-registers-options-popup' ] );
+    assert.match( paths[ 0 ], /^\/api\/cash-registers\/1$/ );
+    assert.match( paths[ 1 ], /^\/api\/cash-registers\/session-history\/1$/ );
+} );
+
+test( 'checkout popup renders image layout with dynamic gateways and combined checkbox', () => {
+    assert.match( paymentSource, /id="payment-header"/ );
+    assert.match( paymentSource, /id="payment-amount-area"/ );
+    assert.match( paymentSource, /id="payment-received-area"/ );
+    assert.match( paymentSource, /id="payment-methods"/ );
+    assert.match( paymentSource, /id="payment-numpad"/ );
+    assert.match( paymentSource, /id="payment-footer"/ );
+    assert.match( paymentSource, /v-for="payment of paymentsType"/ );
+    assert.match( paymentSource, /v-model="combinedPayment"/ );
+    assert.match( paymentSource, /v-model="printReceipt"/ );
+    assert.match( paymentSource, /@change="selectSalesperson\( \$event \)"/ );
+    assert.match( paymentSource, /@click="openCoupons\(\)"/ );
+    assert.match( paymentSource, /@click="toggleDiscount\(\)"/ );
+    assert.match( paymentSource, /@click="openSettings\(\)"/ );
+    assert.match( paymentSource, /@click="inputValue\( key \)"/ );
+    assert.match( paymentSource, /identifier: 'double-zero', value: '00'/ );
+    assert.match( paymentSource, /identifier: 'backspace', icon: 'la-backspace'/ );
+    assert.match( paymentSource, /identifier: 'next', icon: 'la-check'/ );
+    assert.doesNotMatch( paymentSource, /cash-payment[\s\S]{0,80}微信/ );
+    assert.equal( zhLang[ 'Checkout Payment' ], '收款' );
+    assert.equal( zhLang[ 'Salesperson' ], '导购' );
+    assert.equal( zhLang[ 'Combined Payment' ], '组合支付' );
+    assert.equal( zhLang[ 'Received' ], '实收' );
+} );
+
+test( 'salesperson defaults to current user and switching writes author_id', async () => {
+    const order = { total: 50, tendered: 0, change: 0, payments: [], author_id: undefined, note: '' };
+    const { component, sandbox } = loadOptions( paymentSource );
+    const { pos } = makePOS( order );
+    sandbox.POS = pos;
+    const instance = createInstance( component, { popup: { close: () => {} }, order } );
+
+    instance.mounted();
+    assert.equal( instance.selectedSalespersonId, 67 );
+    assert.equal( order.author_id, 67 );
+    assert.equal( instance.salespersons.length, 1 );
+    assert.equal( instance.salespersons[ 0 ].id, 67 );
+    assert.equal( instance.salespersons[ 0 ].username, 'ssg105' );
+
+    instance.selectSalesperson( { target: { value: 72 } } );
+    assert.equal( instance.selectedSalespersonId, 72 );
+    assert.equal( order.author_id, 72 );
+    instance.unmounted();
+} );
+
+test( 'salesperson list expands when userCan read.users is true', async () => {
+    const order = { total: 50, tendered: 0, change: 0, payments: [], author_id: 67 };
+    const { component, sandbox } = loadOptions( paymentSource );
+    sandbox.nsHttpClient.get = () => ( {
+        subscribe: ( { next } ) => next( [ { id: 67, username: 'ssg105' }, { id: 72, username: 'admin' } ] ),
+    } );
+    const { pos } = makePOS( order, { userCan: () => true } );
+    sandbox.POS = pos;
+    const instance = createInstance( component, { popup: { close: () => {} }, order } );
+
+    instance.mounted();
+    const initialSalespersons = instance.salespersons;
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.notEqual( instance.salespersons, initialSalespersons );
+    assert.equal( instance.salespersons.length, 2 );
+    assert.equal( instance.salespersons[ 0 ].id, 67 );
+    assert.equal( instance.salespersons[ 1 ].id, 72 );
+    assert.equal( instance.salespersons[ 1 ].username, 'admin' );
+    instance.unmounted();
+} );
+
+test( 'salesperson falls back to /api/user when ns.user lacks id', async () => {
+    const order = { total: 50, tendered: 0, change: 0, payments: [], author_id: undefined };
+    const { component, sandbox } = loadOptions( paymentSource, {
+        ns: { user: { username: 'admin' }, currency: { ns_currency_precision: '2' } },
+    } );
+    sandbox.nsHttpClient.get = ( url ) => ( {
+        subscribe: ( { next } ) => next(
+            url === '/api/user'
+                ? { id: 72, username: 'admin' }
+                : ( url === '/api/users' ? [ { id: 72, username: 'admin' }, { id: 79, username: 'ssg105-1001' } ] : null )
+        ),
+    } );
+    const { pos } = makePOS( order );
+    sandbox.POS = pos;
+    const instance = createInstance( component, { popup: { close: () => {} }, order } );
+
+    instance.mounted();
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( order.author_id, 72 );
+    assert.equal( instance.selectedSalespersonId, 72 );
+    assert.equal( instance.salespersons.length, 2 );
+    instance.unmounted();
+} );
+
+test( 'keypad supports decimal input, shortcuts, note writing and submit guard', () => {
+    const order = { total: 50, tendered: 0, change: 0, payments: [], note: '' };
+    const { component, sandbox } = loadOptions( paymentSource );
+    const { pos, submitted } = makePOS( order );
+    sandbox.POS = pos;
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        activePayment: { identifier: 'cash-payment', label: '现金' },
+    } );
+
+    instance.inputValue( { identifier: 'decimal' } );
+    instance.inputValue( { value: 5 } );
+    assert.equal( instance.enteredAmount, 0.5 );
+    instance.inputValue( { identifier: 'backspace' } );
+    assert.equal( instance.enteredAmount, 0 );
+
+    instance.increaseBy( { value: 50 } );
+    assert.equal( instance.enteredAmount, 50 );
+    assert.equal( instance.amountShortcuts.join( '|' ), '50|100|200' );
+
+    instance.inputValue( { identifier: 'note' } );
+    assert.equal( instance.noteEditor, true );
+    instance.orderNote = '门口自提';
+    instance.saveOrderNote();
+    assert.equal( order.note, '门口自提' );
+
+    instance.combinedPayment = true;
+    instance.backValue = '50';
+    instance.inputValue( { identifier: 'next' } );
+    assert.equal( order.payments.length, 1 );
+    assert.equal( order.tendered, 50 );
+
+    instance.isPaying = true;
+    instance.confirmAmount();
+    instance.makeFullPayment();
+    assert.equal( order.payments.length, 1 );
+    assert.equal( submitted.length, 0 );
+} );
+
+test( 'unchecked combined payment submits on full amount and only adds partial otherwise', async () => {
+    const order = { total: 50, tendered: 0, change: 0, payments: [] };
+    const { component, sandbox } = loadOptions( paymentSource );
+    const { pos, submitted, printed } = makePOS( order );
+    sandbox.POS = pos;
+    sandbox.Popup.show = () => ( { close: () => {} } );
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        combinedPayment: false,
+        activePayment: { identifier: 'cash-payment', label: '现金' },
+    } );
+
+    instance.mounted();
+    instance.backValue = '20';
+    instance.confirmAmount();
+    assert.equal( order.payments.length, 1 );
+    assert.equal( submitted.length, 0 );
+
+    instance.backValue = '30';
+    instance.confirmAmount();
+    assert.equal( order.payments.length, 2 );
+    assert.equal( submitted.length, 1 );
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( printed.length, 1 );
+
+    instance.printReceipt = false;
+    instance.submitOrder();
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( printed.length, 1 );
+    instance.unmounted();
+} );

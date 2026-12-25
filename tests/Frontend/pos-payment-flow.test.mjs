@@ -287,11 +287,11 @@ test( 'payment popup discount respects settings.cart_discount switch', () => {
     assert.equal( errorShown, true );
 } );
 
-test( 'Payment List exposes Add Payment, live totals, and returns to list after adding a payment', async () => {
-    assert.match( popupSource, /@click="addAnotherPayment\(\)"/ );
-    assert.match( popupSource, /id="payment-summary"/ );
+test( 'Combined payment adds multiple payments, shows remaining amount and submits at full tender', async () => {
+    assert.match( popupSource, /v-model="combinedPayment" @change="toggleCombinedPayment\(\)"/ );
+    assert.match( popupSource, /id="payment-list" v-if="combinedPayment"/ );
     assert.match( popupSource, /\{\{ __\( 'Remaining' \) \}\}/ );
-    assert.match( popupSource, /v-if="order\.tendered >= order\.total" @click="submitOrder\(\)"/ );
+    assert.match( popupSource, /v-if="order\.tendered >= order\.total" type="success" @click="submitOrder\(\)"/ );
     assert.match( popupSource, /submiAsUnpaid\(\)/ );
 
     const { component, sandbox } = loadOptions( popupSource );
@@ -304,37 +304,29 @@ test( 'Payment List exposes Add Payment, live totals, and returns to list after 
     const instance = createInstance( component, {
         popup: { close: () => {} },
         order,
-        showPayment: true,
+        combinedPayment: true,
         paymentsType: [ { identifier: 'cash-payment', label: 'Cash' }, { identifier: 'bank-payment', label: 'Bank' } ],
         activePayment: { identifier: 'cash-payment', label: 'Cash' },
     } );
 
-    let gatewayPopup = null;
-    sandbox.Popup.show = ( popup, params ) => {
-        gatewayPopup = { popup, params };
-    };
     instance.mounted();
 
-    instance.addAnotherPayment();
-    assert.equal( instance.pendingReturnToList, true );
-    assert.equal( gatewayPopup.popup.name, 'ns-select-popup' );
-
-    gatewayPopup.params.resolve( 'bank-payment' );
-    await new Promise( ( resolve ) => setImmediate( resolve ) );
-    assert.equal( instance.showPayment, false );
-    assert.equal( pos.selectedPaymentType.lastCalled, 'bank-payment' );
-
-    pos.addPayment( { identifier: 'bank-payment', value: 40 } );
-    component.watch[ 'order.payments.length' ].call( instance, order.payments.length );
-    assert.equal( instance.showPayment, true );
-    assert.equal( instance.remainingAmount, 60 );
+    instance.backValue = '40';
+    instance.confirmAmount();
+    assert.equal( order.payments.length, 1 );
     assert.equal( order.tendered, 40 );
+    assert.equal( instance.remainingAmount, 60 );
+    assert.equal( instance.backValue, '0' );
 
-    pos.addPayment( { identifier: 'cash-payment', value: 60 } );
-    component.watch[ 'order.payments.length' ].call( instance, order.payments.length );
+    instance.activePayment = { identifier: 'bank-payment', label: 'Bank' };
+    instance.backValue = '60';
+    instance.confirmAmount();
+    assert.equal( order.payments.length, 2 );
+    assert.equal( order.payments[ 1 ].identifier, 'bank-payment' );
     assert.equal( order.tendered, 100 );
-    assert.equal( order.payment_status, 'paid' );
     assert.equal( instance.remainingAmount, 0 );
+    assert.equal( order.payment_status, 'paid' );
+
     instance.unmounted();
 } );
 

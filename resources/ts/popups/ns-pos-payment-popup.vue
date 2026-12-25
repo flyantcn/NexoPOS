@@ -8,20 +8,25 @@ import CreditCardPayment from "~/pages/dashboard/pos/payments/creditcard-payment
 import BankPayment from '~/pages/dashboard/pos/payments/bank-payment.vue';
 import AccountPayment from '~/pages/dashboard/pos/payments/account-payment.vue';
 import nsPosLoadingPopupVue from './ns-pos-loading-popup.vue';
+import nsPosDiscountPopupVue from './ns-pos-discount-popup.vue';
+import nsPosCouponsLoadPopupVue from './ns-pos-coupons-load-popup.vue';
+import nsPosOrderSettingsVue from './ns-pos-order-settings.vue';
 import samplePaymentVue from '~/pages/dashboard/pos/payments/sample-payment.vue';
 import nsSelectPopupVue from './ns-select-popup.vue';
-import { nsCurrency, nsRawCurrency } from '~/filters/currency';
+import { nsCurrency } from '~/filters/currency';
 import { ref } from 'vue';
 import { nsConfirmPopup } from '~/components/components';
 import { HttpStatusResponse } from '~/interfaces/http-status-response';
 
-declare const POS, nsHooks, nsCloseButton, nsButton, shallowRef;
+declare const POS, nsHooks, nsCloseButton, nsButton, shallowRef, nsHttpClient, nsShortcuts, nsHotPress, ns;
 
 export default {
     name: 'ns-pos-payment',
     props: [ 'popup' ],
     data() {
-        return { 
+        const precision     =   parseInt( ns.currency.ns_currency_precision ) || 2;
+
+        return {
             paymentTypesSubscription: null,
             paymentsType: [],
             activePayment: null,
@@ -32,15 +37,53 @@ export default {
             activePaymentSubscription: null,
             pendingReturnToList: false,
             paymentsCountBeforeAdd: 0,
-        } 
+            combinedPayment: false,
+            isPaying: false,
+            printReceipt: true,
+            salespersons: [],
+            selectedSalespersonId: null,
+            settings: null,
+            settingsSubscription: null,
+            noteEditor: false,
+            orderNote: '',
+            precision,
+            backValue: '0',
+            decimalMode: false,
+            allSelected: true,
+            keys: [
+                ...([7,8,9].map( key => ({ identifier: key, value: key }))),
+                ...([4,5,6].map( key => ({ identifier: key, value: key }))),
+                ...([1,2,3].map( key => ({ identifier: key, value: key }))),
+                ...[{ identifier: 'double-zero', value: '00' }, { identifier: 0, value: 0 }, { identifier: 'decimal', value: '.' }],
+                ...[{ identifier: 'note', icon: 'la-sticky-note' }, { identifier: 'backspace', icon: 'la-backspace' }, { identifier: 'next', icon: 'la-check' }],
+            ]
+        }
     },
     computed: {
         expectedPayment() {
-            const minimalPaymentPercent     =   this.order.customer.group.minimal_credit_payment;
+            const minimalPaymentPercent     =   this.order?.customer?.group?.minimal_credit_payment || 0;
             return ( this.order.total * minimalPaymentPercent ) / 100;
         },
         remainingAmount() {
             return this.order.total - this.order.tendered;
+        },
+        amountShortcuts() {
+            if ( nsShortcuts.ns_pos_amount_shortcut !== null && nsShortcuts.ns_pos_amount_shortcut !== '' ) {
+                return nsShortcuts.ns_pos_amount_shortcut.split( '|' );
+            }
+
+            return [ 50, 100, 200 ];
+        },
+        enteredAmount() {
+            return parseFloat( this.backValue || '0' ) || 0;
+        },
+        lastPaymentLabel() {
+            if ( ! this.order || ! this.order.payments || this.order.payments.length === 0 ) {
+                return '';
+            }
+
+            const last  =   this.order.payments[ this.order.payments.length - 1 ];
+            return this.getPaymentLabel( last );
         }
     },
     watch: {
@@ -72,6 +115,17 @@ export default {
                 }
             });
         });
+        this.settingsSubscription       =   POS.settings.subscribe( settings => {
+            this.settings   =   settings;
+        });
+
+        this.printReceipt   =   POS.options?.getValue()?.ns_pos_printing_enabled_for !== 'disabled';
+        this.initSalespersons();
+        this.bindKeyboard();
+
+        nsHooks.addAction( 'ns-pos-payment-submit-settled', 'ns-pos-payment-submit-guard', () => {
+            this.isPaying   =   false;
+        });
 
         nsHooks.doAction( 'ns-pos-payment-mounted', this );
     },
@@ -79,14 +133,110 @@ export default {
         this.activePaymentSubscription.unsubscribe();
         this.paymentTypesSubscription.unsubscribe();
         this.orderSubscription.unsubscribe();
+        this.settingsSubscription.unsubscribe();
+
+        nsHotPress.destroy( 'payment-numpad-keys' );
+        nsHotPress.destroy( 'payment-numpad-backspace' );
+        nsHotPress.destroy( 'payment-numpad-enter' );
+        nsHooks.removeAction( 'ns-pos-payment-submit-settled', 'ns-pos-payment-submit-guard' );
 
         nsHooks.doAction( 'ns-pos-payment-destroyed', this );
-    },    
+    },
     methods: {
-        __, 
+        __,
         nsCurrency,
-        
+
+        nsPosAmount( value ) {
+            return nsCurrency( value ).replace( /[.,]00(?![0-9])/, '' );
+        },
+
         resolveIfQueued,
+
+        bindKeyboard() {
+            const numbers   =   ( new Array( 10 ) ).fill( '' ).map( ( _, index ) => index );
+
+            nsHotPress
+                .create( 'payment-numpad-keys' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( numbers, ( event, value ) => this.inputValue({ value }) );
+
+            nsHotPress
+                .create( 'payment-numpad-backspace' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( 'backspace', () => this.inputValue({ identifier: 'backspace' }) );
+
+            nsHotPress
+                .create( 'payment-numpad-enter' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( 'enter', () => this.confirmAmount() );
+        },
+
+        async initSalespersons() {
+            const currentUser   =   ns.user || {};
+            const order         =   POS.order.getValue();
+            const salespersons  =   [];
+
+            let currentId       =   currentUser.id || null;
+            let currentName     =   currentUser.username || '';
+
+            if ( ! currentId ) {
+                try {
+                    const me    =   await new Promise( ( resolve, reject ) => {
+                        nsHttpClient.get( '/api/user' ).subscribe({ next: resolve, error: reject });
+                    });
+
+                    currentId   =   me?.id || null;
+                    currentName =   me?.username || currentName;
+                } catch ( exception ) {
+                    // Fall back to the username exposed in the header script.
+                }
+            }
+
+            if ( currentId ) {
+                salespersons.push({ id: currentId, username: currentName });
+
+                if ( ! order.author_id ) {
+                    order.author_id             =   currentId;
+                    POS.order.next( order );
+                }
+            }
+
+            this.selectedSalespersonId  =   order.author_id || currentId || null;
+            this.salespersons           =   [ ...salespersons ];
+
+            try {
+                const users =   await new Promise( ( resolve, reject ) => {
+                    nsHttpClient.get( '/api/users' ).subscribe({ next: resolve, error: reject });
+                });
+
+                if ( Array.isArray( users ) ) {
+                    users.forEach( user => {
+                        if ( ! salespersons.some( entry => entry.id === user.id ) ) {
+                            salespersons.push({ id: user.id, username: user.username });
+                        }
+                    });
+                }
+            } catch ( exception ) {
+                // Cashiers without read.users keep only the current user option.
+            }
+
+            this.salespersons   =   [ ...salespersons ];
+        },
+
+        selectSalesperson( event ) {
+            const authorId  =   Number( event.target.value );
+            const order     =   POS.order.getValue();
+
+            this.selectedSalespersonId  =   authorId;
+            order.author_id             =   authorId;
+            POS.order.next( order );
+        },
+
+        saveOrderNote() {
+            const order     =   POS.order.getValue();
+            order.note      =   this.orderNote;
+            POS.order.next( order );
+        },
 
         loadPaymentComponent( payment ) {
             switch( payment.identifier ) {
@@ -102,7 +252,7 @@ export default {
                 case 'account-payment':
                     this.currentPaymentComponent    =   shallowRef( AccountPayment );
                 break;
-                default: 
+                default:
                     this.currentPaymentComponent    =   shallowRef( samplePaymentVue );
                 break;
             }
@@ -118,7 +268,7 @@ export default {
                                 value: payment.identifier
                             }
                         }),
-                        value: this.activePayment.identifier,
+                        value: this.activePayment?.identifier,
                         resolve, reject
                     })
                 });
@@ -150,7 +300,6 @@ export default {
             POS.setPaymentActive( payment );
         },
         closePopup() {
-            console.log( this.popup );
             this.popup.close();
             POS.selectedPaymentType.next( null );
         },
@@ -159,6 +308,184 @@ export default {
         },
         selectPaymentAsActive( event ) {
             this.select( this.paymentsType.filter( payment => payment.identifier === event.target.value )[0] );
+        },
+        toggleCombinedPayment() {
+            this.showPayment    =   this.combinedPayment;
+        },
+        getPaymentLabel( payment ) {
+            const foundPayment = this.paymentsType.filter( p => p.identifier === payment.identifier )[0];
+
+            if ( foundPayment ) {
+                return foundPayment.label;
+            }
+
+            return payment.label || payment.identifier;
+        },
+        resetAmount() {
+            this.backValue      =   '0';
+            this.decimalMode    =   false;
+            this.allSelected    =   true;
+        },
+        increaseBy( key ) {
+            const amount        =   parseFloat( key.value ) || 0;
+            const nextAmount    =   amount + ( parseFloat( this.backValue ) || 0 );
+
+            this.backValue      =   this.precision > 0
+                ? nextAmount.toFixed( this.precision ).replace( /\.?0+$/, '' )
+                : Math.round( nextAmount ).toString();
+            this.decimalMode    =   this.backValue.includes( '.' );
+            this.allSelected    =   false;
+        },
+        inputValue( key ) {
+            if ( key.identifier === 'note' ) {
+                const order         =   POS.order.getValue();
+                this.orderNote      =   order.note || '';
+                this.noteEditor     =   ! this.noteEditor;
+                return;
+            }
+
+            if ( key.identifier === 'next' ) {
+                return this.confirmAmount();
+            }
+
+            if ( key.identifier === 'backspace' ) {
+                if ( this.allSelected ) {
+                    this.backValue  =   '0';
+                } else {
+                    this.backValue  =   this.backValue.slice( 0, -1 ) || '0';
+                }
+
+                this.decimalMode    =   this.backValue.includes( '.' );
+                this.allSelected    =   false;
+            } else if ( key.identifier === 'decimal' ) {
+                if ( this.precision > 0 && ! this.decimalMode ) {
+                    this.backValue  =   `${this.backValue === '0' ? '0' : this.backValue}.`;
+                    this.decimalMode    =   true;
+                    this.allSelected    =   false;
+                }
+            } else if ( key.identifier === 'double-zero' || key.value?.toString().match( /^\d+$/ ) ) {
+                const digits    =   key.identifier === 'double-zero' ? '00' : key.value.toString();
+
+                for ( const digit of digits ) {
+                    if ( this.decimalMode && ( this.backValue.split( '.' )[ 1 ] || '' ).length >= this.precision ) {
+                        break;
+                    }
+
+                    if ( this.allSelected || this.backValue === '0' ) {
+                        this.backValue      =   digit;
+                        this.allSelected    =   false;
+                    } else {
+                        this.backValue      +=  digit;
+                    }
+                }
+            }
+        },
+        confirmAmount() {
+            if ( this.isPaying ) {
+                return;
+            }
+
+            const amount    =   this.enteredAmount;
+
+            if ( amount <= 0 ) {
+                return nsSnackBar.error( __( 'Invalid amount.' ) );
+            }
+
+            if ( ! this.activePayment ) {
+                return nsSnackBar.error( __( 'Please select a payment method.' ) );
+            }
+
+            const order     =   POS.order.getValue();
+            const remaining =   order.total - order.tendered;
+            const value     =   ! this.combinedPayment && amount >= remaining
+                ? Math.max( amount, remaining )
+                : amount;
+
+            POS.addPayment({
+                value: value,
+                identifier: this.activePayment.identifier,
+                selected: false,
+                label: this.activePayment.label,
+                readonly: false,
+            });
+
+            this.resetAmount();
+
+            if ( ! this.combinedPayment && value >= remaining ) {
+                this.submitOrder();
+            }
+        },
+        makeFullPayment() {
+            if ( this.isPaying ) {
+                return;
+            }
+
+            if ( ! this.activePayment ) {
+                return nsSnackBar.error( __( 'Please select a payment method.' ) );
+            }
+
+            const order     =   POS.order.getValue();
+
+            this.isPaying   =   true;
+            let submitted   =   false;
+
+            try {
+                if ( order.tendered < order.total ) {
+                    POS.addPayment({
+                        value: order.total - order.tendered,
+                        identifier: this.activePayment.identifier,
+                        selected: false,
+                        label: this.activePayment.label,
+                        readonly: false,
+                    });
+                }
+
+                this.submitOrder();
+                submitted   =   true;
+                this.resetAmount();
+            } catch ( exception ) {
+                nsSnackBar.error( exception?.message || __( 'Unable to process the payment.' ) );
+            } finally {
+                if ( ! submitted ) {
+                    this.isPaying   =   false;
+                }
+            }
+        },
+        toggleDiscount() {
+            if ( this.settings && this.settings.cart_discount === true ) {
+                Popup.show( nsPosDiscountPopupVue, {
+                    reference : this.order,
+                    type : 'cart',
+                    onSubmit : async ( response ) => {
+                        await POS.updateCart( this.order, response );
+                        POS.computePaid();
+                    }
+                });
+            } else {
+                return nsSnackBar.error( __( `You're not allowed to add a discount on the cart.` ) );
+            }
+        },
+        async openCoupons() {
+            try {
+                await new Promise( ( resolve, reject ) => {
+                    Popup.show( nsPosCouponsLoadPopupVue, { resolve, reject });
+                });
+            } catch( exception ) {
+                // nothing to do when canceled
+            }
+        },
+        async openSettings() {
+            if ( ! this.settings || ! this.settings.edit_settings ) {
+                return nsSnackBar.error( __( 'You\'re not allowed to edit the order settings.' ) );
+            }
+
+            try {
+                await new Promise( ( resolve, reject ) => {
+                    Popup.show( nsPosOrderSettingsVue, { resolve, reject, order : this.order });
+                });
+            } catch( exception ) {
+                // nothing to do when canceled
+            }
         },
         // no payment is necessary here so we'll proceed
         async submiAsUnpaid() {
@@ -177,7 +504,7 @@ export default {
 
                             // During the process it might be handing to display a loading popup
                             const loadingPopup = Popup.show( nsPosLoadingPopupVue );
-                            
+
                             // We'll not attempt to submit the order.
                             try {
                                 const submitPromise: HttpStatusResponse = await new Promise( ( resolve, reject ) => {
@@ -188,7 +515,9 @@ export default {
                                 nsSnackBar.success( submitPromise.message );
 
                                 // If the order is likely to be printed, we'll trigger the print method.
-                                POS.printOrderReceipt( submitPromise.data.order, 'silent' );
+                                if ( this.printReceipt ) {
+                                    POS.printOrderReceipt( submitPromise.data.order, 'silent' );
+                                }
 
                                 // the loading popup is still open, so we'll close it.
                                 loadingPopup.close();
@@ -204,18 +533,15 @@ export default {
                 })
             });
         },
-        getPaymentLabel( payment ) {
-            const foundPayment = this.paymentsType.filter( p => p.identifier === payment.identifier )[0];
-
-            if ( foundPayment ) {
-                return foundPayment.label;
+        submitOrder( data = {}) {
+            if ( this.isPaying ) {
+                return;
             }
 
-            return payment.identifier;
-        },
-        submitOrder( data = {}) {
             const popup     =   Popup.show( nsPosLoadingPopupVue );
-            
+
+            this.isPaying   =   true;
+
             try {
 
                 const order     =   { ...POS.order.getValue(), ...data };
@@ -228,8 +554,10 @@ export default {
 
                     nsSnackBar.success( result.message );
 
-                    POS.printOrderReceipt( result.data.order, 'silent' );
-    
+                    if ( this.printReceipt ) {
+                        POS.printOrderReceipt( result.data.order, 'silent' );
+                    }
+
                     // close payment popup
                     this.popup.close();
                 }, ( error ) => {
@@ -242,7 +570,7 @@ export default {
                         // show error message
                         nsSnackBar.error( error.message );
                     }
-    
+
                 });
             } catch( exception ) {
                 popup.close();
@@ -258,120 +586,128 @@ export default {
 }
 </script>
 <template>
-    <div id="ns-payment-popup" class="w-screen h-screen p-8 flex overflow-hidden" v-if="order">
-        <div class="flex flex-col flex-auto lg:flex-row shadow-xl rounded-lg">
-            <div class="w-full lg:w-56 lg:h-full flex justify-between px-2 lg:px-0 lg:block items-center lg:items-start">
-                <h3 class="lg:hidden text-xl text-center my-4 font-bold lg:my-8">{{ __( 'Gateway' ) }} <span v-if="activePayment">: {{ activePayment.label }}</span></h3>
-                <div class="h-16 hidden lg:block"></div>
-                <ul class="hidden lg:block">
-                    <li @click="select( payment )" v-for="payment of paymentsType" :class="payment.selected && ! showPayment ? 'ns-visible' : ''" :key="payment.identifier" class="cursor-pointer ns-payment-gateway py-2 px-3">{{ payment.label }}</li>
-                    <li v-if="paymentsType.length > 0" @click="showPayment = true" :class="showPayment ? 'ns-visible' : ''" class="cursor-pointer py-2 px-3 ns-payment-list border-t mt-4 flex items-center justify-between">
-                        <span>{{ __( 'Payment List' ) }}</span>
-                        <span class="px-2 rounded-full h-8 w-8 flex items-center justify-center ns-label">{{ order.payments.length }}</span>
-                    </li> 
-                </ul>
-                <ns-close-button class="lg:hidden" @click="closePopup()"></ns-close-button>
+    <div id="ns-payment-popup" class="w-screen h-screen p-4 flex overflow-hidden" v-if="order">
+        <div class="flex flex-col flex-auto shadow-xl rounded-lg overflow-hidden bg-input-background">
+            <div id="payment-header" class="flex flex-wrap items-center gap-2 p-2 border-b border-box-edge">
+                <button type="button" @click="closePopup()" class="flex items-center px-2 py-1 border border-pos-button-edge rounded outline-hidden">
+                    <i class="las la-arrow-left mr-1"></i>
+                    <span>{{ __( 'Checkout Payment' ) }}</span>
+                </button>
+                <label class="flex items-center gap-1 text-sm">
+                    <span>{{ __( 'Salesperson' ) }}</span>
+                    <select :value="selectedSalespersonId" @change="selectSalesperson( $event )" class="border border-pos-button-edge rounded px-2 py-1 bg-input-background text-fontcolor outline-hidden">
+                        <option v-for="user of salespersons" :key="user.id" :value="user.id">{{ user.username }}</option>
+                    </select>
+                </label>
+                <label class="flex items-center gap-1 text-sm ml-auto cursor-pointer">
+                    <input type="checkbox" v-model="printReceipt">
+                    <span>{{ __( 'Print Receipt' ) }}</span>
+                </label>
+                <button type="button" @click="openSettings()" :title="__( 'Settings' )" class="w-8 h-8 flex items-center justify-center border border-pos-button-edge rounded outline-hidden">
+                    <i class="las la-cog"></i>
+                </button>
             </div>
-            <div class="overflow-hidden flex flex-col flex-auto">
-                <div class="flex flex-col flex-auto overflow-hidden">
-                    <div class="h-12 hidden items-center justify-between lg:flex">
-                        <div>
-                            <h3 class="text-xl hidden lg:block text-center my-4 font-bold lg:my-8">{{ __( 'Gateway' ) }} <span class="hidden-md" v-if="activePayment">: {{ activePayment.label }}</span></h3>
-                        </div>
-                        <div class="px-2">
-                            <ns-close-button @click="closePopup()"></ns-close-button>
-                        </div>
+            <div class="flex flex-auto flex-col gap-2 p-3 overflow-y-auto">
+                <div id="payment-amount-area" class="flex flex-wrap items-center justify-between gap-2 border border-box-edge rounded p-3 elevation-surface">
+                    <div>
+                        <div class="text-sm text-font">{{ __( 'Total Due' ) }}</div>
+                        <div class="text-4xl font-bold text-success-secondary">{{ nsPosAmount( order.total ) }}</div>
                     </div>
-                    <div class="flex flex-auto ns-payment-wrapper overflow-y-auto" v-if="! showPayment && activePayment">
-                        <component 
-                            @submit="submitOrder()" 
-                            :label="activePayment.label" 
-                            :identifier="activePayment.identifier" 
-                            v-bind:is="currentPaymentComponent"></component>
-                    </div>
-                    <div class="flex flex-auto items-center justify-center bg-white" v-if="! activePayment">
-                        <div>
-                            <h3 class="font-bold text-center text-3xl">{{ __( 'Unable to Proceed') }}</h3>
-                            <p class="text-center">{{  __( 'Your system doesn\'t have any valid Payment Type. Consider creating one and try again.' ) }}</p>
-                        </div>
-                    </div>
-                    <div class="flex flex-auto ns-payment-wrapper overflow-y-auto p-2 flex-col" v-if="showPayment">
-                        <div class="flex items-center justify-between py-2">
-                            <h3 class="font-bold">{{ __( 'List Of Payments' ) }}</h3>
-                            <ns-button type="info" @click="addAnotherPayment()">
-                                <span><i class="las la-plus-circle"></i> {{ __( 'Add Payment' ) }}</span>
-                            </ns-button>
-                        </div>
-                        <div id="payment-summary" class="grid grid-cols-3 gap-2 mb-2 text-center">
-                            <div class="border p-2 elevation-surface">
-                                <div class="text-xs">{{ __( 'Total Due' ) }}</div>
-                                <div class="font-bold">{{ nsCurrency( order.total ) }}</div>
-                            </div>
-                            <div class="border p-2 elevation-surface success">
-                                <div class="text-xs">{{ __( 'Paid' ) }}</div>
-                                <div class="font-bold">{{ nsCurrency( order.tendered ) }}</div>
-                            </div>
-                            <div class="border p-2 elevation-surface warning">
-                                <div class="text-xs">{{ __( 'Remaining' ) }}</div>
-                                <div class="font-bold">{{ nsCurrency( remainingAmount > 0 ? remainingAmount : 0 ) }}</div>
-                            </div>
-                        </div>
-                        <ul class="flex-auto">
-                            <li v-if="order.payments.length === 0" class="p-2 flex justify-center mb-2 items-center">
-                                <h3 class="font-semibold">{{ __( 'No Payment added.' ) }}</h3>
-                            </li>
-                            <li :key="index" v-for="(payment,index) of order.payments" class="p-2 flex justify-between mb-2 items-center border-b">
-                                <span>{{ getPaymentLabel( payment ) }}</span>
-                                <div class="flex items-center">
-                                    <span>{{ nsCurrency( payment.value ) }}</span>
-                                    <button v-if="! payment.id" @click="deletePayment( payment )" class="error rounded-full h-8 w-8 flex items-center justify-center ml-2">
-                                        <i class="las la-trash-alt"></i>
-                                    </button>
-                                    <button v-if="payment.id" class="default rounded-full h-8 w-8 flex items-center justify-center ml-2">
-                                        <i class="las la-lock"></i>
-                                    </button>
-                                </div>
-                            </li>
-                        </ul>
+                    <div class="flex flex-wrap gap-2">
+                        <ns-button type="info" @click="openCoupons()"><i class="las la-tags"></i> {{ __( 'Coupon Code' ) }}</ns-button>
+                        <ns-button type="warning" @click="toggleDiscount()"><i class="las la-percent"></i> {{ __( 'Order Discount' ) }} ({{ nsPosAmount( order.discount ) }})</ns-button>
                     </div>
                 </div>
-                <div v-if="activePayment" class="flex lg:hidden ns-payment-buttons">
-                    <button @click="selectPayment()" class="flex items-center justify-center w-1/3 text-2xl flex-auto h-12 font-bold ns-payment-type-button">
-                        <span class="text-sm">{{ __( 'Payment Type' ) }}</span>
-                    </button>
-                    <button v-if="order.tendered >= order.total" @click="submitOrder()" class="flex items-center justify-center w-1/3 text-2xl flex-auto h-12 ns-submit-button font-bold">
-                        <span class="text-sm">{{ __( 'Submit Payment' ) }}</span>
-                    </button>
-                    <button v-if="order.tendered < order.total" @click="submitOrder({ payment_status: 'unpaid' })" class="flex items-center justify-center w-1/3 text-2xl flex-auto h-12 ns-layaway-button font-bold">
-                        <span class="text-sm">{{ __( 'Layaway' ) }}</span>
-                    </button>
-                    <button @click="showPayment = true" class="w-1/3 flex ns-payment-button text-2xl flex-auto h-12 items-center justify-center font-bold">
-                        <span class="text-sm mr-1">{{ __( 'Payment List' ) }}</span>
-                        <span class="px-2 rounded-full h-6 w-6 text-xs flex items-center justify-center ns-label">{{ order.payments.length }}</span>
+                <div id="payment-received-area" class="grid grid-cols-2 gap-2">
+                    <div class="border border-box-edge rounded p-2 elevation-surface">
+                        <div class="text-xs text-font">{{ __( 'Received' ) }} <span v-if="lastPaymentLabel">({{ lastPaymentLabel }})</span></div>
+                        <div class="text-2xl font-bold">{{ nsPosAmount( order.tendered ) }}</div>
+                    </div>
+                    <div class="border border-box-edge rounded p-2 elevation-surface">
+                        <div class="text-xs text-font">{{ __( 'Change' ) }}</div>
+                        <div class="text-2xl font-bold">{{ nsPosAmount( order.change ) }}</div>
+                    </div>
+                </div>
+                <div id="payment-list" v-if="combinedPayment" class="border border-box-edge rounded p-2 elevation-surface">
+                    <div class="flex flex-wrap justify-between items-center mb-1 text-sm">
+                        <strong class="text-fontcolor">{{ __( 'List Of Payments' ) }}</strong>
+                        <span>{{ __( 'Remaining' ) }}: {{ nsPosAmount( remainingAmount > 0 ? remainingAmount : 0 ) }}</span>
+                    </div>
+                    <ul>
+                        <li :key="index" v-for="(payment, index) of order.payments" class="flex items-center justify-between py-1 border-b text-sm">
+                            <span>{{ getPaymentLabel( payment ) }}</span>
+                            <div class="flex items-center">
+                                <span>{{ nsPosAmount( payment.value ) }}</span>
+                                <button v-if="! payment.id" @click="deletePayment( payment )" class="error rounded-full h-6 w-6 flex items-center justify-center ml-2">
+                                    <i class="las la-trash-alt"></i>
+                                </button>
+                            </div>
+                        </li>
+                        <li v-if="order.payments.length === 0" class="py-1 text-center text-font text-sm">{{ __( 'No Payment added.' ) }}</li>
+                    </ul>
+                </div>
+                <div id="payment-methods" class="flex flex-wrap items-center gap-2">
+                    <label class="flex items-center gap-1 text-sm cursor-pointer border border-pos-button-edge rounded px-2 py-2">
+                        <input type="checkbox" v-model="combinedPayment" @change="toggleCombinedPayment()">
+                        <span>{{ __( 'Combined Payment' ) }}</span>
+                    </label>
+                    <button type="button" v-for="payment of paymentsType" :key="payment.identifier"
+                        @click="select( payment )"
+                        :class="activePayment && activePayment.identifier === payment.identifier ? 'bg-success-secondary text-white border-success-secondary' : ''"
+                        class="border border-pos-button-edge rounded px-3 py-2 text-sm outline-hidden">
+                        {{ payment.label }}
                     </button>
                 </div>
-                <div v-if="activePayment" class="flex-col sm:flex-row w-full ns-payment-footer justify-end p-2 hidden lg:flex">
-                    <div class="flex justify-end">
-                        <ns-button v-if="order.tendered >= order.total" @click="submitOrder()" :type="order.tendered >= order.total ? 'success' : 'info'">
-                            <span ><i class="las la-cash-register"></i> {{ __( 'Submit Payment' ) }}</span>
-                        </ns-button>
-                        <div v-if="order.tendered < order.total" class="flex -mx-2">
-                            <div class="px-2">
-                                <ns-button v-if="order.tendered === 0" @click="submitOrder({ payment_status: 'unpaid' })" :type="order.tendered >= order.total ? 'success' : 'info'">
-                                    <span><i class="las la-bookmark"></i> {{ __( 'Layaway' ) }} &mdash; {{ nsCurrency( expectedPayment ) }}</span>
-                                </ns-button>                         
-                                <ns-button v-if="order.tendered > 0" @click="submitOrder({ payment_status: 'unpaid' })" type="info">
-                                    <span><i class="las la-save"></i> {{ __( 'Update' ) }}</span>
-                                </ns-button>                         
-                            </div>
-                            <div class="px-2" v-if="order.tendered === 0">
-                                <ns-button @click="submiAsUnpaid()" :type="'info'">
-                                    <span><i class="las la-hands-helping"></i> {{ __( 'Save As Unpaid' ) }}</span>
-                                </ns-button>                         
-                            </div>
+                <div v-if="noteEditor" class="flex items-center gap-2 text-sm">
+                    <span>{{ __( 'Note' ) }}</span>
+                    <input v-model="orderNote" @input="saveOrderNote()" type="text" class="border border-pos-button-edge rounded p-1 flex-auto outline-hidden" :placeholder="__( 'Order note' )">
+                </div>
+                <div id="payment-numpad" class="flex flex-wrap gap-2 flex-auto">
+                    <div class="flex-auto grid grid-cols-3 gap-2">
+                        <div
+                            @click="inputValue( key )"
+                            :key="index"
+                            v-for="(key,index) of keys"
+                            class="ns-numpad-key text-2xl border h-14 flex items-center justify-center cursor-pointer">
+                            <span v-if="key.value !== undefined">{{ key.value }}</span>
+                            <i v-if="key.icon" class="las" :class="key.icon"></i>
+                        </div>
+                    </div>
+                    <div class="w-full md:w-48 grid gap-2">
+                        <div
+                            v-for="(amount, index) of amountShortcuts" :key="index"
+                            @click="increaseBy({ value : amount })"
+                            class="ns-numpad-key text-2xl border h-14 flex items-center justify-center cursor-pointer">
+                            <span>{{ nsPosAmount( amount ) }}</span>
+                        </div>
+                        <div
+                            @click="makeFullPayment()"
+                            :class="isPaying ? 'opacity-50 pointer-events-none' : ''"
+                            class="hover:bg-green-500 bg-success-secondary border-success-tertiary text-2xl text-white border h-14 flex items-center justify-center cursor-pointer">
+                            {{ __( 'Full Payment' ) }}
                         </div>
                     </div>
                 </div>
+                <div class="flex justify-between items-center border border-box-edge rounded p-2 text-xl">
+                    <span>{{ __( 'Amount' ) }}</span>
+                    <span class="font-bold">{{ nsPosAmount( enteredAmount ) }}</span>
+                </div>
+            </div>
+            <div id="payment-footer" class="flex flex-wrap justify-end gap-2 p-2 border-t border-box-edge">
+                <ns-button v-if="order.tendered >= order.total" type="success" @click="submitOrder()">
+                    <span><i class="las la-cash-register"></i> {{ __( 'Submit Payment' ) }}</span>
+                </ns-button>
+                <template v-else>
+                    <ns-button v-if="order.tendered === 0" type="info" @click="submitOrder({ payment_status: 'unpaid' })">
+                        <span><i class="las la-bookmark"></i> {{ __( 'Layaway' ) }} &mdash; {{ nsPosAmount( expectedPayment ) }}</span>
+                    </ns-button>
+                    <ns-button v-if="order.tendered > 0" type="info" @click="submitOrder({ payment_status: 'unpaid' })">
+                        <span><i class="las la-save"></i> {{ __( 'Update' ) }}</span>
+                    </ns-button>
+                    <ns-button v-if="order.tendered === 0" type="info" @click="submiAsUnpaid()">
+                        <span><i class="las la-hands-helping"></i> {{ __( 'Save As Unpaid' ) }}</span>
+                    </ns-button>
+                </template>
             </div>
         </div>
     </div>

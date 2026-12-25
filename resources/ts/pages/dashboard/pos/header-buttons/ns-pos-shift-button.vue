@@ -1,0 +1,130 @@
+<template>
+    <div class="ns-button default">
+        <button @click="openShiftOptions()" class="rounded shadow flex-shrink-0 h-12 flex items-center px-2 py-1 text-sm bg-success-secondary text-white">
+            <i class="mr-1 text-xl las la-sign-out-alt"></i>
+            <span>{{ __( 'Shift Handover' ) }}</span>
+        </button>
+    </div>
+</template>
+<script>
+import nsPosCashRegistersPopupVue from '~/popups/ns-pos-cash-registers-popup.vue';
+import nsPosCashRegistersOptionsPopupVue from '~/popups/ns-pos-cash-registers-options-popup.vue';
+import { nsSnackBar } from '~/bootstrap';
+import { __ } from '~/libraries/lang';
+import { nsCurrency } from '~/filters/currency';
+
+export default {
+    name: 'ns-pos-shift-button',
+    data() {
+        return {
+            settings: null,
+            settingsSubscriber: null,
+        }
+    },
+    mounted() {
+        this.settingsSubscriber = POS.settings.subscribe( settings => {
+            this.settings   =   settings;
+        });
+    },
+    unmounted() {
+        this.settingsSubscriber.unsubscribe();
+    },
+    methods: {
+        __,
+        nsCurrency,
+
+        updateOrderRegister( register ) {
+            const order         =   POS.order.getValue();
+            order.register_id   =   register.id;
+            POS.order.next( order );
+        },
+
+        async ensureOpenRegister() {
+            let selected    =   this.settings ? this.settings.register : undefined;
+
+            if ( selected ) {
+                try {
+                    const latest    =   await new Promise( ( resolve, reject ) => {
+                        nsHttpClient.get( `/api/cash-registers/${selected.id}` )
+                            .subscribe({ next: resolve, error: reject });
+                    });
+
+                    if ( latest && latest.status === 'opened' ) {
+                        POS.set( 'register', latest );
+                        this.updateOrderRegister( latest );
+                        return latest;
+                    }
+                } catch ( exception ) {
+                    // The stored register might have been removed: reopen below.
+                }
+            }
+
+            nsSnackBar.info( __( 'Please open the cash register before handover.' ) );
+
+            const response  =   await new Promise( ( resolve, reject ) => {
+                Popup.show( nsPosCashRegistersPopupVue, { resolve, reject }, {
+                    closeOnOverlayClick: false
+                });
+            });
+
+            const opened    =   response?.data?.register || response?.register || null;
+
+            if ( ! opened ) {
+                return null;
+            }
+
+            POS.set( 'register', opened );
+            this.updateOrderRegister( opened );
+
+            return opened;
+        },
+
+        async showShiftSummary( register ) {
+            try {
+                const history   =   await new Promise( ( resolve, reject ) => {
+                    nsHttpClient.get( `/api/cash-registers/session-history/${register.id}` )
+                        .subscribe({ next: resolve, error: reject });
+                });
+
+                const summary   =   history?.summary || [];
+
+                if ( summary.length > 0 ) {
+                    const details   =   summary.slice( 0, 3 )
+                        .map( item => `${item.label}: ${nsCurrency( item.value )}` )
+                        .join( ' | ' );
+
+                    nsSnackBar.info( `${register.name} — ${details}` );
+                }
+            } catch ( exception ) {
+                // Summary is informational only; the options popup still opens.
+            }
+        },
+
+        async openShiftOptions() {
+            try {
+                const register  =   await this.ensureOpenRegister();
+
+                if ( ! register ) {
+                    return;
+                }
+
+                await this.showShiftSummary( register );
+
+                const response  =   await new Promise( ( resolve, reject ) => {
+                    Popup.show( nsPosCashRegistersOptionsPopupVue, { resolve, reject });
+                });
+
+                if ( response && response.button === 'close_register' ) {
+                    delete this.settings.register;
+                    POS.settings.next( this.settings );
+                    POS.reset();
+                }
+            } catch ( error ) {
+                if ( error && Object.keys( error ).length > 0 ) {
+                    nsSnackBar.error( error.message );
+                }
+            }
+        }
+    }
+}
+</script>
