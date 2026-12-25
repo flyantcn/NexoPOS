@@ -127,6 +127,30 @@ class RegisterCrud extends CrudService
     }
 
     /**
+     * Keep registers scoped to the current store. Platform admins switch
+     * stores through the dashboard store switcher instead of seeing every
+     * store's register flattened in one list.
+     */
+    public function getEntries( $config = [] ): array
+    {
+        $storeId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+        $previousWhere = $this->listWhere;
+        $table = $this->hookTableName( $this->table );
+
+        if ( $storeId !== null ) {
+            $this->listWhere[ $table . '.store_id' ] = (int) $storeId;
+        } elseif ( ! app()->runningInConsole() ) {
+            $this->listWhere[ $table . '.store_id' ] = 0;
+        }
+
+        try {
+            return parent::getEntries( $config );
+        } finally {
+            $this->listWhere = $previousWhere;
+        }
+    }
+
+    /**
      * Return the label used for the crud
      * instance
      *
@@ -209,7 +233,7 @@ class RegisterCrud extends CrudService
      */
     public function filterPostInputs( $inputs )
     {
-        return $inputs;
+        return $this->bindCurrentStore( $inputs );
     }
 
     /**
@@ -220,6 +244,19 @@ class RegisterCrud extends CrudService
      */
     public function filterPutInputs( $inputs, Register $entry )
     {
+        return $this->bindCurrentStore( $inputs );
+    }
+
+    private function bindCurrentStore( $inputs )
+    {
+        unset( $inputs[ 'store_id' ] );
+
+        $storeId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        if ( $storeId !== null ) {
+            $inputs[ 'store_id' ] = (int) $storeId;
+        }
+
         return $inputs;
     }
 

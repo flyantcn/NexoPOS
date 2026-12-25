@@ -27,6 +27,7 @@
       <directory suffix="PosCombinedPaymentTest.php">./Feature</directory>
       <directory suffix="PosPendingOrderEnhancementTest.php">./Feature</directory>
       <directory suffix="PosCheckoutPerformanceTest.php">./Feature</directory>
+      <directory suffix="RegisterCrudStoreScopeTest.php">./Feature</directory>
     </testsuite>
   </testsuites>
   <php>

@@ -7,6 +7,8 @@ const read = ( path ) => readFileSync( new URL( '../../' + path, import.meta.url
 
 const paymentPopup = read( 'resources/ts/popups/ns-pos-payment-popup.vue' );
 const cartSource = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+const clearCartButton = read( 'resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-void-button.vue' );
+const zhLang = JSON.parse( read( 'lang/zh.json' ) );
 
 test( 'payment popup renders as a compact centered card instead of full screen', () => {
     assert.match( paymentPopup, /id="ns-payment-popup" class="w-full h-full md:w-auto md:h-auto md:p-2 flex items-center justify-center overflow-hidden"/ );
@@ -56,4 +58,54 @@ test( 'cart delete icon decrements quantity without confirmation and removes las
     assert.equal( changes.length, 1 );
     assert.deepEqual( removals, [ 0 ] );
     assert.equal( instance.decrementingIndex, null );
+} );
+
+test( 'clear cart button disables when empty and asks lightweight confirmation before POS.reset', () => {
+    assert.match( clearCartButton, /__\( 'Clear Cart' \)/ );
+    assert.match( clearCartButton, /isEmpty\(\) \? 'opacity-50 cursor-not-allowed' : ''/ );
+    assert.match( clearCartButton, /Popup\.show\( nsPosConfirmPopupVue/ );
+    assert.doesNotMatch( clearCartButton, /POS\.voidOrder/ );
+    assert.equal( zhLang[ 'Clear Cart' ], '清空购物车' );
+    assert.equal( zhLang[ 'Would you like to clear the current cart?' ], '确定清空当前购物车吗？' );
+    assert.match( clearCartButton, /POS\.products\.subscribe/ );
+    assert.match( clearCartButton, /this\.cartCount = \( products \|\| \[\] \)\.length/ );
+
+    const shown = [];
+    let resets = 0;
+    let cartProducts = [];
+    const script = clearCartButton.match( /<script[^>]*>([\s\S]*?)<\/script>/ )[ 1 ];
+    const sandbox = {
+        __: ( value ) => value,
+        Popup: { show: ( popup, params ) => shown.push( { popup, params } ) },
+        nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
+        POS: { reset: () => resets++, products: { getValue: () => cartProducts } },
+    };
+    const code = script
+        .replace( /^\s*import .*?;\s*$/gm, '' )
+        .replace( /export default\s*/, 'globalThis.__component = ' );
+    vm.runInNewContext( code, sandbox );
+
+    const options = sandbox.__component;
+    const instance = ( order ) => ( {
+        order,
+        isEmpty: options.methods.isEmpty,
+        clearCart: options.methods.clearCart,
+    } );
+
+    const empty = instance( {} );
+    assert.equal( empty.isEmpty(), true );
+    empty.clearCart();
+    assert.equal( shown.length, 0 );
+
+    cartProducts = [ { id: 1 } ];
+    const filled = instance( {} );
+    assert.equal( filled.isEmpty(), false );
+    filled.clearCart();
+    assert.equal( shown.length, 1 );
+    assert.equal( resets, 0 );
+
+    shown[ 0 ].params.onAction( false );
+    assert.equal( resets, 0 );
+    shown[ 0 ].params.onAction( true );
+    assert.equal( resets, 1 );
 } );
