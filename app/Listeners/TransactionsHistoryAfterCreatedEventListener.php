@@ -58,11 +58,21 @@ class TransactionsHistoryAfterCreatedEventListener
          * sees every transaction history written by the request and stays real-time.
          */
         DB::afterRollBack( function () {
+            self::$reportRequest = null;
             self::$reportScheduled = false;
         } );
 
         DB::afterCommit( function () {
             $this->reportService->computeDayReport();
+
+            /**
+             * Long-running console/queue processes reuse the same request
+             * binding across jobs; reset there so later jobs still recompute.
+             */
+            if ( app()->runningInConsole() ) {
+                self::$reportRequest = null;
+                self::$reportScheduled = false;
+            }
         } );
     }
 }
