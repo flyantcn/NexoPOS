@@ -91,8 +91,8 @@
       "_runtime-dom.esm-bundler-DSkgsLIW.js"
     ]
   },
-  "_ns-pos-cash-registers-options-popup-DBatP6U8.js": {
-    "file": "assets/ns-pos-cash-registers-options-popup-DBatP6U8.js",
+  "_ns-pos-cash-registers-options-popup-8cSHjY9q.js": {
+    "file": "assets/ns-pos-cash-registers-options-popup-8cSHjY9q.js",
     "name": "ns-pos-cash-registers-options-popup",
     "imports": [
       "resources/ts/bootstrap.ts",
@@ -787,12 +787,12 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue": {
-    "file": "assets/ns-pos-registers-button-C7frhi5o.js",
+    "file": "assets/ns-pos-registers-button-CjosaSTO.js",
     "name": "ns-pos-registers-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue",
     "isDynamicEntry": true,
     "imports": [
-      "_ns-pos-cash-registers-options-popup-DBatP6U8.js",
+      "_ns-pos-cash-registers-options-popup-8cSHjY9q.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -820,12 +820,12 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue": {
-    "file": "assets/ns-pos-shift-button-BoPbM4Hq.js",
+    "file": "assets/ns-pos-shift-button-D94U1OpW.js",
     "name": "ns-pos-shift-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue",
     "isDynamicEntry": true,
     "imports": [
-      "_ns-pos-cash-registers-options-popup-DBatP6U8.js",
+      "_ns-pos-cash-registers-options-popup-8cSHjY9q.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
@@ -1337,7 +1337,7 @@
     ]
   },
   "resources/ts/pos-init.ts": {
-    "file": "assets/pos-init-BO5oFfZb.js",
+    "file": "assets/pos-init-Ch_aAOMn.js",
     "name": "pos-init",
     "src": "resources/ts/pos-init.ts",
     "isEntry": true,
