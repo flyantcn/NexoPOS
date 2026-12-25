@@ -586,9 +586,9 @@ export default {
 }
 </script>
 <template>
-    <div id="ns-payment-popup" class="w-screen h-screen p-4 flex overflow-hidden" v-if="order">
-        <div class="flex flex-col flex-auto shadow-xl rounded-lg overflow-hidden bg-input-background">
-            <div id="payment-header" class="flex flex-wrap items-center gap-2 p-2 border-b border-box-edge">
+    <div id="ns-payment-popup" class="w-full h-full md:w-auto md:h-auto md:p-2 flex items-center justify-center overflow-hidden" v-if="order">
+        <div class="flex flex-col w-full h-full md:w-[860px] md:h-[640px] shadow-xl rounded-lg overflow-hidden bg-input-background">
+            <div id="payment-header" class="flex flex-wrap items-center gap-2 p-1.5 border-b border-box-edge">
                 <button type="button" @click="closePopup()" class="flex items-center px-2 py-1 border border-pos-button-edge rounded outline-hidden">
                     <i class="las la-arrow-left mr-1"></i>
                     <span>{{ __( 'Checkout Payment' ) }}</span>
@@ -607,25 +607,25 @@ export default {
                     <i class="las la-cog"></i>
                 </button>
             </div>
-            <div class="flex flex-auto flex-col gap-2 p-3 overflow-y-auto">
-                <div id="payment-amount-area" class="flex flex-wrap items-center justify-between gap-2 border border-box-edge rounded p-3 elevation-surface">
+            <div class="flex flex-auto flex-col gap-1.5 p-2 overflow-y-auto">
+                <div id="payment-amount-area" class="flex flex-wrap items-center justify-between gap-2 border border-box-edge rounded p-2 elevation-surface">
                     <div>
-                        <div class="text-sm text-font">{{ __( 'Total Due' ) }}</div>
-                        <div class="text-4xl font-bold text-success-secondary">{{ nsPosAmount( order.total ) }}</div>
+                        <div class="text-xs text-font">{{ __( 'Total Due' ) }}</div>
+                        <div class="text-3xl font-bold text-success-secondary">{{ nsPosAmount( order.total ) }}</div>
                     </div>
-                    <div class="flex flex-wrap gap-2">
+                    <div class="flex flex-wrap gap-1.5">
                         <ns-button type="info" @click="openCoupons()"><i class="las la-tags"></i> {{ __( 'Coupon Code' ) }}</ns-button>
                         <ns-button type="warning" @click="toggleDiscount()"><i class="las la-percent"></i> {{ __( 'Order Discount' ) }} ({{ nsPosAmount( order.discount ) }})</ns-button>
                     </div>
                 </div>
-                <div id="payment-received-area" class="grid grid-cols-2 gap-2">
-                    <div class="border border-box-edge rounded p-2 elevation-surface">
+                <div id="payment-received-area" class="grid grid-cols-2 gap-1.5">
+                    <div class="border border-box-edge rounded p-1.5 elevation-surface">
                         <div class="text-xs text-font">{{ __( 'Received' ) }} <span v-if="lastPaymentLabel">({{ lastPaymentLabel }})</span></div>
-                        <div class="text-2xl font-bold">{{ nsPosAmount( order.tendered ) }}</div>
+                        <div class="text-xl font-bold">{{ nsPosAmount( order.tendered ) }}</div>
                     </div>
-                    <div class="border border-box-edge rounded p-2 elevation-surface">
+                    <div class="border border-box-edge rounded p-1.5 elevation-surface">
                         <div class="text-xs text-font">{{ __( 'Change' ) }}</div>
-                        <div class="text-2xl font-bold">{{ nsPosAmount( order.change ) }}</div>
+                        <div class="text-xl font-bold">{{ nsPosAmount( order.change ) }}</div>
                     </div>
                 </div>
                 <div id="payment-list" v-if="combinedPayment" class="border border-box-edge rounded p-2 elevation-surface">
@@ -646,15 +646,15 @@ export default {
                         <li v-if="order.payments.length === 0" class="py-1 text-center text-font text-sm">{{ __( 'No Payment added.' ) }}</li>
                     </ul>
                 </div>
-                <div id="payment-methods" class="flex flex-wrap items-center gap-2">
-                    <label class="flex items-center gap-1 text-sm cursor-pointer border border-pos-button-edge rounded px-2 py-2">
+                <div id="payment-methods" class="flex flex-wrap items-center gap-1.5">
+                    <label class="flex items-center gap-1 text-xs cursor-pointer border border-pos-button-edge rounded px-2 py-1">
                         <input type="checkbox" v-model="combinedPayment" @change="toggleCombinedPayment()">
                         <span>{{ __( 'Combined Payment' ) }}</span>
                     </label>
                     <button type="button" v-for="payment of paymentsType" :key="payment.identifier"
                         @click="select( payment )"
                         :class="activePayment && activePayment.identifier === payment.identifier ? 'bg-success-secondary text-white border-success-secondary' : ''"
-                        class="border border-pos-button-edge rounded px-3 py-2 text-sm outline-hidden">
+                        class="border border-pos-button-edge rounded px-2 py-1 text-xs outline-hidden">
                         {{ payment.label }}
                     </button>
                 </div>
@@ -662,38 +662,38 @@ export default {
                     <span>{{ __( 'Note' ) }}</span>
                     <input v-model="orderNote" @input="saveOrderNote()" type="text" class="border border-pos-button-edge rounded p-1 flex-auto outline-hidden" :placeholder="__( 'Order note' )">
                 </div>
-                <div id="payment-numpad" class="flex flex-wrap gap-2 flex-auto">
-                    <div class="flex-auto grid grid-cols-3 gap-2">
+                <div id="payment-numpad" class="flex flex-wrap gap-1.5 flex-auto">
+                    <div class="flex-auto grid grid-cols-3 gap-1.5">
                         <div
                             @click="inputValue( key )"
                             :key="index"
                             v-for="(key,index) of keys"
-                            class="ns-numpad-key text-2xl border h-14 flex items-center justify-center cursor-pointer">
+                            class="ns-numpad-key text-xl border h-11 flex items-center justify-center cursor-pointer">
                             <span v-if="key.value !== undefined">{{ key.value }}</span>
                             <i v-if="key.icon" class="las" :class="key.icon"></i>
                         </div>
                     </div>
-                    <div class="w-full md:w-48 grid gap-2">
+                    <div class="w-full md:w-32 grid gap-1.5">
                         <div
                             v-for="(amount, index) of amountShortcuts" :key="index"
                             @click="increaseBy({ value : amount })"
-                            class="ns-numpad-key text-2xl border h-14 flex items-center justify-center cursor-pointer">
+                            class="ns-numpad-key text-xl border h-11 flex items-center justify-center cursor-pointer">
                             <span>{{ nsPosAmount( amount ) }}</span>
                         </div>
                         <div
                             @click="makeFullPayment()"
                             :class="isPaying ? 'opacity-50 pointer-events-none' : ''"
-                            class="hover:bg-green-500 bg-success-secondary border-success-tertiary text-2xl text-white border h-14 flex items-center justify-center cursor-pointer">
+                            class="hover:bg-green-500 bg-success-secondary border-success-tertiary text-xl text-white border h-11 flex items-center justify-center cursor-pointer">
                             {{ __( 'Full Payment' ) }}
                         </div>
                     </div>
                 </div>
-                <div class="flex justify-between items-center border border-box-edge rounded p-2 text-xl">
+                <div class="flex justify-between items-center border border-box-edge rounded p-1.5 text-lg">
                     <span>{{ __( 'Amount' ) }}</span>
                     <span class="font-bold">{{ nsPosAmount( enteredAmount ) }}</span>
                 </div>
             </div>
-            <div id="payment-footer" class="flex flex-wrap justify-end gap-2 p-2 border-t border-box-edge">
+            <div id="payment-footer" class="flex flex-wrap justify-end gap-1.5 p-1.5 border-t border-box-edge">
                 <ns-button v-if="order.tendered >= order.total" type="success" @click="submitOrder()">
                     <span><i class="las la-cash-register"></i> {{ __( 'Submit Payment' ) }}</span>
                 </ns-button>

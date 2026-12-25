@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const read = ( path ) => readFileSync( new URL( '../../' + path, import.meta.url ), 'utf8' );
+
+const paymentPopup = read( 'resources/ts/popups/ns-pos-payment-popup.vue' );
+const cartSource = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+
+test( 'payment popup renders as a compact centered card instead of full screen', () => {
+    assert.match( paymentPopup, /id="ns-payment-popup" class="w-full h-full md:w-auto md:h-auto md:p-2 flex items-center justify-center overflow-hidden"/ );
+    assert.match( paymentPopup, /md:w-\[860px\] md:h-\[640px\]/ );
+    assert.match( paymentPopup, /class="ns-numpad-key text-xl border h-11 flex items-center justify-center cursor-pointer"/ );
+    assert.match( paymentPopup, /class="text-3xl font-bold text-success-secondary"/ );
+    assert.doesNotMatch( paymentPopup, /w-screen h-screen p-4/ );
+    assert.doesNotMatch( paymentPopup, /ns-numpad-key text-2xl border h-14/ );
+} );
+
+test( 'cart delete icon decrements quantity without confirmation and removes last unit', async () => {
+    assert.match( cartSource, /@click="decrementProduct\( product, index \)"/ );
+    assert.doesNotMatch( cartSource, /@click="removeUsingIndex\( index \)"/ );
+    assert.doesNotMatch( cartSource, /Would you like to delete this product \?/ );
+
+    const changes = [];
+    const removals = [];
+    const pos = {
+        updateProduct( product, data, index ) {
+            changes.push( { quantity: data.quantity, index } );
+        },
+        removeProductUsingIndex: async ( index ) => {
+            removals.push( index );
+        },
+    };
+
+    const methodMatch = cartSource.match( /(async decrementProduct\( product, index \) \{[\s\S]*?\n        \},)/ );
+    assert.ok( methodMatch );
+
+    const sandbox = {
+        ActionPermissions: { canProceed: async () => true },
+        POS: pos,
+        console,
+        Promise,
+        Number,
+    };
+    vm.runInNewContext( `globalThis.__instance = { decrementingIndex: null, ${methodMatch[ 1 ]} };`, sandbox );
+
+    const instance = sandbox.__instance;
+
+    const product = { quantity: 3 };
+    await instance.decrementProduct( product, 2 );
+    assert.deepEqual( changes, [ { quantity: 2, index: 2 } ] );
+    assert.deepEqual( removals, [] );
+
+    await instance.decrementProduct( { quantity: 1 }, 0 );
+    assert.equal( changes.length, 1 );
+    assert.deepEqual( removals, [ 0 ] );
+    assert.equal( instance.decrementingIndex, null );
+} );

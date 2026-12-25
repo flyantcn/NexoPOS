@@ -128,8 +128,8 @@ function makePOS( order, extra = {} ) {
 
 test( 'handover button is injected with registers and reuses register options popup', () => {
     assert.match( posInitSource, /nsPosShiftButton[\s\S]*?ns-pos-shift-button\.vue/ );
-    assert.match( posInitSource, /ns_pos_registers_enabled === 'yes'[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;/ );
-    assert.match( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
+    assert.match( posInitSource, /ns_pos_registers_enabled === 'yes'[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;[\s\S]*?data\.defaultButtonKeys\.push\('nsPosShiftButton'\);/ );
+    assert.doesNotMatch( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
     assert.match( shiftSource, /nsPosCashRegistersOptionsPopupVue/ );
     assert.match( shiftSource, /nsPosCashRegistersPopupVue/ );
     assert.match( shiftSource, /Please open the cash register before handover\./ );

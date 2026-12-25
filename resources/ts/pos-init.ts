@@ -753,7 +753,7 @@ export class POS {
          */
         if (this.options.getValue().ns_pos_registers_enabled === 'yes') {
             data.buttons['nsPosShiftButton'] = nsPosShiftButton;
-            data.buttons['nsPosCashRegister'] = nsPosCashRegister;
+            data.defaultButtonKeys.push('nsPosShiftButton');
         }
 
         /**

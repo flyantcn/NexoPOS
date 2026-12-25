@@ -67,7 +67,7 @@
                                 </h3>
                                 <div class="-mx-1 flex product-options">
                                     <div class="px-1"> 
-                                        <a @click="removeUsingIndex( index )" class="hover:text-error-secondary cursor-pointer outline-hidden border-dashed py-1 border-b border-error-secondary text-sm">
+                                        <a @click="decrementProduct( product, index )" class="hover:text-error-secondary cursor-pointer outline-hidden border-dashed py-1 border-b border-error-secondary text-sm">
                                             <i class="las la-trash text-xl"></i>
                                         </a>
                                     </div>
@@ -220,6 +220,7 @@ export default {
             popup : null,
             cartButtons: {},
             products: [],
+            decrementingIndex: null,
             defaultCartButtons: {
                 nsPosPayButton: markRaw( nsPosPayButton ),
                 nsPosHoldButton: markRaw( nsPosHoldButton ),
@@ -740,21 +741,31 @@ export default {
                 });
             }
         },
-        async removeUsingIndex( index ) {
-            /**
-             * We need to check if the user has the right to delete a product.
-             */
-            await ActionPermissions.canProceed( 'nexopos.cart.product-delete' );
+        async decrementProduct( product, index ) {
+            if ( this.decrementingIndex !== null ) {
+                return;
+            }
 
-            Popup.show( PosConfirmPopup, {
-                title: __( 'Confirm Your Action' ),
-                message: __( 'Would you like to delete this product ?' ),
-                onAction( action ) {
-                    if ( action ) {
-                        POS.removeProductUsingIndex( index );
-                    }
+            this.decrementingIndex  =   index;
+
+            try {
+                /**
+                 * The product deletion permission remains enforced when enabled.
+                 */
+                await ActionPermissions.canProceed( 'nexopos.cart.product-delete' );
+
+                const quantity  =   Number( product.quantity );
+
+                if ( quantity > 1 ) {
+                    POS.updateProduct( product, { quantity: quantity - 1 }, index );
+                } else {
+                    await POS.removeProductUsingIndex( index );
                 }
-            });
+            } catch ( exception ) {
+                // Permission denied or removal cancelled.
+            } finally {
+                this.decrementingIndex  =   null;
+            }
         },
 
         allowQuantityModification( product ) {

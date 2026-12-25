@@ -448,8 +448,9 @@ test( 'unit selector hydrates unit_id and stock quantities into the cart line', 
     assert.equal( closed, true );
 } );
 
-test( 'POS.header keeps conditional nsPosCashRegister in the Menu dropdown group', () => {
-    assert.match( posInitSource, /if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)[\s\S]*?data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
+test( 'POS.header keeps conditional nsPosShiftButton in the Menu dropdown group', () => {
+    assert.match( posInitSource, /if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;[\s\S]*?data\.defaultButtonKeys\.push\('nsPosShiftButton'\);/ );
+    assert.doesNotMatch( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
     assert.match( posInitSource, /data\.defaultButtonKeys = Object\.keys\( data\.buttons \);[\s\S]*?if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)/ );
     assert.match( cartSource, /<ns-pos-dropdown ref="groupA" :label="__\( 'Menu' \)"/ );
     assert.match( cartSource, /headerButtons\(\)[\s\S]*?\.filter\( key => defaults\.includes\( key \) \)/ );
