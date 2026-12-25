@@ -28,11 +28,55 @@ export default {
             register: {}
         }
     },
+    computed: {
+        isRegisterOpened() {
+            return this.register.status === 'opened';
+        },
+        shiftStatusLabel() {
+            if ( this.register.status === 'opened' ) {
+                return __( 'Shift Opened' );
+            }
+
+            if ( this.register.status === 'disabled' ) {
+                return __( 'Disabled' );
+            }
+
+            return __( 'Not Opened' );
+        }
+    },
     methods: {
         __,
         nsCurrency,
         popupResolver,
         popupCloser,
+
+        hasUnsavedCart() {
+            return typeof POS !== 'undefined' && POS.products && typeof POS.products.getValue === 'function'
+                ? ( POS.products.getValue() || [] ).length > 0
+                : false;
+        },
+
+        switchRegister() {
+            if ( this.isRegisterOpened ) {
+                return nsSnackBar.error( __( 'Please close the register before switching.' ) );
+            }
+
+            this.popupResolver({
+                button: 'switch_register'
+            });
+        },
+
+        logoutCashier() {
+            if ( this.hasUnsavedCart() ) {
+                return nsSnackBar.error( __( 'Please clear the cart before exiting the cashier.' ) );
+            }
+
+            if ( this.isRegisterOpened ) {
+                return nsSnackBar.error( __( 'Please close the register before exiting the cashier.' ) );
+            }
+
+            document.location = '/sign-out';
+        },
 
         loadRegisterSummary() {
             if ( this.settings.register === undefined ) {
@@ -161,6 +205,17 @@ export default {
                 <ns-close-button @click="closePopup()"></ns-close-button>
             </div>
         </div>
+        <div id="shift-register-summary" class="px-3 py-2 border-b border-box-edge flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+                <strong class="text-base">{{ register.name || __( 'Cash Register' ) }}</strong>
+                <span class="rounded-full border border-pos-button-edge px-2 py-0.5" :class="isRegisterOpened ? 'text-success-secondary' : 'text-font'">{{ shiftStatusLabel }}</span>
+                <span v-if="register.used_by" class="text-font">{{ __( 'Cashier' ) }} #{{ register.used_by }}</span>
+            </div>
+            <div class="text-font" v-if="isRegisterOpened && register.opening_balance !== undefined">
+                {{ __( 'Opening Balance' ) }}: {{ nsCurrency( register.opening_balance ) }}
+            </div>
+            <div class="text-font cursor-pointer hover:underline" v-else @click="switchRegister()">{{ __( 'Session not opened. Click to open a register.' ) }}</div>
+        </div>
         <div v-if="register.total_sale_amount !== undefined && register.balance !== undefined">
             <div class="h-16 text-3xl bg-info-primary info flex items-center justify-between px-3">
                 <span class="">{{ __( 'Sales' ) }}</span>
@@ -179,7 +234,7 @@ export default {
         <div class="grid grid-cols-2 text-font">
             <div @click="closeCashRegister( register )" class="border-r border-b py-4 ns-numpad-key info cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-sign-out-alt text-6xl"></i>
-                <h3 class="text-xl font-bold">{{ __( 'Close' ) }}</h3>
+                <h3 class="text-xl font-bold">{{ __( 'Shift Handover (Close Register)' ) }}</h3>
             </div>
             <div @click="cashIn( register )" class="ns-numpad-key success border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-plus-circle text-6xl"></i>
@@ -192,6 +247,16 @@ export default {
             <div @click="historyPopup( register )" class="ns-numpad-key info border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-history text-6xl"></i>
                 <h3 class="text-xl font-bold">{{ __( 'History' ) }}</h3>
+            </div>
+        </div>
+        <div class="grid grid-cols-2 text-font">
+            <div @click="switchRegister()" class="border-r ns-numpad-key warning cursor-pointer py-3 px-2 flex items-center justify-center flex-col">
+                <i class="las la-random text-4xl"></i>
+                <h3 class="text-lg font-bold">{{ __( 'Switch Register' ) }}</h3>
+            </div>
+            <div @click="logoutCashier()" class="ns-numpad-key error cursor-pointer py-3 px-2 flex items-center justify-center flex-col">
+                <i class="las la-power-off text-4xl"></i>
+                <h3 class="text-lg font-bold">{{ __( 'Exit Cashier' ) }}</h3>
             </div>
         </div>
     </div>

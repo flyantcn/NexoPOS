@@ -14,6 +14,7 @@ use App\Events\RenderCrudFormFooterEvent;
             :option-attributes='@json( $optionAttributes ?? [] )'
             :query-params='@json( $queryParams ?? [] )'
             submit-url="{{ $submitUrl }}"
+            :redirect-to-list-on-create="{{ $instance instanceof \App\Crud\RegisterCrud ? 'true' : 'false' }}"
             src="{{ $src }}">
             <template v-slot:title>{{ $mainFieldLabel ?? __( 'mainFieldLabel not defined' ) }}</template>
             <template v-slot:save>{{ $saveButton ?? __( 'Save' ) }}</template>

@@ -28,7 +28,7 @@ export default {
     mounted() {
         this.loadForm();
     },
-    props: [ 'src', 'createUrl', 'fieldClass', 'submitUrl', 'submitMethod', 'disableTabs', 'queryParams', 'popup' ],
+    props: [ 'src', 'createUrl', 'fieldClass', 'submitUrl', 'submitMethod', 'disableTabs', 'queryParams', 'popup', 'redirectToListOnCreate' ],
     computed: {
         activeTabFields() {
             for( let identifier in this.form.tabs ) {
@@ -111,6 +111,11 @@ export default {
                         if ( this.popup ) {
                             this.popupResolver( result );
                         } else {
+                            if ( this.redirectToListOnCreate && this.submitMethod && this.submitMethod.toLowerCase() === 'post' && this.links.list ) {
+                                sessionStorage.setItem( 'ns_crud_success_message', result.message );
+                                return document.location   =   this.links.list;
+                            }
+
                             if ( this.submitMethod && this.submitMethod.toLowerCase() === 'post' && this.links.list !== false ) {
                                 return document.location   =   result.data.editUrl || this.links.list;
                             } else {

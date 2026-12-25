@@ -25,6 +25,7 @@ import Print from "./libraries/print";
 import Tax from "./libraries/tax";
 import * as math from "mathjs"
 import nsPosLoadingPopupVue from "./popups/ns-pos-loading-popup.vue";
+import nsPosCashRegistersPopupVue from "./popups/ns-pos-cash-registers-popup.vue";
 import { nsAlertPopup, nsConfirmPopup, nsPromptPopup } from "./components/components";
 import nsPosShippingPopup from "./popups/ns-pos-shipping-popup.vue";
 import nsLayawayPopup from "./popups/ns-pos-layaway-popup.vue";
@@ -255,6 +256,111 @@ export class POS {
                 reject( exception );
             }
         });
+    }
+
+    /**
+     * Restore an already opened register for the logged cashier or
+     * guide them to select and open one before accepting payments.
+     */
+    async initRegisterSession() {
+        if ( this.options.getValue().ns_pos_registers_enabled !== 'yes' ) {
+            return null;
+        }
+
+        /**
+         * Permissions are fetched asynchronously on POS boot. Wait briefly
+         * before deciding whether the cashier can use registers.
+         */
+        if ( this._userPermissions.getValue().length === 0 ) {
+            await Promise.race([
+                new Promise( resolve => {
+                    const subscription = this._userPermissions.subscribe( permissions => {
+                        if ( permissions.length > 0 ) {
+                            subscription.unsubscribe();
+                            resolve( true );
+                        }
+                    });
+                }),
+                new Promise( resolve => setTimeout( resolve, 5000 ) )
+            ]);
+        }
+
+        if ( typeof this.userCan === 'function' && ! this.userCan( 'nexopos.use.registers' ) ) {
+            return null;
+        }
+
+        const applyRegister = ( register ) => {
+            if ( ! register || ! register.id ) {
+                return null;
+            }
+
+            this.set( 'register', register );
+
+            const order = this.order.getValue();
+            order.register_id = register.id;
+            this.order.next( order );
+
+            return register;
+        };
+
+        try {
+            const used = await new Promise( ( resolve, reject ) => {
+                nsHttpClient.get( '/api/cash-registers/used' ).subscribe({ next: resolve, error: reject });
+            });
+
+            const register = used?.data?.register || null;
+
+            if ( register && register.status === 'opened' ) {
+                return applyRegister( register );
+            }
+        } catch ( exception ) {}
+
+        const cached = this.get( 'register' );
+
+        if ( cached && cached.id ) {
+            try {
+                const latest = await new Promise( ( resolve, reject ) => {
+                    nsHttpClient.get( `/api/cash-registers/${cached.id}` ).subscribe({ next: resolve, error: reject });
+                });
+
+                if ( latest && latest.status === 'opened' ) {
+                    const user = await new Promise( ( resolve, reject ) => {
+                        nsHttpClient.get( '/api/user' ).subscribe({ next: resolve, error: reject });
+                    });
+
+                    if ( ! latest.used_by || ! user?.id || Number( latest.used_by ) === Number( user.id ) ) {
+                        return applyRegister( latest );
+                    }
+                }
+            } catch ( exception ) {}
+        }
+
+        try {
+            const response = await new Promise( ( resolve, reject ) => {
+                Popup.show( nsPosCashRegistersPopupVue, { resolve, reject, allowSkip: true }, {
+                    closeOnOverlayClick: true
+                });
+            });
+
+            return applyRegister( response?.data?.register || response?.register || null );
+        } catch ( exception ) {
+            return null;
+        }
+    }
+
+    hasSelectedRegister() {
+        if ( this.options.getValue().ns_pos_registers_enabled !== 'yes' ) {
+            return true;
+        }
+
+        if ( this.order.getValue().register_id ) {
+            return true;
+        }
+
+        nsSnackBar.error( __( 'No cash register selected. Unable to process payment.' ) );
+        this.initRegisterSession();
+
+        return false;
     }
 
     public initialize() {
@@ -1107,6 +1213,10 @@ export class POS {
                 ...<Order>this.order!.getValue(),
                 ...orderFields
             };
+
+            if ( ! this.hasSelectedRegister() ) {
+                return reject({ status: 'error', message: __( 'No cash register selected. Unable to process payment.' ) });
+            }
 
             const minimalPayment = order.customer.group.minimal_credit_payment;
 
@@ -2208,6 +2318,10 @@ export class POS {
     }
 
     async runPaymentQueue() {
+        if ( ! this.hasSelectedRegister() ) {
+            return false;
+        }
+
         const queues    =   nsHooks.applyFilters( 'ns-pay-queue', [
             ProductsQueue,
             CustomerQueue,

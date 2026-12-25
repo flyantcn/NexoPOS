@@ -148,6 +148,32 @@ export default {
                     delete this.settings.register;
                     POS.settings.next( this.settings );
                     POS.reset();
+                } else if ( response && response.button === 'switch_register' ) {
+                    delete this.settings.register;
+                    POS.settings.next( this.settings );
+
+                    const order     =   POS.order.getValue();
+                    delete order.register_id;
+                    POS.order.next( order );
+
+                    try {
+                        const switched   =   await new Promise( ( resolve, reject ) => {
+                            Popup.show( nsPosCashRegistersPopupVue, { resolve, reject }, {
+                                closeOnOverlayClick: false
+                            });
+                        });
+
+                        const opened    =   switched?.data?.register || switched?.register || null;
+
+                        if ( opened ) {
+                            POS.set( 'register', opened );
+                            this.updateOrderRegister( opened );
+                        } else {
+                            POS.initRegisterSession().catch( () => {} );
+                        }
+                    } catch ( exception ) {
+                        POS.initRegisterSession().catch( () => {} );
+                    }
                 }
             } catch ( error ) {
                 if ( error && Object.keys( error ).length > 0 ) {

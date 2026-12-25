@@ -182,6 +182,13 @@ export default {
             nsCrudHandler.defineInstance( this.identifier, this );
         }
 
+        const pendingMessage    =   typeof sessionStorage !== 'undefined' ? sessionStorage.getItem( 'ns_crud_success_message' ) : null;
+
+        if ( pendingMessage ) {
+            sessionStorage.removeItem( 'ns_crud_success_message' );
+            nsSnackBar.success( pendingMessage );
+        }
+
         this.loadConfig();
     },
     watch: {

@@ -66,7 +66,8 @@ export default {
         setTimeout( () => {
             loader.remove();
             POS.reset();
-        }, 500 ); 
+            POS.initRegisterSession().catch( () => {} );
+        }, 500 );
         
     },
     unmounted() {
