@@ -1,12 +1,12 @@
 <template>
 	<!-- 左侧顶部外露：160px 条码输入控件 + 右侧放大镜（回车或点击放大镜才搜索） -->
 	<div v-if="mode === 'entry'"
-		class="w-[160px] shrink-0 flex items-center overflow-hidden bg-input-background border border-input-edge text-fontcolor">
-		<input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
-			@keyup.enter="submitSearch(barcode.trim())"
-			class="min-w-0 flex-auto h-10 text-sm bg-input-background text-fontcolor outline-hidden px-1.5" />
-		<button type="button" :title="__('Search for products.')" @click="submitBarcodeOrOpenSearch()"
-			class="shrink-0 w-7 h-10 flex items-center justify-center border-l border-input-edge outline-hidden hover:bg-input-button-hover">
+        class="w-[160px] shrink-0 flex items-center overflow-hidden bg-input-background border border-pos-button-edge text-fontcolor">
+        <input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
+            @keyup.enter="submitSearch(barcode.trim())"
+            class="min-w-0 flex-auto h-10 text-sm bg-input-background text-fontcolor outline-hidden px-1.5" />
+        <button type="button" :title="__('Search for products.')" @click="submitBarcodeOrOpenSearch()"
+            class="shrink-0 w-7 h-10 flex items-center justify-center border-l border-pos-button-edge outline-hidden transition-colors hover:bg-input-button-active/50">
 			<i class="las la-search"></i>
 		</button>
 	</div>

@@ -10,6 +10,7 @@ use App\Jobs\RecordOrderChangeJob;
 use App\Jobs\ResolveInstalmentJob;
 use App\Jobs\SaveOrderSettingJob;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 
 class OrderAfterCreatedEventListener
 {
@@ -31,9 +32,9 @@ class OrderAfterCreatedEventListener
      */
     public function handle( OrderAfterCreatedEvent $event )
     {
-        // The order settings should be immediately
-        // be created whent he order is created
-        SaveOrderSettingJob::dispatchSync( $event->order );
+        // The order settings are persisted asynchronously after the order
+        // row is committed, so the queue worker always finds the order.
+        DB::afterCommit( fn() => SaveOrderSettingJob::dispatch( $event->order ) );
 
         Bus::chain( [
             new IncreaseCashierStatsJob( $event->order ),

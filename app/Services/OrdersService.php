@@ -245,9 +245,18 @@ class OrdersService
             'order_addresses' => $addresses,
         ] );
 
-        $order->load( 'payments' );
-        $order->load( 'products' );
-        $order->load( 'coupons' );
+        /**
+         * Reuse the saved in-memory relations instead of reloading them from
+         * the database. All models have been persisted by saveWithRelationships
+         * above and carry their database identifiers.
+         */
+        $order->setRelations( [
+            'products' => $orderProducts,
+            'payments' => $payments,
+            'coupons' => $coupons,
+            'instalments' => $instalments,
+            'addresses' => $addresses,
+        ] );
 
         $this->accountingJournalService->postFinalizedOrder( $order );
 
@@ -1161,7 +1170,9 @@ class OrdersService
                 $orderProduct = new OrderProduct;
             }
 
-            $orderProduct->load( 'product' );
+            if ( $orderProduct->exists ) {
+                $orderProduct->load( 'product' );
+            }
 
             /**
              * We'll retreive the unit used for
@@ -1294,7 +1305,9 @@ class OrdersService
      */
     private function __buildOrderProducts( array $order ): SupportCollection
     {
-        return collect( $order[ 'products' ] )->map( function ( $orderProduct ) use ( $order ) {
+        $unitQuantities = [];
+
+        return collect( $order[ 'products' ] )->map( function ( $orderProduct ) use ( $order, &$unitQuantities ) {
             /**
              * by default, we'll assume a quick
              * product is being created.
@@ -1311,7 +1324,13 @@ class OrdersService
                     }
                 } );
 
-                $productUnitQuantity = ProductUnitQuantity::findOrFail( $orderProduct[ 'unit_quantity_id' ] );
+                $unitQuantityId = $orderProduct[ 'unit_quantity_id' ];
+
+                if ( ! isset( $unitQuantities[ $unitQuantityId ] ) ) {
+                    $unitQuantities[ $unitQuantityId ] = ProductUnitQuantity::findOrFail( $unitQuantityId );
+                }
+
+                $productUnitQuantity = $unitQuantities[ $unitQuantityId ];
             }
 
             $orderProduct = $this->__buildOrderProduct(

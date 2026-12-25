@@ -7,7 +7,6 @@
 
 <script lang="ts">
 import ActionPermissions from '~/libraries/action-permissions';
-import nsPosHoldOrdersPopupVue from '~/popups/ns-pos-hold-orders-popup.vue';
 import nsPosLoadingPopupVue from "~/popups/ns-pos-loading-popup.vue";
 
 declare const nsSnackBar;
@@ -57,36 +56,33 @@ export default {
 
             /**
              * overriding hold popup
-             * This will be useful to inject custom 
-             * hold popup.
+             * This will be useful to inject custom
+             * hold popup. By default the order is held
+             * immediately with a generated title and no note.
              */
-            const popup     =   nsHooks.applyFilters( 'ns-override-hold-popup', () => {
-                const promise   =   new Promise( ( resolve, reject ) => {
-                    Popup.show( nsPosHoldOrdersPopupVue, { resolve, reject, order : this.order });
+            const holdPopup     =   nsHooks.applyFilters( 'ns-override-hold-popup', () => {
+                const now   =   new Date();
+                const pad   =   ( value ) => String( value ).padStart( 2, '0' );
+                const defaultTitle  =   `${ __( 'Hold' ) } ${ now.getFullYear() }-${ pad( now.getMonth() + 1 ) }-${ pad( now.getDate() ) } ${ pad( now.getHours() ) }:${ pad( now.getMinutes() ) }`;
+
+                this.order.title            =   this.order.title || defaultTitle;
+                this.order.payment_status   =   'hold';
+                POS.order.next( this.order );
+
+                const popup     =   Popup.show( nsPosLoadingPopupVue );
+
+                POS.submitOrder().then( result => {
+                    popup.close();
+                    // @todo add a print snipped here
+                    nsSnackBar.success( result.message );
+                }, ( error ) => {
+                    popup.close();
+                    // @todo add a print snipped here
+                    nsSnackBar.error( error.message );
                 });
-
-                promise.then( result => {
-                    this.order.title            =   result.title;
-                    this.order.payment_status   =   'hold';
-                    POS.order.next( this.order );
-
-                    const popup     =   Popup.show( nsPosLoadingPopupVue );
-                    
-                    POS.submitOrder().then( result => {
-                        popup.close();
-                        // @todo add a print snipped here
-                        nsSnackBar.success( result.message );
-                    }, ( error ) => {
-                        popup.close();
-                        // @todo add a print snipped here
-                        nsSnackBar.error( error.message );
-                    });
-                }).catch( exception => {
-                    console.log( exception );
-                })
             });
 
-            popup();
+            holdPopup();
         },
     },
     mounted() {

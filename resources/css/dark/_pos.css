@@ -41,7 +41,7 @@
 
                     .ns-button {
                         button {
-                            @apply bg-input-button border-pos-button-edge rounded-none border-r;
+                            @apply bg-input-button border-pos-button-edge rounded-none border-r transition-colors;
                             &:hover {
                                 @apply bg-input-button-hover;
                             }

@@ -105,7 +105,11 @@ export class SnackBar {
 
         sampleSnack.appendChild( textNode );
         sampleSnack.appendChild( buttonsWrapper );
-        sampleSnack.setAttribute( 'class', `md:rounded py-2 px-3 md:w-2/5 w-full z-10 md:my-2 shadow-lg flex justify-between items-center zoom-in-entrance anim-duration-300 ns-notice ${snackThemeClass}` );
+        const snackClass = type === 'success'
+            ? 'md:rounded py-1.5 px-2.5 md:w-1/3 md:max-w-sm w-full text-sm z-10 md:my-2 shadow-lg flex justify-between items-center zoom-in-entrance anim-duration-300 ns-notice success'
+            : `md:rounded py-2 px-3 md:w-2/5 w-full z-10 md:my-2 shadow-lg flex justify-between items-center zoom-in-entrance anim-duration-300 ns-notice ${snackThemeClass}`;
+
+        sampleSnack.setAttribute( 'class', snackClass );
         
         snackWrapper.appendChild( sampleSnack );
 

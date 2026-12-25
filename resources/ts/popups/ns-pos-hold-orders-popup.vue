@@ -51,19 +51,22 @@ export default {
 
         this.show   =   POS.getHoldPopupEnabled(); // if the popup is enabled, it will be displayed.
 
+        this.order  =   this.popup.params.order;
+        this.title  =   this.popup.params.order.title || '';
+
         /**
          * if the popup won't show
-         * we'll resolve immediately
+         * we'll resolve immediately without focusing a hidden input
          */
         if ( ! this.show ) {
             this.popup.params.resolve({ title: this.title });
+            return;
         }
 
-        this.$refs[ 'reference' ].focus();
-        this.$refs[ 'reference' ].select();
-
-        this.order  =   this.popup.params.order;
-        this.title  =   this.popup.params.order.title || '';
+        this.$nextTick( () => {
+            this.$refs[ 'reference' ]?.focus();
+            this.$refs[ 'reference' ]?.select();
+        });
     },
     methods: {
         __,

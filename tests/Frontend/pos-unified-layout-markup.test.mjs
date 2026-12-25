@@ -42,7 +42,7 @@ test( 'cart toolbox keeps all labelled controls on one non-wrapping row within 6
     assert.ok( entryToolbar > groupB );
     assert.doesNotMatch( cart, /id="cart-entry-row"/ );
     assert.doesNotMatch( cart, /pos-icon-only-button|isIconifiedCartHeaderButton/ );
-    assert.match( dropdown, /py-2 px-1 font-semibold outline-hidden/ );
+    assert.match( dropdown, /py-2 px-1 font-semibold outline-hidden transition-colors/ );
     // 5 labelled buttons (302.3) + Menu (72.7) + Grid Tools (100.7) + 160px input = 635.7px <= 650px
     assert.ok( 302.3 + 72.7 + 100.7 + 160 <= 650 );
 } );
@@ -52,7 +52,7 @@ test( 'five default cart header buttons keep visible text with Chinese title too
         const source = read( path );
         assert.match( source, new RegExp( `:title="__\\( '${key}' \\)"` ) );
         assert.match( source, /class="ml-1 hidden md:inline-block"/ );
-        assert.match( source, /h-10 px-1 outline-hidden/ );
+        assert.match( source, /h-10 px-1 outline-hidden flex items-center transition-colors/ );
         assert.doesNotMatch( source, /h-10 px-[23]/ );
         assert.equal( zh[ key ], label );
     }
@@ -67,7 +67,7 @@ test( 'entry mode requires Enter or right-side magnifier click and never auto-se
     assert.match( entry, /min-w-0 flex-auto h-10 text-sm/ );
     assert.ok( entry.indexOf( '<input' ) < entry.indexOf( '<button' ), 'magnifier sits right of the input' );
     assert.match( entry, /:title="__\('Search for products\.'\)" @click="submitBarcodeOrOpenSearch\(\)"/ );
-    assert.match( entry, /border-l border-input-edge/ );
+    assert.match( entry, /border-l border-pos-button-edge/ );
     assert.match( entry, /las la-search/ );
     assert.doesNotMatch( entry, /max-w-\[180px\]/ );
     assert.doesNotMatch( entry, /border-r border-input-edge/ );

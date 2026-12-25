@@ -1,6 +1,6 @@
 <template>
     <div class="ns-button">
-        <button :title="__( 'Note' )" @click="openNotePopup()" class="w-full h-10 px-1 outline-hidden">
+        <button :title="__( 'Note' )" @click="openNotePopup()" class="w-full h-10 px-1 outline-hidden flex items-center transition-colors">
             <i class="las la-comment"></i>
             <span class="ml-1 hidden md:inline-block">{{ __( 'Comments' ) }}</span>
         </button>

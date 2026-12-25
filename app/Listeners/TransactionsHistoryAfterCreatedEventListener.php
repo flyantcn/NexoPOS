@@ -5,9 +5,22 @@ namespace App\Listeners;
 use App\Events\TransactionsHistoryAfterCreatedEvent;
 use App\Jobs\AccountingReflectionJob;
 use App\Services\ReportService;
+use Illuminate\Support\Facades\DB;
 
 class TransactionsHistoryAfterCreatedEventListener
 {
+    /**
+     * The request instance that already scheduled a day report recomputation.
+     * Keeps several transaction history writes created during one HTTP request
+     * from recomputing the same day report repeatedly.
+     */
+    private static ?object $reportRequest = null;
+
+    /**
+     * Whether a recomputation is already scheduled for the current request.
+     */
+    private static bool $reportScheduled = false;
+
     /**
      * Create the event listener.
      *
@@ -27,6 +40,29 @@ class TransactionsHistoryAfterCreatedEventListener
             AccountingReflectionJob::dispatch( $event->transactionHistory );
         }
 
-        $this->reportService->computeDayReport();
+        $request = app( 'request' );
+
+        if ( self::$reportRequest !== $request ) {
+            self::$reportRequest = $request;
+            self::$reportScheduled = false;
+        }
+
+        if ( self::$reportScheduled ) {
+            return;
+        }
+
+        self::$reportScheduled = true;
+
+        /**
+         * Recompute once after the root transaction commits so the day report
+         * sees every transaction history written by the request and stays real-time.
+         */
+        DB::afterRollBack( function () {
+            self::$reportScheduled = false;
+        } );
+
+        DB::afterCommit( function () {
+            $this->reportService->computeDayReport();
+        } );
     }
 }
