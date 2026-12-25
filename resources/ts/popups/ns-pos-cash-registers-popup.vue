@@ -21,9 +21,11 @@ export default {
             amount: 0,
             settings: null,
             settingsSubscription: null,
+            currentUserId: null,
         }
     },
     mounted() {
+        this.loadCurrentUser();
         this.checkUsedRegister();
 
         this.settingsSubscription   =   POS.settings.subscribe( settings => {
@@ -41,9 +43,56 @@ export default {
 
         popupResolver,
 
+        loadCurrentUser() {
+            nsHttpClient.get( '/api/user' )
+                .subscribe({
+                    next: user => {
+                        this.currentUserId  =   user?.id || null;
+                    },
+                    error: () => {}
+                });
+        },
+        hasUsePermission() {
+            if ( typeof POS === 'undefined' || typeof POS.userCan !== 'function' ) {
+                return true;
+            }
+
+            return POS.userCan( 'nexopos.use.registers' );
+        },
+        async describeUsedBy( register ) {
+            if ( ! register.used_by ) {
+                return __( 'This cash register is already in use.' );
+            }
+
+            if ( this.currentUserId && Number( register.used_by ) === Number( this.currentUserId ) ) {
+                return __( 'This cash register is already in use.' );
+            }
+
+            try {
+                const user  =   await new Promise( ( resolve, reject ) => {
+                    nsHttpClient.get( `/api/users/${register.used_by}` )
+                        .subscribe({ next: resolve, error: reject });
+                });
+
+                return __( 'Cash register is being used by %s. Please close the session first.' )
+                    .replace( '%s', user?.username || `#${register.used_by}` );
+            } catch( exception ) {
+                return __( 'Cash register is being used by %s. Please close the session first.' )
+                    .replace( '%s', `#${register.used_by}` );
+            }
+        },
         async selectRegister( register ) {
+            if ( ! this.hasUsePermission() ) {
+                return nsSnackBar.error( __( 'Current account has no permission to use cash registers. Please contact an administrator.' ) );
+            }
+
+            if ( register.status === 'disabled' ) {
+                return nsSnackBar.error( __( 'This cash register is disabled.' ) );
+            }
+
             if ( register.status !== 'closed' ) {
-                return nsSnackBar.error( __( 'Unable to open this register. Only closed register can be opened.' ) );
+                const message   =   await this.describeUsedBy( register );
+                return nsSnackBar.error( message );
             }
 
             try {
@@ -68,9 +117,9 @@ export default {
                         this.popup.params.resolve( result );
                         this.popup.close();
                     },
-                    error: ( error ) => {
+                    error: () => {
                         this.priorVerification  =   true;
-                        nsSnackBar.error( error.message );
+                        nsSnackBar.info( __( 'No register is currently opened by you. Please choose a register.' ) );
                         this.loadRegisters();
                     }
                 });
@@ -84,7 +133,13 @@ export default {
                         this.hasLoadedRegisters     =   true;
                     },
                     error: error => {
-                        nsSnackBar.error( error?.message || __( 'An unexpected error occurred.' ) );
+                        const message   =   String( error?.message || '' );
+
+                        if ( error?.status === 403 || message.includes( 'nexopos.use.registers' ) || message.includes( 'nexopos.read.registers' ) ) {
+                            return nsSnackBar.error( __( 'Current account has no permission to use cash registers. Please contact an administrator.' ) );
+                        }
+
+                        nsSnackBar.error( message || __( 'An unexpected error occurred.' ) );
                     }
                 })
         },
@@ -130,7 +185,7 @@ export default {
                     </div>
                 </div>
                 <div v-if="registers.length === 0" class="p-2 alert text-white">
-                    {{ __( 'Looks like there is no registers. At least one register is required to proceed.' ) }} &mdash; <a class="font-bold hover:underline" :href="settings.urls.registers_url">{{ __( 'Create Cash Register' ) }}</a>
+                    {{ __( 'No cash register has been created yet.' ) }} &mdash; <a class="font-bold hover:underline" :href="settings.urls.registers_url">{{ __( 'Create Cash Register' ) }}</a>
                 </div>
             </div>
         </div>

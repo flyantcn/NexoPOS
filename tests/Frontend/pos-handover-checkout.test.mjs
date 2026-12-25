@@ -6,6 +6,7 @@ import test from 'node:test';
 const readSource = ( relative ) => readFileSync( new URL( relative, import.meta.url ), 'utf8' );
 
 const shiftSource = readSource( '../../resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue' );
+const registersPopupSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-popup.vue' );
 const posInitSource = readSource( '../../resources/ts/pos-init.ts' );
 const paymentSource = readSource( '../../resources/ts/popups/ns-pos-payment-popup.vue' );
 const zhLang = JSON.parse( readSource( '../../lang/zh.json' ) );
@@ -345,4 +346,79 @@ test( 'unchecked combined payment submits on full amount and only adds partial o
     await new Promise( ( resolve ) => setImmediate( resolve ) );
     assert.equal( printed.length, 1 );
     instance.unmounted();
+} );
+
+function createRegistersPopup( extra = {} ) {
+    const messages = { error: [], info: [] };
+    const sandboxExtra = {
+        FormValidation: class {},
+        nsNumpad: { name: 'ns-numpad' },
+        popupResolver: () => {},
+        nsSnackBar: {
+            error: ( value ) => messages.error.push( value ),
+            info: ( value ) => messages.info.push( value ),
+            success: () => {},
+        },
+        POS: { userCan: () => true, settings: { subscribe: () => ( { unsubscribe: () => {} } ) } },
+        ...extra,
+    };
+    const { component, sandbox } = loadOptions( registersPopupSource, sandboxExtra );
+    sandbox.nsHttpClient.get = ( url ) => ( {
+        subscribe: ( { next, error } ) => {
+            if ( url === '/api/cash-registers/used' ) {
+                return error( { status: 403, message: 'No register has been opened by the logged user.' } );
+            }
+            if ( url === '/api/users/72' ) {
+                return next( { id: 72, username: 'admin' } );
+            }
+            next( null );
+        },
+    } );
+    const instance = createInstance( component, {
+        popup: { params: { resolve: () => {} }, close: () => {}, reject: () => {} },
+        priorVerification: false,
+        settings: { urls: { registers_url: '/dashboard/cash-registers/create' } },
+    } );
+    return { instance, sandbox, messages };
+}
+
+test( 'register selection distinguishes permission, occupancy, disabled and empty states', async () => {
+    assert.match( registersPopupSource, /No cash register has been created yet\./ );
+    assert.match( shiftSource, /nexopos\.use\.registers/ );
+    assert.equal( zhLang[ 'Current account has no permission to use cash registers. Please contact an administrator.' ], '当前账号无使用收银台权限，请联系管理员' );
+    assert.equal( zhLang[ 'Cash register is being used by %s. Please close the session first.' ], '收银台已被 %s 使用，请先关班' );
+    assert.equal( zhLang[ 'This cash register is disabled.' ], '收银台已禁用' );
+    assert.equal( zhLang[ 'No cash register has been created yet.' ], '尚未创建收银台' );
+    assert.equal( zhLang[ 'No register is currently opened by you. Please choose a register.' ], '当前没有已开班的收银台，请选择收银机开班' );
+
+    const { instance, sandbox, messages } = createRegistersPopup();
+    instance.mounted();
+
+    // /api/cash-registers/used failure no longer leaks the raw 403 text.
+    assert.equal( messages.error.length, 0 );
+    assert.equal( messages.info[ 0 ], 'No register is currently opened by you. Please choose a register.' );
+
+    await instance.selectRegister( { status: 'disabled', name: 'R1' } );
+    assert.equal( messages.error.at( -1 ), 'This cash register is disabled.' );
+
+    sandbox.POS.userCan = () => false;
+    await instance.selectRegister( { status: 'closed', name: 'R1' } );
+    assert.equal( messages.error.at( -1 ), 'Current account has no permission to use cash registers. Please contact an administrator.' );
+
+    sandbox.POS.userCan = () => true;
+    instance.currentUserId = 67;
+    sandbox.nsHttpClient.get = ( url ) => ( {
+        subscribe: ( { next, error } ) => {
+            if ( url === '/api/users/72' ) {
+                return next( { id: 72, username: 'admin' } );
+            }
+            error( { status: 403 } );
+        },
+    } );
+    await instance.selectRegister( { status: 'opened', used_by: 72, name: 'R1' } );
+    assert.equal( messages.error.at( -1 ), 'Cash register is being used by admin. Please close the session first.' );
+
+    sandbox.nsHttpClient.get = () => ( { subscribe: ( { error } ) => error( { status: 403, message: 'Unauthorized' } ) } );
+    instance.loadRegisters();
+    assert.equal( messages.error.at( -1 ), 'Current account has no permission to use cash registers. Please contact an administrator.' );
 } );

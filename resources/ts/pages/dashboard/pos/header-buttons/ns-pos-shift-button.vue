@@ -19,9 +19,18 @@ export default {
         return {
             settings: null,
             settingsSubscriber: null,
+            currentUserId: null,
         }
     },
     mounted() {
+        nsHttpClient.get( '/api/user' )
+            .subscribe({
+                next: user => {
+                    this.currentUserId  =   user?.id || null;
+                },
+                error: () => {}
+            });
+
         this.settingsSubscriber = POS.settings.subscribe( settings => {
             this.settings   =   settings;
         });
@@ -40,6 +49,11 @@ export default {
         },
 
         async ensureOpenRegister() {
+            if ( typeof POS.userCan === 'function' && ! POS.userCan( 'nexopos.use.registers' ) ) {
+                nsSnackBar.error( __( 'Current account has no permission to use cash registers. Please contact an administrator.' ) );
+                return null;
+            }
+
             let selected    =   this.settings ? this.settings.register : undefined;
 
             if ( selected ) {
@@ -50,6 +64,22 @@ export default {
                     });
 
                     if ( latest && latest.status === 'opened' ) {
+                        if ( latest.used_by && this.currentUserId && Number( latest.used_by ) !== Number( this.currentUserId ) ) {
+                            let usedBy  =   `#${latest.used_by}`;
+
+                            try {
+                                const user  =   await new Promise( ( resolve, reject ) => {
+                                    nsHttpClient.get( `/api/users/${latest.used_by}` )
+                                        .subscribe({ next: resolve, error: reject });
+                                });
+
+                                usedBy  =   user?.username || usedBy;
+                            } catch ( exception ) {}
+
+                            nsSnackBar.error( __( 'Cash register is being used by %s. Please close the session first.' ).replace( '%s', usedBy ) );
+                            return null;
+                        }
+
                         POS.set( 'register', latest );
                         this.updateOrderRegister( latest );
                         return latest;
