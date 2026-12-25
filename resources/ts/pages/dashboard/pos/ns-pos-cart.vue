@@ -128,29 +128,29 @@
 
                 </div>
                 <div id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-3 px-2 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
-                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
-                        <i class="las la-user-circle mr-1"></i>{{ customerName }}
+                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover max-w-40 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
+                        <i class="las la-user-circle mr-1 text-primary"></i>{{ customerName }}
                     </a>
-                    <a @click="openOrderType()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0" :title="__( 'Type' )">
-                        <i class="las la-truck mr-1"></i>{{ selectedType }}
+                    <a @click="openOrderType()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover shrink-0" :title="__( 'Type' )">
+                        <i class="las la-truck mr-1 text-primary"></i>{{ selectedType }}
                     </a>
-                    <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
-                        {{ __( 'Coupons' ) }}: {{ nsCurrency( summarizeCoupons() ) }}
+                    <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
+                        {{ __( 'Coupons' ) }}: {{ nsPosAmount( summarizeCoupons() ) }}
                     </a>
-                    <span v-if="[ 'products_vat' ].includes( options.ns_pos_vat )" class="text-fontcolor-soft shrink-0" :title="__( 'Product Taxes' )">
-                        {{ __( 'Tax' ) }}: {{ nsCurrency( order.products_tax_value ) }}
+                    <span v-if="[ 'products_vat' ].includes( options.ns_pos_vat )" class="font-semibold text-fontcolor shrink-0" :title="__( 'Product Taxes' )">
+                        {{ __( 'Tax' ) }}: {{ nsPosAmount( order.products_tax_value ) }}
                     </span>
-                    <span v-if="options.ns_pos_vat !== 'disabled'" class="text-fontcolor-soft shrink-0">
-                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: {{ nsCurrency( order.tax_value ) }}</a>
+                    <span v-if="options.ns_pos_vat !== 'disabled'" class="font-semibold text-fontcolor shrink-0">
+                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: {{ nsPosAmount( order.tax_value ) }}</a>
                     </span>
-                    <span class="shrink-0 text-fontcolor-soft">{{ __( 'Sub' ) }}: {{ nsCurrency( order.subtotal ) }}</span>
-                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
-                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: {{ nsCurrency( order.discount ) }}
+                    <span class="shrink-0 font-semibold text-fontcolor">{{ __( 'Sub' ) }}: {{ nsPosAmount( order.subtotal ) }}</span>
+                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
+                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: {{ nsPosAmount( order.discount ) }}
                     </a>
-                    <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary shrink-0">
-                        {{ __( 'Ship' ) }}: {{ nsCurrency( order.shipping ) }}
+                    <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
+                        {{ __( 'Ship' ) }}: {{ nsPosAmount( order.shipping ) }}
                     </a>
-                    <span class="shrink-0 font-semibold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsCurrency( order.total ) }}</span>
+                    <span class="shrink-0 text-xl font-bold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsPosAmount( order.total ) }}</span>
                 </div>
                 <div class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
                     <template v-for="button of (new Array(4)).fill()" v-if="Object.keys( cartButtons ).length === 0"> 
@@ -368,6 +368,15 @@ export default {
     methods: {
         __,
         nsCurrency,
+
+        /**
+         * POS summary amounts: drop trailing ".00" on whole numbers only,
+         * keeping two decimals whenever there is a fractional part.
+         * Global nsCurrency is untouched for invoices, reports and payments.
+         */
+        nsPosAmount( value ) {
+            return nsCurrency( value ).replace( /[.,]00(?![0-9])/, '' );
+        },
 
         switchTo,
 

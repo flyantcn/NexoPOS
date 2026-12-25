@@ -59,14 +59,22 @@ test( 'five default cart header buttons keep visible text with Chinese title too
     assert.match( cart, /defaultCartHeaderButtons: \{[\s\S]*nsPosCartCommentButton[\s\S]*nsPosCartTaxesButton[\s\S]*nsPosCartCouponsButton[\s\S]*nsPosCartSettingsButton[\s\S]*nsPosCartQuickProductButton[\s\S]*\}/ );
 } );
 
-test( 'entry mode merges search icon into a 160px barcode input control sized for 15-digit barcodes', () => {
+test( 'entry mode requires Enter or right-side magnifier click and never auto-searches on input', () => {
     const entry = toolbar.slice( toolbar.indexOf( "mode === 'entry'" ), toolbar.indexOf( "mode === 'grid-tools'" ) );
     assert.match( entry, /w-\[160px\] shrink-0 flex items-center/ );
-    assert.match( entry, /:title="__\('Search for products\.'\)" @click="openSearchPopup\(\)"/ );
-    assert.match( entry, /las la-search/ );
     assert.match( entry, /v-model="barcode"/ );
+    assert.match( entry, /@keyup\.enter="submitSearch\(barcode\.trim\(\)\)"/ );
     assert.match( entry, /min-w-0 flex-auto h-10 text-sm/ );
+    assert.ok( entry.indexOf( '<input' ) < entry.indexOf( '<button' ), 'magnifier sits right of the input' );
+    assert.match( entry, /:title="__\('Search for products\.'\)" @click="submitBarcodeOrOpenSearch\(\)"/ );
+    assert.match( entry, /border-l border-input-edge/ );
+    assert.match( entry, /las la-search/ );
     assert.doesNotMatch( entry, /max-w-\[180px\]/ );
+    assert.doesNotMatch( entry, /border-r border-input-edge/ );
+    assert.doesNotMatch( toolbar, /watch:\s*\{[\s\S]*barcode\(\)[\s\S]*setTimeout/ );
+    assert.doesNotMatch( toolbar, /searchTimeout/ );
+    assert.match( toolbar, /submitBarcodeOrOpenSearch\(\) \{[\s\S]*this\.submitSearch\(code\)[\s\S]*this\.openSearchPopup\(\)/ );
+    assert.match( toolbar, /openSearchPopup\(\) \{\s*Popup\.show\(nsPosSearchProductVue\);/ );
 } );
 
 test( 'Grid Tools dropdown gathers sort, refresh, merge toggle and scanner status', () => {
@@ -104,10 +112,43 @@ test( 'summary row uses 18px text with 12px gaps in a 44px row and bottom button
     assert.match( cart, /id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-3 px-2 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
     assert.doesNotMatch( summary, /text-xs/ );
+    assert.doesNotMatch( summary, /text-fontcolor-soft/ );
     assert.match( summary, /selectCustomer\(\)/ );
     assert.match( summary, /openOrderType\(\)/ );
     assert.match( summary, /openDiscountPopup\( order, 'cart' \)/ );
     assert.match( cart, /class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons"/ );
+} );
+
+test( 'customer and order type render as prominent pill buttons in the summary row', () => {
+    const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
+    const pillClass = /font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover/;
+    assert.match( summary, new RegExp( `@click="selectCustomer\\(\\)" class="cursor-pointer outline-hidden ${pillClass.source} max-w-40 truncate shrink-0"` ) );
+    assert.match( summary, new RegExp( `@click="openOrderType\\(\\)" class="cursor-pointer outline-hidden ${pillClass.source} shrink-0"` ) );
+    assert.equal( ( summary.match( /las la-user-circle mr-1 text-primary/g ) || [] ).length, 1 );
+    assert.equal( ( summary.match( /las la-truck mr-1 text-primary/g ) || [] ).length, 1 );
+    assert.doesNotMatch( summary, /max-w-32/ );
+} );
+
+test( 'summary amounts use local nsPosAmount with whole-number .00 stripped and bold Total', () => {
+    const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
+    assert.equal( ( summary.match( /nsPosAmount\(/g ) || [] ).length, 7 );
+    assert.doesNotMatch( summary, /nsCurrency\(/ );
+    assert.match( summary, /class="shrink-0 text-xl font-bold text-success-secondary ml-auto"/ );
+    assert.equal( ( summary.match( /font-semibold text-fontcolor/g ) || [] ).length, 6 );
+
+    const start = cart.indexOf( 'nsPosAmount( value ) {' );
+    const end = cart.indexOf( '\n        switchTo,', start );
+    assert.notEqual( start, -1 );
+    assert.notEqual( end, -1 );
+    const body = cart.slice( start + 'nsPosAmount( value ) {'.length, end ).trim().replace( /\n        \},?$/, '' );
+    const nsPosAmount = new Function( 'value', 'nsCurrency', body );
+    const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
+    assert.equal( nsPosAmount( 12, format ), 'CNY12' );
+    assert.equal( nsPosAmount( 12.5, format ), 'CNY12.50' );
+    assert.equal( nsPosAmount( 12.55, format ), 'CNY12.55' );
+    assert.equal( nsPosAmount( 1000, format ), 'CNY1,000' );
+    assert.doesNotMatch( cart, /nsCurrency\s*=\s*\( value/ );
+    assert.match( cart, /import \{ nsCurrency \} from '~\/filters\/currency'/ );
 } );
 
 test( 'toolbar splits entry and grid-tools modes without duplicating global barcode capture', () => {

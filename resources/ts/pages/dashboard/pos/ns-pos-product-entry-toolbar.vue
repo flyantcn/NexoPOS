@@ -1,13 +1,14 @@
 <template>
-	<!-- 左侧顶部外露：搜索图标并入 160px 条码输入控件（点击图标打开搜索弹窗） -->
+	<!-- 左侧顶部外露：160px 条码输入控件 + 右侧放大镜（回车或点击放大镜才搜索） -->
 	<div v-if="mode === 'entry'"
 		class="w-[160px] shrink-0 flex items-center overflow-hidden bg-input-background border border-input-edge text-fontcolor">
-		<button type="button" :title="__('Search for products.')" @click="openSearchPopup()"
-			class="shrink-0 w-7 h-10 flex items-center justify-center border-r border-input-edge outline-hidden hover:bg-input-button-hover">
+		<input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
+			@keyup.enter="submitSearch(barcode.trim())"
+			class="min-w-0 flex-auto h-10 text-sm bg-input-background text-fontcolor outline-hidden px-1.5" />
+		<button type="button" :title="__('Search for products.')" @click="submitBarcodeOrOpenSearch()"
+			class="shrink-0 w-7 h-10 flex items-center justify-center border-l border-input-edge outline-hidden hover:bg-input-button-hover">
 			<i class="las la-search"></i>
 		</button>
-		<input ref="search" v-model="barcode" type="text" :aria-label="__('Barcode')"
-			class="min-w-0 flex-auto h-10 text-sm bg-input-background text-fontcolor outline-hidden px-1.5" />
 	</div>
 	<!-- Grid Tools 下拉组：合并切换 + 扫码状态 -->
 	<div v-else-if="mode === 'grid-tools'" class="w-full flex flex-col text-fontcolor">
@@ -99,7 +100,6 @@ export default {
 			barcode: '',
 			options: {},
 			settings: {},
-			searchTimeout: null,
 			interval: null,
 			optionsSubscriber: null,
 			settingsSubscriber: null,
@@ -109,12 +109,6 @@ export default {
 			scanLastKeyAt: 0,
 			scanResetTimeout: null
 		};
-	},
-	watch: {
-		barcode() {
-			clearTimeout(this.searchTimeout);
-			this.searchTimeout = setTimeout(() => this.submitSearch(this.barcode), 200);
-		}
 	},
 	mounted() {
 		this.settingsSubscriber = POS.settings.subscribe((settings) => {
@@ -160,7 +154,6 @@ export default {
 		this.optionsSubscriber?.unsubscribe();
 		this.wirelessStateSubscriber?.unsubscribe();
 		clearTimeout(this.scanResetTimeout);
-		clearTimeout(this.searchTimeout);
 		if (this.mode !== 'grid-tools') {
 			document.removeEventListener('keydown', this.onGlobalKeydown, true);
 			nsHooks.removeAction('ns-after-cart-changed', 'ns-pos-product-entry-toolbar');
@@ -172,6 +165,14 @@ export default {
 		__,
 		openSearchPopup() {
 			Popup.show(nsPosSearchProductVue);
+		},
+		submitBarcodeOrOpenSearch() {
+			const code = ( this.barcode || '' ).trim();
+			if ( code.length > 0 ) {
+				this.submitSearch(code);
+			} else {
+				this.openSearchPopup();
+			}
 		},
 		openPinnedProducts() {
 			Popup.show(nsPosPinnedProductsPopup);
