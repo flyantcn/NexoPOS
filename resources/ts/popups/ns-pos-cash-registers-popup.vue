@@ -109,9 +109,6 @@ export default {
                 this.popup.reject( exception );
             }
         },
-        skipPopup() {
-            this.popupResolver( null );
-        },
         checkUsedRegister() {
             this.priorVerification  =   false;
             nsHttpClient.get( `/api/cash-registers/used` )
@@ -170,9 +167,8 @@ export default {
             class="w-95vw md:w-[60vw] lg:w-[60vw] xl:w-[40vw] flex flex-col overflow-hidden" :class="priorVerification ? 'shadow-lg ns-box' : ''">
             <div class="title p-2 border-b ns-box-header flex justify-between items-center">
                 <h3 class="font-semibold">{{ __( 'Open The Cash Register' ) }}</h3>
-                <div class="flex items-center gap-2">
-                    <button v-if="popup.params.allowSkip" type="button" @click="skipPopup()" class="rounded-full border ns-close-button px-3 text-sm py-1">{{ __( 'Skip' ) }}</button>
-                    <a v-if="settings" :href="settings.urls.orders_url" class="rounded-full border ns-close-button px-3 text-sm py-1">{{ __( 'Exit To Orders' ) }}</a>
+                <div v-if="settings">
+                    <a :href="settings.urls.orders_url" class="rounded-full border ns-close-button px-3 text-sm py-1">{{ __( 'Exit To Orders' ) }}</a>
                 </div>
             </div>                
             <div v-if="! hasLoadedRegisters" class="py-10 flex-auto overflow-y-auto flex items-center justify-center">

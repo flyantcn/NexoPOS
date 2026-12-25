@@ -30,8 +30,8 @@ test( 'POS restores an opened register and guides opening before payment or hold
     assert.match( posInit, /_userPermissions\.getValue\(\)\.length === 0/ );
     assert.match( posInit, /nsHttpClient\.get\( '\/api\/cash-registers\/used' \)/ );
     assert.match( posInit, /order\.register_id = register\.id;/ );
-    assert.match( posInit, /Popup\.show\( nsPosCashRegistersPopupVue, \{ resolve, reject, allowSkip: true \}/ );
-    assert.match( posInit, /closeOnOverlayClick: true/ );
+    assert.match( posInit, /Popup\.show\( nsPosCashRegistersPopupVue, \{ resolve, reject \}, \{/ );
+    assert.match( posInit, /closeOnOverlayClick: false/ );
     assert.match( posInit, /ns_pos_registers_enabled !== 'yes'/ );
     assert.match( posInit, /hasSelectedRegister\(\)/ );
     assert.match( posInit, /async runPaymentQueue\(\) \{\s*if \( ! this\.hasSelectedRegister\(\) \)/ );
@@ -39,10 +39,9 @@ test( 'POS restores an opened register and guides opening before payment or hold
     assert.match( posInit, /Unable to process payment/ );
     assert.match( posInit, /this\.initRegisterSession\(\);/ );
     assert.match( posView, /POS\.initRegisterSession\(\)\.catch/ );
-    assert.match( selectPopup, /v-if="popup\.params\.allowSkip"/ );
-    assert.match( selectPopup, /skipPopup\(\)/ );
+    assert.doesNotMatch( posInit, /allowSkip/ );
+    assert.doesNotMatch( selectPopup, /allowSkip|skipPopup/ );
     assert.equal( zhLang[ 'No cash register selected. Unable to process payment.' ], '未选择收银台，无法收款，请先开班' );
-    assert.equal( zhLang[ 'Skip' ], '跳过' );
 } );
 
 test( 'shift options popup shows the register name, status and opening balance', () => {

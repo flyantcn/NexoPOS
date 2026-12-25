@@ -337,8 +337,8 @@ export class POS {
 
         try {
             const response = await new Promise( ( resolve, reject ) => {
-                Popup.show( nsPosCashRegistersPopupVue, { resolve, reject, allowSkip: true }, {
-                    closeOnOverlayClick: true
+                Popup.show( nsPosCashRegistersPopupVue, { resolve, reject }, {
+                    closeOnOverlayClick: false
                 });
             });
 
