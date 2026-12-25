@@ -646,15 +646,15 @@ export default {
                         <li v-if="order.payments.length === 0" class="py-1 text-center text-font text-sm">{{ __( 'No Payment added.' ) }}</li>
                     </ul>
                 </div>
-                <div id="payment-methods" class="flex flex-wrap items-center gap-1.5">
-                    <label class="flex items-center gap-1 text-xs cursor-pointer border border-pos-button-edge rounded px-2 py-1">
-                        <input type="checkbox" v-model="combinedPayment" @change="toggleCombinedPayment()">
+                <div id="payment-methods" class="flex flex-wrap items-center gap-2">
+                    <label class="flex items-center gap-2 text-lg cursor-pointer border border-pos-button-edge rounded px-3 h-12">
+                        <input type="checkbox" v-model="combinedPayment" @change="toggleCombinedPayment()" class="w-4 h-4">
                         <span>{{ __( 'Combined Payment' ) }}</span>
                     </label>
                     <button type="button" v-for="payment of paymentsType" :key="payment.identifier"
                         @click="select( payment )"
                         :class="activePayment && activePayment.identifier === payment.identifier ? 'bg-success-secondary text-white border-success-secondary' : ''"
-                        class="border border-pos-button-edge rounded px-2 py-1 text-xs outline-hidden">
+                        class="border border-pos-button-edge rounded px-3 h-12 text-lg outline-hidden flex items-center justify-center">
                         {{ payment.label }}
                     </button>
                 </div>
