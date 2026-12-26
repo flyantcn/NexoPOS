@@ -212,18 +212,18 @@ export default {
                 <span v-if="register.used_by" class="text-font">{{ __( 'Cashier' ) }} #{{ register.used_by }}</span>
             </div>
             <div class="text-font" v-if="isRegisterOpened && register.opening_balance !== undefined">
-                {{ __( 'Opening Balance' ) }}: {{ nsCurrency( register.opening_balance ) }}
+                {{ __( 'Opening Balance' ) }}: <ns-pos-amount :value="register.opening_balance" />
             </div>
             <div class="text-font cursor-pointer hover:underline" v-else @click="switchRegister()">{{ __( 'Session not opened. Click to open a register.' ) }}</div>
         </div>
         <div v-if="register.total_sale_amount !== undefined && register.balance !== undefined">
             <div class="h-16 text-3xl bg-info-primary info flex items-center justify-between px-3">
                 <span class="">{{ __( 'Sales' ) }}</span>
-                <span class="font-bold">{{ nsCurrency( register.total_sale_amount ) }}</span>
+                <span class="font-bold"><ns-pos-amount :value="register.total_sale_amount" /></span>
             </div>
             <div class="h-16 text-3xl bg-success-primary success flex items-center justify-between px-3">
                 <span class="">{{ __( 'Balance' ) }}</span>
-                <span class="font-bold">{{ nsCurrency( register.balance ) }}</span>
+                <span class="font-bold"><ns-pos-amount :value="register.balance" /></span>
             </div>
         </div>
         <div class="h-32 ns-box-body border-b py-1 flex items-center justify-center" v-if="register.total_sale_amount === undefined && register.balance === undefined">

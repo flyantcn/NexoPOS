@@ -8,7 +8,7 @@
         </div>
         <div class="flex flex-col ns-box-body">
             <div class="h-16 flex items-center justify-center elevation-surface info font-bold">
-                <h2 class="text-2xl">{{ nsCurrency( product.unit_price ) }}</h2>
+                <h2 class="text-2xl"><ns-pos-amount :value="product.unit_price" /></h2>
             </div>
             <ns-numpad :floating="true" @changed="updateProductPrice( $event )" @next="resolveProductPrice( $event )" :value="product.unit_price"></ns-numpad>
         </div>

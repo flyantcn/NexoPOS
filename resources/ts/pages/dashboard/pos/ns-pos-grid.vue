@@ -68,15 +68,15 @@
                                         <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
                                             <template v-if="options.ns_pos_vat === 'disabled'">
                                                 <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
-                                                    {{ nsCurrency( product.unit_quantities[0].sale_price ) }}
+                                                    <ns-pos-amount :value="product.unit_quantities[0].sale_price" />
                                                 </span>
                                             </template>
                                             <template v-else>
                                                 <span v-if="options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
-                                                    {{ nsCurrency( product.unit_quantities[0].sale_price_gross ) }}
+                                                    <ns-pos-amount :value="product.unit_quantities[0].sale_price_gross" />
                                                 </span>
                                                 <span v-else class="text-sm">
-                                                    {{ nsCurrency( product.unit_quantities[0].sale_price_net ) }}
+                                                    <ns-pos-amount :value="product.unit_quantities[0].sale_price_net" />
                                                 </span>
                                             </template>
                                         </template>
@@ -113,15 +113,15 @@
                                     <template v-if="product.unit_quantities && product.unit_quantities.length === 1">
                                         <template v-if="options && options.ns_pos_vat === 'disabled'">
                                             <span class="text-sm" v-if="product.unit_quantities && product.unit_quantities.length === 1">
-                                                {{ nsCurrency( product.unit_quantities[0].sale_price ) }}
+                                                <ns-pos-amount :value="product.unit_quantities[0].sale_price" />
                                             </span>
                                         </template>
                                         <template v-else>
                                             <span v-if="options && options.ns_pos_prefered_price === 'gross_prices'" class="text-sm">
-                                                {{ nsCurrency( product.unit_quantities[0].sale_price_gross ) }}
+                                                <ns-pos-amount :value="product.unit_quantities[0].sale_price_gross" />
                                             </span>
                                             <span v-else class="text-sm">
-                                                {{ nsCurrency( product.unit_quantities[0].sale_price_net ) }}
+                                                <ns-pos-amount :value="product.unit_quantities[0].sale_price_net" />
                                             </span>
                                         </template>
                                     </template>

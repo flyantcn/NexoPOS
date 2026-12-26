@@ -11,7 +11,7 @@
         </div>
         <div id="screen" class="h-16 ns-box-body text-white flex items-center justify-center">
             <h1 class="font-bold text-3xl">
-                <span v-if="mode === 'flat'">{{ nsCurrency( finalValue ) }}</span>
+                <span v-if="mode === 'flat'"><ns-pos-amount :value="finalValue" /></span>
                 <span v-if="mode === 'percentage'">{{ finalValue }}%</span>
             </h1>
         </div>

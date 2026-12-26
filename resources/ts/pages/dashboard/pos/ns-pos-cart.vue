@@ -85,16 +85,16 @@
                                             @click="changeProductPrice( product )"
                                             :class="product.mode === 'wholesale' ? 'text-success-secondary hover:text-success-secondary border-success-secondary' : 'border-secondary'"
                                             class="cursor-pointer outline-hidden border-dashed py-1 border-b  text-sm"
-                                        >{{ __( 'Price' ) }} : {{ nsCurrency( product.unit_price ) }}</a>
+                                        >{{ __( 'Price' ) }} : <ns-pos-amount :value="product.unit_price" /></a>
                                     </div>
                                     <div class="px-1 w-1/2 md:w-auto mb-1"> 
-                                        <a v-if="allowQuantityModification( product )" @click="openDiscountPopup( product, 'product', index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Discount' ) }} <span v-if="product.discount_type === 'percentage'">{{ product.discount_percentage }}%</span> : {{ nsCurrency( product.discount ) }}</a>
+                                        <a v-if="allowQuantityModification( product )" @click="openDiscountPopup( product, 'product', index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Discount' ) }} <span v-if="product.discount_type === 'percentage'">{{ product.discount_percentage }}%</span> : <ns-pos-amount :value="product.discount" /></a>
                                     </div>
                                     <div class="px-1 w-1/2 md:w-auto mb-1 lg:hidden"> 
                                         <a v-if="allowQuantityModification( product )" @click="changeQuantity( product, index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Quantity' ) }}: {{ displayProductQuantity( product ) }}</a>
                                     </div>
                                     <div class="px-1 w-1/2 md:w-auto mb-1 lg:hidden"> 
-                                        <span class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Total :' ) }} {{ nsCurrency( product.total_price ) }}</span>
+                                        <span class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Total :' ) }} <ns-pos-amount :value="product.total_price" /></span>
                                     </div>
                                 </div>
                             </div>
@@ -121,7 +121,7 @@
                         <div @click="changeQuantity( product, index )" :class="allowQuantityModification( product ) ? 'cursor-pointer ns-numpad-key' : ''" class="hidden lg:flex w-1/6 p-2 border-b items-center justify-center">
                             <span v-if="allowQuantityModification( product )" class="border-b border-dashed border-secondary p-2">{{ displayProductQuantity( product ) }}</span>
                         </div>
-                        <div class="hidden lg:flex w-1/6 p-2 border border-r-0 border-t-0 items-center justify-center">{{ nsCurrency( product.total_price ) }}</div>
+                        <div class="hidden lg:flex w-1/6 p-2 border border-r-0 border-t-0 items-center justify-center"><ns-pos-amount :value="product.total_price" /></div>
                     </div>
                     
                     <!-- End Loop -->
@@ -135,22 +135,22 @@
                         <i class="las la-truck mr-1 text-primary"></i>{{ selectedType }}
                     </a>
                     <a v-if="order && order.coupons && order.coupons.length > 0" @click="selectCoupon()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
-                        {{ __( 'Coupons' ) }}: {{ nsPosAmount( summarizeCoupons() ) }}
+                        {{ __( 'Coupons' ) }}: <ns-pos-amount :value="summarizeCoupons()" compact />
                     </a>
                     <span v-if="[ 'products_vat' ].includes( options.ns_pos_vat )" class="font-semibold text-fontcolor shrink-0" :title="__( 'Product Taxes' )">
-                        {{ __( 'Tax' ) }}: {{ nsPosAmount( order.products_tax_value ) }}
+                        {{ __( 'Tax' ) }}: <ns-pos-amount :value="order.products_tax_value" compact />
                     </span>
                     <span v-if="options.ns_pos_vat !== 'disabled'" class="font-semibold text-fontcolor shrink-0">
-                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: {{ nsPosAmount( order.tax_value ) }}</a>
+                        <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: <ns-pos-amount :value="order.tax_value" compact /></a>
                     </span>
-                    <span class="shrink-0 font-semibold text-fontcolor">{{ __( 'Sub' ) }}: {{ nsPosAmount( order.subtotal ) }}</span>
+                    <span class="shrink-0 font-semibold text-fontcolor">{{ __( 'Sub' ) }}: <ns-pos-amount :value="order.subtotal" compact /></span>
                     <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
-                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: {{ nsPosAmount( order.discount ) }}
+                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'"> ({{ order.discount_percentage }}%)</span>: <ns-pos-amount :value="order.discount" compact />
                     </a>
                     <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
-                        {{ __( 'Ship' ) }}: {{ nsPosAmount( order.shipping ) }}
+                        {{ __( 'Ship' ) }}: <ns-pos-amount :value="order.shipping" compact />
                     </a>
-                    <span class="shrink-0 text-xl font-bold text-success-secondary ml-auto">{{ __( 'Total' ) }}: {{ nsPosAmount( order.total ) }}</span>
+                    <span class="shrink-0 text-xl font-bold text-success-secondary ml-auto">{{ __( 'Total' ) }}: <ns-pos-amount :value="order.total" compact /></span>
                 </div>
                 <div class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
                     <template v-for="button of (new Array(4)).fill()" v-if="Object.keys( cartButtons ).length === 0"> 

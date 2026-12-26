@@ -39,9 +39,9 @@
                             <small class="text-xs text-fontcolor-soft" v-else>{{ __( 'No Group Assigned' ) }}</small>
                         </div>
                         <p class="flex items-center">
-                            <span v-if="customer.owed_amount > 0" class="text-error-primary">-{{ nsCurrency( customer.owed_amount ) }}</span>
+                            <span v-if="customer.owed_amount > 0" class="text-error-primary">-<ns-pos-amount :value="customer.owed_amount" /></span>
                             <span v-if="customer.owed_amount > 0">/</span>
-                            <span class="purchase-amount">{{ nsCurrency( customer.purchases_amount ) }}</span>
+                            <span class="purchase-amount"><ns-pos-amount :value="customer.purchases_amount" /></span>
                             <button @click="openCustomerHistory( customer, $event )" class="mx-2 rounded-full h-8 w-8 flex items-center justify-center border ns-inset-button info">
                                 <i class="las la-eye"></i>
                             </button>

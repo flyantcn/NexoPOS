@@ -4,27 +4,27 @@
             <div class="grid grid-cols-2 gap-2">
                 <div id="details" class="h-16 flex justify-between items-center text-white elevation-surface border info text-xl md:text-3xl p-2">
                     <span>{{ __( 'Total' ) }} : </span>
-                    <span>{{ nsCurrency( order.total ) }}</span>
+                    <span><ns-pos-amount :value="order.total" /></span>
                 </div>
                 <div id="discount" @click="toggleDiscount()" class="cursor-pointer h-16 flex justify-between items-center text-white elevation-surface error border text-xl md:text-3xl p-2">
                     <span>{{ __( 'Discount' ) }} : </span>
-                    <span>{{ nsCurrency( order.discount ) }}</span>
+                    <span><ns-pos-amount :value="order.discount" /></span>
                 </div>
                 <div id="paid" class="h-16 flex justify-between items-center text-white elevation-surface success border text-xl md:text-3xl p-2">
                     <span>{{ __( 'Paid' ) }} : </span>
-                    <span>{{ nsCurrency( order.tendered ) }}</span>
+                    <span><ns-pos-amount :value="order.tendered" /></span>
                 </div>
                 <div id="change" class="h-16 flex justify-between items-center text-white elevation-surface warning border text-xl md:text-3xl p-2">
                     <span>{{ __( 'Change' ) }} : </span>
-                    <span>{{ nsCurrency( order.change ) }}</span>
+                    <span><ns-pos-amount :value="order.change" /></span>
                 </div>
                 <div id="current-balance" class="col-span-2 h-16 flex justify-between items-center text-white elevation-surface border success text-xl md:text-3xl p-2">
                     <span>{{ __( 'Current Balance' ) }} : </span>
-                    <span>{{ nsCurrency( order.customer.account_amount ) }}</span>
+                    <span><ns-pos-amount :value="order.customer.account_amount" /></span>
                 </div>
                 <div id="screen" class="col-span-2 h-16 flex justify-between items-center text-white! elevation-surface border text-xl md:text-3xl p-2">
                     <span>{{ __( 'Screen' ) }} : </span>
-                    <span>{{ nsCurrency( screenValue ) }}</span>
+                    <span><ns-pos-amount :value="screenValue" /></span>
                 </div>
             </div>
         </div>
@@ -46,17 +46,17 @@
                         <div 
                             @click="increaseBy({ value : 100 })"
                             class="elevation-surface border hoverable text-2xl text-fontcolor h-16 flex items-center justify-center cursor-pointer">
-                            <span>{{ nsCurrency( 100 ) }}</span>
+                            <span><ns-pos-amount :value="100" /></span>
                         </div>
                         <div 
                             @click="increaseBy({ value : 500 })"
                             class="elevation-surface border hoverable text-2xl text-fontcolor h-16 flex items-center justify-center cursor-pointer">
-                            <span >{{ nsCurrency( 500 ) }}</span>
+                            <span ><ns-pos-amount :value="500" /></span>
                         </div>
                         <div 
                             @click="increaseBy({ value : 1000 })"
                             class="elevation-surface border hoverable text-2xl text-fontcolor h-16 flex items-center justify-center cursor-pointer">
-                            <span >{{ nsCurrency( 1000 ) }}</span>
+                            <span ><ns-pos-amount :value="1000" /></span>
                         </div>
                     </div>
                 </div>

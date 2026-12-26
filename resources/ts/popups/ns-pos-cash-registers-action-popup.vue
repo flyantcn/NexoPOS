@@ -9,11 +9,11 @@
                 <div>
                     <div v-if="register !== null" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
                         <span>{{ __( 'Balance' ) }} </span>
-                        <span>{{ nsCurrency( register.balance ) }}</span>
+                        <span><ns-pos-amount :value="register.balance" /></span>
                     </div>
                     <div class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
                         <span>{{ __( 'Input' ) }}</span>
-                        <span>{{ nsCurrency( amount ) }}</span>
+                        <span><ns-pos-amount :value="amount" /></span>
                     </div>
                 </div>
                 <div class="flex flex-col md:flex-row md:-mx-2">

@@ -30,6 +30,7 @@ import nsNumpadPlus         from  './ns-numpad-plus.vue';
 import nsNumpadPopup        from '~/popups/ns-numpad-popup.vue';
 import nsPOSLoadingPopup    from  '~/popups/ns-pos-loading-popup.vue';
 import nsPageTitle           from  './ns-page-title.vue';
+import nsPosAmount           from  './ns-pos-amount.vue';
 import nsPaginate           from  './ns-paginate.vue';
 import nsPromptPopup        from  '~/popups/ns-prompt-popup.vue';
 import nsSearch             from  './ns-search.vue';
@@ -93,6 +94,7 @@ export {
     nsConfirmPopup,
     nsPOSLoadingPopup,
     nsPageTitle,
+    nsPosAmount,
     nsFieldDescription,
     nsDefaultAccounting,
     nsAvatarImage,

@@ -6,6 +6,7 @@ use App\Events\CashRegisterHistoryAfterAllDeletedEvent;
 use App\Exceptions\NotAllowedException;
 use App\Models\Order;
 use App\Models\OrderPayment;
+use App\Models\PaymentType;
 use App\Models\Register;
 use App\Models\RegisterHistory;
 use App\Models\User;
@@ -313,10 +314,8 @@ class CashRegistersService
     }
 
     /**
-     * @todo For now we'll change the order change as cash
-     * we'll late add support for two more change methods
-     *
-     * @return void
+     * Record the order change using the cashier's selected change method
+     * (cash, WeChat or Alipay), falling back to the configured default.
      */
     public function saveOrderChange( Order $order )
     {
@@ -326,22 +325,36 @@ class CashRegistersService
             $register = Register::find( $order->register_id );
 
             if ( $register instanceof Register ) {
+                $changePaymentType = $this->resolveChangePaymentType( $order );
                 $registerHistory = RegisterHistory::where( 'order_id', $order->id )
                     ->where( 'action', RegisterHistory::ACTION_ORDER_CHANGE )
                     ->firstOrNew();
 
-                $registerHistory->payment_type_id = ns()->option->get( 'ns_pos_registers_default_change_payment_type' );
+                $registerHistory->payment_type_id = $changePaymentType?->id ?? ns()->option->get( 'ns_pos_registers_default_change_payment_type' );
                 $registerHistory->register_id = $register->id;
                 $registerHistory->order_id = $order->id;
                 $registerHistory->action = RegisterHistory::ACTION_ORDER_CHANGE;
                 $registerHistory->author_id = $order->author_id;
-                $registerHistory->description = __( 'Change on cash' );
+                $registerHistory->description = __( 'Change' ) . ': ' . ( $changePaymentType?->label ?? __( 'Cash' ) );
                 $registerHistory->balance_before = $register->balance;
                 $registerHistory->value = ns()->currency->define( $order->change )->toFloat();
                 $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $order->change )->toFloat();
                 $registerHistory->save();
             }
         }
+    }
+
+    private function resolveChangePaymentType( Order $order ): ?PaymentType
+    {
+        $allowed = [ 'cash-payment', 'wechat-payment', 'alipay-payment' ];
+        $selectedId = $order->change_payment_type ?? ns()->option->get( 'ns_pos_registers_default_change_payment_type' );
+        $paymentType = $selectedId ? PaymentType::find( $selectedId ) : null;
+
+        if ( $paymentType instanceof PaymentType && in_array( $paymentType->identifier, $allowed ) ) {
+            return $paymentType;
+        }
+
+        return PaymentType::where( 'identifier', 'cash-payment' )->first();
     }
 
     /**

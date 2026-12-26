@@ -131,7 +131,7 @@ test( 'customer and order type render as prominent pill buttons in the summary r
 
 test( 'summary amounts use local nsPosAmount with whole-number .00 stripped and bold Total', () => {
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
-    assert.equal( ( summary.match( /nsPosAmount\(/g ) || [] ).length, 7 );
+    assert.equal( ( summary.match( /<ns-pos-amount /g ) || [] ).length, 7 );
     assert.doesNotMatch( summary, /nsCurrency\(/ );
     assert.match( summary, /class="shrink-0 text-xl font-bold text-success-secondary ml-auto"/ );
     assert.equal( ( summary.match( /font-semibold text-fontcolor/g ) || [] ).length, 6 );
@@ -177,4 +177,26 @@ test( 'Orders button matches Hold and Void bottom button layout classes', () => 
 
 test( 'the POS shell no longer renders a toolbar above the cart', () => {
     assert.doesNotMatch( pos, /<ns-pos-product-entry-toolbar/ );
+} );
+
+test( 'POS currency uses a responsive gap component without touching global nsCurrency', () => {
+    const component = read( 'resources/ts/components/ns-pos-amount.vue' );
+    const registry  = read( 'resources/ts/components/components.ts' );
+    const currency  = read( 'resources/ts/filters/currency.ts' );
+
+    assert.match( component, /v-if="code" class="ns-pos-amount-code">\{\{ code \}\}/ );
+    assert.match( component, /class="ns-pos-amount-value">\{\{ amount \}\}/ );
+    assert.match( component, /gap:\s*clamp\(0\.25em,\s*0\.8vw,\s*0\.75em\)/ );
+    assert.match( registry, /import nsPosAmount\s+from\s+'\.\/ns-pos-amount\.vue'/ );
+    assert.match( currency, /return `\$\{ns\.currency\.ns_currency_position === 'before' \? currencySymbol : '' \}\$\{ newValue \}\$\{ns\.currency\.ns_currency_position === 'after' \? currencySymbol : '' \}`;/ );
+
+    for ( const path of [
+        'resources/ts/pages/dashboard/pos/ns-pos-cart.vue',
+        'resources/ts/pages/dashboard/pos/ns-pos-grid.vue',
+        'resources/ts/pages/dashboard/pos/payments/sample-payment.vue',
+        'resources/ts/popups/ns-pos-payment-popup.vue',
+        'resources/ts/popups/ns-pos-cash-registers-history-popup.vue',
+    ] ) {
+        assert.match( read( path ), /<ns-pos-amount :value=/ );
+    }
 } );

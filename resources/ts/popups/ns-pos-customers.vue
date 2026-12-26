@@ -44,7 +44,7 @@
                                         <div class="rounded-lg shadow w-full bg-transparent bg-gradient-to-br from-success-secondary to-green-700 p-2 flex flex-col text-white">
                                             <h3 class="font-medium text-lg">{{ __( 'Purchases' ) }}</h3>
                                             <div class="w-full flex justify-end">
-                                                <h2 class="font-bold">{{ nsCurrency( customer.purchases_amount ) }}</h2>
+                                                <h2 class="font-bold"><ns-pos-amount :value="customer.purchases_amount" /></h2>
                                             </div>
                                         </div>
                                     </div>
@@ -52,7 +52,7 @@
                                         <div class="rounded-lg shadow w-full bg-transparent bg-gradient-to-br from-error-secondary to-red-700 p-2 text-white">
                                             <h3 class="font-medium text-lg">{{ __( 'Owed' ) }}</h3>
                                             <div class="w-full flex justify-end">
-                                                <h2 class="font-bold">{{ nsCurrency( customer.owed_amount ) }}</h2>
+                                                <h2 class="font-bold"><ns-pos-amount :value="customer.owed_amount" /></h2>
                                             </div>
                                         </div>
                                     </div>
@@ -60,7 +60,7 @@
                                         <div class="rounded-lg shadow w-full bg-transparent bg-gradient-to-br from-blue-500 to-blue-700 p-2 text-white">
                                             <h3 class="font-medium text-lg">{{ __( 'Wallet Amount' ) }}</h3>
                                             <div class="w-full flex justify-end">
-                                                <h2 class="font-bold">{{ nsCurrency( customer.account_amount ) }}</h2>
+                                                <h2 class="font-bold"><ns-pos-amount :value="customer.account_amount" /></h2>
                                             </div>
                                         </div>
                                     </div>
@@ -68,7 +68,7 @@
                                         <div class="rounded-lg shadow w-full bg-transparent bg-gradient-to-br from-teal-500 to-teal-700 p-2 text-white">
                                             <h3 class="font-medium text-lg">{{ __( 'Credit Limit' ) }}</h3>
                                             <div class="w-full flex justify-end">
-                                                <h2 class="font-bold">{{ nsCurrency( customer.credit_limit_amount ) }}</h2>
+                                                <h2 class="font-bold"><ns-pos-amount :value="customer.credit_limit_amount" /></h2>
                                             </div>
                                         </div>
                                     </div>
@@ -103,7 +103,7 @@
                                                                         <h3 class="font-bold">{{ __( 'Code' ) }}: {{ order.code }}</h3>
                                                                         <div class="md:-mx-2 w-full flex flex-col md:flex-row">
                                                                             <div class="md:px-2 flex items-start w-full md:w-1/4">
-                                                                                <small>{{ __( 'Total' ) }}: {{ nsCurrency( order.total ) }}</small>
+                                                                                <small>{{ __( 'Total' ) }}: <ns-pos-amount :value="order.total" /></small>
                                                                             </div>
                                                                             <div class="md:px-2 flex items-start w-full md:w-1/4">
                                                                                 <small>{{ __( 'Status' ) }}: {{ order.human_status }}</small>
@@ -153,7 +153,7 @@
                                                                         <h3 class="font-bold">{{ __( 'Transaction' ) }}: {{ getWalletHistoryLabel( history.operation ) }}</h3>
                                                                         <div class="md:-mx-2 w-full flex flex-col md:flex-row">
                                                                             <div class="md:px-2 flex items-start w-full md:w-1/3">
-                                                                                <small>{{ __( 'Amount' ) }}: {{ nsCurrency( history.amount ) }}</small>
+                                                                                <small>{{ __( 'Amount' ) }}: <ns-pos-amount :value="history.amount" /></small>
                                                                             </div>
                                                                             <div class="md:px-2 flex items-start w-full md:w-1/3">
                                                                                 <small>{{ __( 'Date' ) }}: {{ history.created_at }}</small>
@@ -205,7 +205,7 @@
                                                                         ({{ coupon.coupon.discount_value }}%)
                                                                     </span>
                                                                     <span v-if="coupon.coupon.type === 'flat_discount'">
-                                                                        ({{ nsCurrency( coupon.coupon.discount_value ) }})
+                                                                        (<ns-pos-amount :value="coupon.coupon.discount_value" />)
                                                                     </span>
                                                                 </td>
                                                                 <td class="border p-2 text-right">

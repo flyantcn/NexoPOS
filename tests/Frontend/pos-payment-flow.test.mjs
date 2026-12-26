@@ -481,7 +481,7 @@ test( 'remaining due is clamped, paid-in-full is explicit, and zero-value paymen
     assert.equal( instance.visiblePayments[ 0 ].value, 50 );
     assert.match( popupSource, /v-for="cell of paymentMethodCells"/ );
     assert.match( popupSource, /\{\{ __\( 'Paid In Full' \) \}\}/ );
-    assert.match( popupSource, /\{\{ nsPosAmount\( displayedRemaining \) \}\}/ );
+    assert.match( popupSource, /<ns-pos-amount :value="displayedRemaining" compact \/>/ );
     assert.match( popupSource, /id="payment-list" v-if="combinedPayment"/ );
     instance.unmounted();
 } );
@@ -575,35 +575,64 @@ test( 'combined confirm adds splits step by step then finishes, single mode subm
     single.instance.unmounted();
 } );
 
-test( 'cash allows overpay with change while non-cash blocks exceeding remaining due', () => {
-    const cashOrder = { total: 50, tendered: 0, change: -50, payments: [] };
-    const cash = makePaymentPopup( cashOrder );
-    cash.instance.mounted();
-    cash.instance.backValue = '100';
-    assert.equal( cash.instance.displayedChange, 50 );
-    cash.instance.confirmAmount();
-    assert.equal( cashOrder.tendered, 100 );
-    assert.equal( cashOrder.change, 50 );
-    assert.equal( cash.getSubmitted(), 1 );
-    cash.instance.unmounted();
+test( 'every payment method allows overpay with change while the amount bar is hidden outside combined mode', () => {
+    assert.match( popupSource, /id="payment-amount-input" v-if="combinedPayment"/ );
+    assert.match( popupSource, /id="change-method-selector" v-if="displayedChange > 0"/ );
 
-    for ( const combined of [ false, true ] ) {
+    for ( const method of [
+        { identifier: 'cash-payment', label: 'Cash' },
+        { identifier: 'wechat-payment', label: 'WeChat' },
+        { identifier: 'alipay-payment', label: 'Alipay' },
+        { identifier: 'unionpay-payment', label: 'UnionPay' },
+    ] ) {
         const order = { total: 50, tendered: 0, change: -50, payments: [] };
-        const { instance, sandbox, getSubmitted } = makePaymentPopup( order, { combinedPayment: combined } );
+        const { instance, sandbox, getSubmitted } = makePaymentPopup( order );
         instance.mounted();
-        instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
-        instance.backValue = '60';
-        assert.equal( instance.overpayBlocked, ! combined );
+        instance.activePayment = method;
+        instance.backValue = '100';
+        assert.equal( instance.displayedChange, 50, `${method.identifier} previews change 50` );
         instance.confirmAmount();
-        assert.equal( order.payments.length, 0 );
-        assert.equal( getSubmitted(), 0 );
-        assert.equal( sandbox.lastError, 'Amount exceeds remaining due.' );
+        assert.equal( order.tendered, 100 );
+        assert.equal( order.change, 50 );
+        assert.equal( getSubmitted(), 1 );
+        assert.equal( sandbox.lastError, undefined );
         instance.unmounted();
     }
+
+    const combinedOrder = { total: 50, tendered: 0, change: -50, payments: [] };
+    const combined = makePaymentPopup( combinedOrder, { combinedPayment: true } );
+    combined.instance.mounted();
+    combined.instance.activePayment = { identifier: 'alipay-payment', label: 'Alipay' };
+    combined.instance.backValue = '60';
+    combined.instance.confirmAmount();
+    assert.equal( combinedOrder.payments.length, 1 );
+    assert.equal( combinedOrder.change, 10 );
+    assert.equal( combined.instance.displayedChange, 10 );
+    combined.instance.unmounted();
+} );
+
+test( 'change method selector offers cash, WeChat and Alipay and submits the selected type', () => {
+    assert.match( popupSource, /\{ id: 1, identifier: 'cash-payment', label: __\( 'Cash' \) \}/ );
+    assert.match( popupSource, /\{ id: 5, identifier: 'wechat-payment', label: __\( 'WeChat' \) \}/ );
+    assert.match( popupSource, /\{ id: 4, identifier: 'alipay-payment', label: __\( 'Alipay' \) \}/ );
+    assert.match( popupSource, /change_payment_type: this\.changeMethodId/ );
+
+    const zh = JSON.parse( readFileSync( 'lang/zh.json', 'utf8' ) );
+    assert.equal( zh[ 'Change Method' ], '找零方式' );
+    assert.equal( zh[ 'WeChat' ], '微信' );
+    assert.equal( zh[ 'Alipay' ], '支付宝' );
+
+    const order = { total: 9.99, tendered: 0, change: -9.99, payments: [] };
+    const { instance } = makePaymentPopup( order );
+    instance.mounted();
+    assert.deepEqual( JSON.parse( JSON.stringify( instance.changeMethods.map( m => m.identifier ) ) ), [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] );
+    assert.equal( instance.changeMethodId, 1 );
+    instance.changeMethodId = 5;
+    assert.equal( instance.selectedChangeMethod.identifier, 'wechat-payment' );
+    instance.unmounted();
 } );
 
 test( 'amount input keeps normal digits and a clear focus border without inverse highlight', () => {
-    assert.match( popupSource, /id="payment-amount-input" class="flex justify-between items-center border-2 border-success-secondary rounded p-1\.5 text-lg select-none"/ );
     assert.doesNotMatch( popupSource, /id="payment-numpad"[\s\S]*?ns-numpad-key/ );
     assert.match( popupSource, /select-none text-fontcolor text-xl border border-pos-button-edge rounded hover:bg-success-primary\/10/ );
 } );
@@ -627,7 +656,7 @@ test( 'summary removes duplicate rows and shows remaining or change exclusively'
     instance.backValue = '60';
     assert.equal( instance.displayedTendered, 60 );
     assert.equal( instance.displayedRemaining, 0 );
-    assert.equal( instance.displayedChange, 0 );
+    assert.equal( instance.displayedChange, 10 );
 
     instance.backValue = '100';
     instance.activePayment = { identifier: 'cash-payment', label: 'Cash' };

@@ -4,23 +4,23 @@
             <div class="grid grid-cols-2 gap-2">
                 <div id="details" class="h-16 flex justify-between items-center border elevation-surface info text-xl md:text-3xl p-2">
                     <span>{{ __( 'Total' ) }} : </span>
-                    <span>{{ nsCurrency( order.total ) }}</span>
+                    <span><ns-pos-amount :value="order.total" /></span>
                 </div>
                 <div id="discount" @click="toggleDiscount()" class="cursor-pointer h-16 flex justify-between items-center border elevation-surface error text-xl md:text-3xl p-2">
                     <span>{{ __( 'Discount' ) }} : </span>
-                    <span>{{ nsCurrency( order.discount ) }}</span>
+                    <span><ns-pos-amount :value="order.discount" /></span>
                 </div>
                 <div id="paid" class="h-16 flex justify-between items-center border elevation-surface success text-xl md:text-3xl p-2">
                     <span>{{ __( 'Paid' ) }} : </span>
-                    <span>{{ nsCurrency( order.tendered ) }}</span>
+                    <span><ns-pos-amount :value="order.tendered" /></span>
                 </div>
                 <div id="change" class="h-16 flex justify-between items-center border elevation-surface warning text-xl md:text-3xl p-2">
                     <span>{{ __( 'Change' ) }} : </span>
-                    <span>{{ nsCurrency( order.change ) }}</span>
+                    <span><ns-pos-amount :value="order.change" /></span>
                 </div>
                 <div id="change" class="col-span-2 h-16 flex justify-between items-center elevation-surface border text-xl md:text-3xl p-2">
                     <span>{{ __( 'Screen' ) }} : </span>
-                    <span>{{ nsCurrency( backValue / number ) }}</span>
+                    <span><ns-pos-amount :value="backValue / number" /></span>
                 </div>
             </div>
         </div>
@@ -50,7 +50,7 @@
                             v-for="(amount, index) of amountShortcuts" :key="index"
                             @click="increaseBy({ value : amount })"
                             class="ns-numpad-key text-2xl border h-16 flex items-center justify-center cursor-pointer">
-                            <span>{{ nsCurrency( amount ) }}</span>
+                            <span><ns-pos-amount :value="amount" /></span>
                         </div>
                     </div>
                 </div>

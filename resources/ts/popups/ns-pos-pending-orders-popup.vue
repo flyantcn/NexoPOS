@@ -83,7 +83,7 @@
                                         <i class="las la-percent"></i> {{ __( 'Edit Discount' ) }}
                                     </button>
                                 </div>
-                                <p class="text-xs text-font">{{ __( 'Type' ) }}: {{ selectedOrder.discount_type || 'none' }} | {{ __( 'Value' ) }}: {{ nsCurrency( selectedOrder.discount ) }}</p>
+                                <p class="text-xs text-font">{{ __( 'Type' ) }}: {{ selectedOrder.discount_type || 'none' }} | {{ __( 'Value' ) }}: <ns-pos-amount :value="selectedOrder.discount" /></p>
                                 <div v-if="discountEditor" class="flex flex-wrap gap-2 mt-2">
                                     <select v-model="discountType" class="p-1 border outline-hidden">
                                         <option value="none">{{ __( 'None' ) }}</option>
@@ -108,8 +108,8 @@
                                     <tr v-for="product of selectedOrder.products" :key="product.id" class="border-b text-fontcolor">
                                         <td class="p-1">{{ product.name }}</td>
                                         <td class="text-right p-1">{{ product.quantity }}</td>
-                                        <td class="text-right p-1">{{ nsCurrency( product.unit_price ) }}</td>
-                                        <td class="text-right p-1">{{ nsCurrency( product.total_price ) }}</td>
+                                        <td class="text-right p-1"><ns-pos-amount :value="product.unit_price" /></td>
+                                        <td class="text-right p-1"><ns-pos-amount :value="product.total_price" /></td>
                                     </tr>
                                     <tr v-if="! selectedOrder.products || selectedOrder.products.length === 0">
                                         <td colspan="4" class="p-2 text-center text-font">{{ __( 'No products on this order.' ) }}</td>
@@ -131,7 +131,7 @@
                                     <ul v-else class="max-h-32 overflow-y-auto">
                                         <li v-for="product of productResults" :key="product.id" @click="chooseProduct( product )" class="cursor-pointer p-1 border-b text-fontcolor">
                                             {{ product.name }}
-                                            <small class="text-xs text-font" v-if="product.unit_quantities && product.unit_quantities.length">{{ nsCurrency( product.unit_quantities[0].sale_price_edit || product.unit_quantities[0].sale_price ) }}</small>
+                                            <small class="text-xs text-font" v-if="product.unit_quantities && product.unit_quantities.length"><ns-pos-amount :value="product.unit_quantities[0].sale_price_edit || product.unit_quantities[0].sale_price" /></small>
                                         </li>
                                         <li v-if="productResults.length === 0" class="p-2 text-center text-font">{{ __( 'No product found.' ) }}</li>
                                     </ul>
@@ -151,7 +151,7 @@
                                     <tbody>
                                         <tr v-for="payment of selectedOrder.payments" :key="payment.id" class="border-b text-fontcolor">
                                             <td class="p-1">{{ getPaymentLabel( payment ) }}</td>
-                                            <td class="p-1 text-right">{{ nsCurrency( payment.value ) }}</td>
+                                            <td class="p-1 text-right"><ns-pos-amount :value="payment.value" /></td>
                                         </tr>
                                         <tr v-if="! selectedOrder.payments || selectedOrder.payments.length === 0">
                                             <td colspan="2" class="p-1 text-center text-font">{{ __( 'No Payment added.' ) }}</td>
@@ -160,11 +160,11 @@
                                 </table>
                             </div>
                             <div id="pending-order-totals" class="border-t pt-2 text-sm text-font">
-                                <div class="flex justify-between"><span>{{ __( 'Subtotal' ) }}</span><span>{{ nsCurrency( selectedOrder.subtotal ) }}</span></div>
-                                <div class="flex justify-between"><span>{{ __( 'Discount' ) }}</span><span>- {{ nsCurrency( selectedOrder.discount ) }}</span></div>
-                                <div class="flex justify-between font-bold text-fontcolor"><span>{{ __( 'Total' ) }}</span><span>{{ nsCurrency( selectedOrder.total ) }}</span></div>
-                                <div class="flex justify-between"><span>{{ __( 'Tendered' ) }}</span><span>{{ nsCurrency( selectedOrder.tendered ) }}</span></div>
-                                <div class="flex justify-between"><span>{{ __( 'Remaining' ) }}</span><span>{{ nsCurrency( selectedOrder.total - selectedOrder.tendered > 0 ? selectedOrder.total - selectedOrder.tendered : 0 ) }}</span></div>
+                                <div class="flex justify-between"><span>{{ __( 'Subtotal' ) }}</span><span><ns-pos-amount :value="selectedOrder.subtotal" /></span></div>
+                                <div class="flex justify-between"><span>{{ __( 'Discount' ) }}</span><span>- <ns-pos-amount :value="selectedOrder.discount" /></span></div>
+                                <div class="flex justify-between font-bold text-fontcolor"><span>{{ __( 'Total' ) }}</span><span><ns-pos-amount :value="selectedOrder.total" /></span></div>
+                                <div class="flex justify-between"><span>{{ __( 'Tendered' ) }}</span><span><ns-pos-amount :value="selectedOrder.tendered" /></span></div>
+                                <div class="flex justify-between"><span>{{ __( 'Remaining' ) }}</span><span><ns-pos-amount :value="selectedOrder.total - selectedOrder.tendered > 0 ? selectedOrder.total - selectedOrder.tendered : 0" /></span></div>
                             </div>
                         </template>
                     </div>

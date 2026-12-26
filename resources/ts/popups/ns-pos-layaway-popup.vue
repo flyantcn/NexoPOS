@@ -9,7 +9,7 @@
         <div v-if="order" class="p-2 flex-auto flex flex-col relative overflow-y-auto">
             <div class="p-2 rounded elevation-surface info mb-2 text-center text-xl font-bold flex justify-between">
                 <span>{{ __( 'Minimum Payment' ) }}</span>
-                <span>{{ nsCurrency( expectedPayment ) }}</span>
+                <span><ns-pos-amount :value="expectedPayment" /></span>
             </div>
             <div>
                 <ns-field v-for="( field, index ) of fields" :field="field" :key="index"></ns-field>
@@ -19,9 +19,9 @@
                     <h3 class="text-2xl flex justify-between py-2 text-font">
                         <span>{{ __( 'Instalments & Payments' ) }}</span>
                         <p>
-                            <span class="text-sm">({{ nsCurrency( totalPayments ) }})</span>
+                            <span class="text-sm">(<ns-pos-amount :value="totalPayments" />)</span>
                             <span>
-                            {{ nsCurrency( total ) }}
+                            <ns-pos-amount :value="total" />
                             </span>
                         </p>
                     </h3>

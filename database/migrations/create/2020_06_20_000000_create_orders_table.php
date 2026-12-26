@@ -54,6 +54,7 @@ return new class extends Migration
                 $table->integer( 'author_id' );
                 $table->string( 'uuid' )->nullable();
                 $table->integer( 'register_id' )->nullable();
+                $table->integer( 'change_payment_type' )->nullable();
                 $table->text( 'voidance_reason' )->nullable();
                 $table->integer( 'driver_id' )->nullable();
                 $table->timestamps();

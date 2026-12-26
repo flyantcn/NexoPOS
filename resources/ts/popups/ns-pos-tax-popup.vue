@@ -20,7 +20,7 @@
                     <div class="p-2" v-if="order">
                         <div v-for="tax of order.taxes" :key="tax.id" class="mb-2 border shadow p-2 w-full flex justify-between items-center elevation-surface">
                             <span>{{ tax.name }}</span>
-                            <span>{{ nsCurrency( tax.tax_value ) }}</span>
+                            <span><ns-pos-amount :value="tax.tax_value" /></span>
                         </div>
                         <div class="p-2 text-center text-font" v-if="order.taxes.length === 0">{{ __( 'No tax is active' ) }}</div>
                     </div>
@@ -29,7 +29,7 @@
                     <div class="p-2" v-if="order">
                         <div class="border shadow p-2 w-full flex justify-between items-center elevation-surface">
                             <span>{{ __( 'Product Taxes' ) }}</span>
-                            <span>{{ nsCurrency( order.products_tax_value )  }}</span>
+                            <span><ns-pos-amount :value="order.products_tax_value" /></span>
                         </div>
                     </div>
                 </ns-tabs-item>

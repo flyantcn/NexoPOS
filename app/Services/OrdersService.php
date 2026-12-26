@@ -1690,6 +1690,7 @@ class OrdersService
         $order->final_payment_date = isset( $fields['final_payment_date' ] ) ? Carbon::parse( $fields['final_payment_date' ] )->format( 'Y-m-d h:m:s' ) : null; // when the order is not saved as laid away
         $order->total_instalments = $fields[ 'total_instalments' ] ?? 0;
         $order->register_id = $fields[ 'register_id' ] ?? null;
+        $order->change_payment_type = $fields[ 'change_payment_type' ] ?? null;
         $order->note = $fields[ 'note'] ?? null;
         $order->note_visibility = $fields[ 'note_visibility' ] ?? null;
         $order->updated_at = isset( $fields[ 'updated_at' ] ) ? Carbon::parse( $fields[ 'updated_at' ] )->format( 'Y-m-d h:m:s' ) : ns()->date->getNow()->toDateTimeString();
