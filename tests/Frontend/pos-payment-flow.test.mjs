@@ -810,3 +810,30 @@ test( 'POS.header keeps conditional nsPosShiftButton in the Menu dropdown group'
     assert.match( posRootSource, /extraButtons\(\)[\s\S]*?\.filter\( key => ! defaults\.includes\( key \) \)/ );
     assert.match( posInitSource, /updateCart\(current, update\)[\s\S]*?return this\.refreshCart\(\);/ );
 } );
+
+test( 'payment popup keeps pending decimal point visible in single and combined amount displays', () => {
+    assert.match( popupSource, /<ns-pos-amount :value="displayedTendered" :raw="displayedTenderedRaw" compact \/>/ );
+    assert.match( popupSource, /<ns-pos-amount :value="enteredAmount" :raw="rawBackValue" compact \/>/ );
+
+    const order = { total: 50, tendered: 0, change: -50, payments: [] };
+    const { instance } = makePaymentPopup( order );
+    instance.mounted();
+    instance.backValue = '12';
+    instance.allSelected = false;
+    instance.inputValue({ identifier: 'decimal' });
+    assert.equal( instance.backValue, '12.' );
+    assert.equal( instance.enteredAmount, 12 );
+    assert.equal( instance.rawBackValue, '12.' );
+    assert.equal( instance.displayedTenderedRaw, '12.' );
+    instance.inputValue({ value: 5 });
+    assert.equal( instance.backValue, '12.5' );
+    assert.equal( instance.displayedTenderedRaw, '12.5' );
+    instance.unmounted();
+
+    const combined = makePaymentPopup( { ...order }, { combinedPayment: true } );
+    combined.instance.mounted();
+    combined.instance.backValue = '12.';
+    assert.equal( combined.instance.rawBackValue, '12.' );
+    assert.equal( combined.instance.displayedTenderedRaw, null );
+    combined.instance.unmounted();
+} );

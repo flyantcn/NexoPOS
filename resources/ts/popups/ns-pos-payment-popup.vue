@@ -87,6 +87,15 @@ export default {
         selectedPaymentLabel() {
             return this.activePayment?.label || '';
         },
+        decimalSeparator() {
+            return ns.currency?.ns_currency_decimal_separator || '.';
+        },
+        rawBackValue() {
+            return String( this.backValue || '0' ).replace( '.', this.decimalSeparator );
+        },
+        displayedTenderedRaw() {
+            return this.combinedPayment ? null : this.rawBackValue;
+        },
         displayedTendered() {
             return this.combinedPayment ? ( Number( this.order?.tendered ) || 0 ) : this.enteredAmount;
         },
@@ -256,6 +265,7 @@ export default {
         this.settingsSubscription.unsubscribe();
 
         nsHotPress.destroy( 'payment-numpad-keys' );
+        nsHotPress.destroy( 'payment-numpad-decimal' );
         nsHotPress.destroy( 'payment-numpad-backspace' );
         nsHotPress.destroy( 'payment-numpad-enter' );
         nsHooks.removeAction( 'ns-pos-payment-submit-settled', 'ns-pos-payment-submit-guard' );
@@ -287,6 +297,11 @@ export default {
                 .create( 'payment-numpad-keys' )
                 .whenVisible([ '.is-popup' ])
                 .whenPressed( numbers, ( event, value ) => this.inputValue({ value }) );
+
+            nsHotPress
+                .create( 'payment-numpad-decimal' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( [ '.', ',' ], () => this.inputValue({ identifier: 'decimal' }) );
 
             nsHotPress
                 .create( 'payment-numpad-backspace' )
@@ -841,7 +856,7 @@ export default {
                         </div>
                         <div class="text-xl font-bold">
                             <span v-if="selectedPaymentLabel" class="text-base font-semibold mr-1">{{ selectedPaymentLabel }}</span>
-                            <ns-pos-amount :value="displayedTendered" compact />
+                            <ns-pos-amount :value="displayedTendered" :raw="displayedTenderedRaw" compact />
                         </div>
                     </div>
                     <div id="payment-status-display" class="border border-box-edge rounded p-1.5 elevation-surface" :class="displayedRemaining === 0 ? 'border-success-secondary' : ''">
@@ -928,7 +943,7 @@ export default {
                 </div>
                 <div id="payment-amount-input" v-if="combinedPayment" class="flex justify-between items-center border-2 border-success-secondary rounded p-1.5 text-lg select-none">
                     <span>{{ __( 'Amount' ) }}</span>
-                    <span class="font-bold text-fontcolor"><ns-pos-amount :value="enteredAmount" compact /></span>
+                    <span class="font-bold text-fontcolor"><ns-pos-amount :value="enteredAmount" :raw="rawBackValue" compact /></span>
                 </div>
                 <div class="flex items-center justify-between text-xs text-font">
                     <span id="payment-action-hint">{{ paymentActionHint }}</span>
