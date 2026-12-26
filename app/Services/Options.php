@@ -43,6 +43,7 @@ class Options
             'ns_pos_order_types' => [ 'takeaway', 'delivery' ],
             'ns_pos_default_order_type' => 'takeaway',
             'ns_pos_registers_default_change_payment_type' => PaymentType::where( 'identifier', 'cash-payment' )->first()?->id ?? 1,
+            'ns_pos_registers_cash_accounts' => [],
         ];
 
         $options = array_merge( $defaultOptions, $options );

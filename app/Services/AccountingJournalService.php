@@ -545,9 +545,85 @@ class AccountingJournalService
     }
 
     /**
+     * Post a balanced account movement for cash register actions (order change,
+     * register cashing/cashout) so the selected account's ledger balance changes.
+     */
+    public function postRegisterAccountMovement(
+        string $event,
+        string $sourceType,
+        string|int $sourceId,
+        string $name,
+        TransactionAccount $account,
+        float $amount,
+        string $effect,
+        ?int $authorId = null,
+        ?string $triggerDate = null,
+        array $sourceColumns = [],
+    ): ?AccountingJournal {
+        if ( $amount <= 0 ) {
+            return null;
+        }
+
+        $existing = AccountingJournal::query()
+            ->where( 'source_type', $sourceType )
+            ->where( 'source_id', (string) $sourceId )
+            ->where( 'event', $event )
+            ->first();
+
+        if ( $existing instanceof AccountingJournal ) {
+            return $existing;
+        }
+
+        $counterAccount = TransactionAccount::query()
+            ->where( 'system_identifier', 'payment_clearing' )
+            ->where( 'id', '!=', $account->id )
+            ->first() ?? TransactionAccount::query()
+            ->where( 'id', '!=', $account->id )
+            ->orderBy( 'id' )
+            ->first();
+
+        if ( ! $counterAccount instanceof TransactionAccount ) {
+            return null;
+        }
+
+        $authorId       =   $authorId ?? $this->validAuthorId();
+        $triggerDate    =   $triggerDate ?? ns()->date->toDateTimeString();
+
+        return DB::transaction( function () use ( $event, $sourceType, $sourceId, $name, $account, $counterAccount, $amount, $effect, $authorId, $triggerDate, $sourceColumns ) {
+            $journal = AccountingJournal::query()->create([
+                'source_type' => $sourceType,
+                'source_id' => (string) $sourceId,
+                'event' => $event,
+                'rule_id' => null,
+                'name' => $name,
+                'status' => AccountingJournal::STATUS_POSTED,
+                'author_id' => $authorId,
+                'posted_at' => $triggerDate,
+            ]);
+
+            foreach ( [ [ $account, $effect ], [ $counterAccount, $this->invertEffect( $effect ) ] ] as [ $entryAccount, $entryEffect ] ) {
+                TransactionHistory::query()->create( array_merge([
+                    'journal_id' => $journal->id,
+                    'rule_id' => null,
+                    'operation' => $this->catalog->operation( $entryAccount->category_identifier, $entryEffect ),
+                    'transaction_account_id' => $entryAccount->id,
+                    'name' => $name,
+                    'type' => Transaction::TYPE_INDIRECT,
+                    'status' => TransactionHistory::STATUS_ACTIVE,
+                    'value' => $amount,
+                    'trigger_date' => $triggerDate,
+                    'author_id' => $authorId,
+                ], $sourceColumns ) );
+            }
+
+            return $journal;
+        }, attempts: 3 );
+    }
+
+    /**
      * @return array{TransactionAccount, string}
      */
-    private function paymentMapping( string $identifier ): array
+    public function paymentMapping( string $identifier ): array
     {
         $paymentType = PaymentType::query()->where( 'identifier', $identifier )->first();
 
@@ -576,7 +652,7 @@ class AccountingJournalService
         return (int) ( ns()->getValidAuthor() ?: 1 );
     }
 
-    private function invertEffect( string $effect ): string
+    public function invertEffect( string $effect ): string
     {
         return $effect === 'increase' ? 'decrease' : 'increase';
     }

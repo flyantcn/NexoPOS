@@ -88,19 +88,19 @@ export default {
             return this.activePayment?.label || '';
         },
         displayedTendered() {
-            const paid   =   Number( this.order?.tendered ) || 0;
-            return this.combinedPayment ? paid : paid + this.enteredAmount;
+            return this.combinedPayment ? ( Number( this.order?.tendered ) || 0 ) : this.enteredAmount;
         },
         displayedRemaining() {
-            return Math.max( ( Number( this.order?.total ) || 0 ) - this.displayedTendered, 0 );
+            const due   =   this.combinedPayment ? ( Number( this.order?.total ) || 0 ) : this.remainingAmount;
+            return Math.max( due - this.displayedTendered, 0 );
         },
         displayedChange() {
             if ( this.order && Number( this.order.change ) > 0 ) {
                 return Number( this.order.change );
             }
 
-            if ( ! this.combinedPayment && this.displayedTendered > ( Number( this.order?.total ) || 0 ) ) {
-                return this.displayedTendered - ( Number( this.order?.total ) || 0 );
+            if ( ! this.combinedPayment && this.enteredAmount > this.remainingAmount ) {
+                return this.enteredAmount - this.remainingAmount;
             }
 
             return 0;
@@ -267,7 +267,15 @@ export default {
         nsCurrency,
 
         nsPosAmount( value ) {
-            return nsCurrency( value ).replace( /[.,]00(?![0-9])/, '' );
+            const decimal   =   ns.currency.ns_currency_decimal_separator || '.';
+            const parts     =   nsCurrency( value ).split( decimal );
+
+            if ( parts.length === 2 ) {
+                const fraction  =   parts[ 1 ].replace( /0+$/, '' );
+                return fraction.length > 0 ? `${parts[ 0 ]}${decimal}${fraction}` : parts[ 0 ];
+            }
+
+            return parts[ 0 ];
         },
 
         resolveIfQueued,
@@ -541,7 +549,7 @@ export default {
                 this.allSelected    =   false;
             } else if ( key.identifier === 'decimal' ) {
                 if ( this.precision > 0 && ! this.decimalMode ) {
-                    this.backValue  =   `${this.backValue === '0' ? '0' : this.backValue}.`;
+                    this.backValue  =   this.allSelected ? '0.' : `${this.backValue === '0' ? '0' : this.backValue}.`;
                     this.decimalMode    =   true;
                     this.allSelected    =   false;
                 }
@@ -817,7 +825,8 @@ export default {
                 <div id="payment-amount-area" class="flex flex-wrap items-center justify-between gap-2 border border-box-edge rounded p-2 elevation-surface">
                     <div>
                         <div class="text-xs text-font">{{ __( 'Total Due' ) }}</div>
-                        <div class="text-3xl font-bold text-success-secondary"><ns-pos-amount :value="order.total" compact /></div>
+                        <div class="text-3xl font-bold text-success-secondary"><ns-pos-amount :value="remainingAmount" compact /></div>
+                        <div v-if="order.tendered > 0" class="text-xs text-font">{{ __( 'Total' ) }}: <ns-pos-amount :value="order.total" compact /></div>
                     </div>
                     <div class="flex flex-wrap gap-1.5">
                         <ns-button type="info" @click="openCoupons()"><i class="las la-tags"></i> {{ __( 'Coupon Code' ) }}</ns-button>
@@ -825,8 +834,11 @@ export default {
                     </div>
                 </div>
                 <div id="payment-summary-area" class="grid gap-1.5" :class="combinedPayment ? 'grid-cols-1' : 'grid-cols-2'">
-                    <div id="payment-received-display" v-if="! combinedPayment" class="border border-box-edge rounded p-1.5 elevation-surface">
-                        <div class="text-xs text-font">{{ __( 'Received' ) }}</div>
+                    <div id="payment-received-display" v-if="! combinedPayment" class="border rounded p-1.5 elevation-surface" :class="allSelected ? 'border-2 border-success-secondary bg-success-primary/10' : 'border-box-edge'">
+                        <div class="text-xs text-font flex items-center justify-between">
+                            <span>{{ __( 'Received' ) }}</span>
+                            <span v-if="allSelected" class="text-success-tertiary font-semibold">{{ __( 'Selected' ) }}</span>
+                        </div>
                         <div class="text-xl font-bold">
                             <span v-if="selectedPaymentLabel" class="text-base font-semibold mr-1">{{ selectedPaymentLabel }}</span>
                             <ns-pos-amount :value="displayedTendered" compact />

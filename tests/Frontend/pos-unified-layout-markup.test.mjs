@@ -129,7 +129,7 @@ test( 'customer and order type render as prominent pill buttons in the summary r
     assert.doesNotMatch( summary, /max-w-32/ );
 } );
 
-test( 'summary amounts use local nsPosAmount with whole-number .00 stripped and bold Total', () => {
+test( 'summary amounts use local nsPosAmount with trailing zeros stripped and bold Total', () => {
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
     assert.equal( ( summary.match( /<ns-pos-amount /g ) || [] ).length, 7 );
     assert.doesNotMatch( summary, /nsCurrency\(/ );
@@ -141,12 +141,14 @@ test( 'summary amounts use local nsPosAmount with whole-number .00 stripped and 
     assert.notEqual( start, -1 );
     assert.notEqual( end, -1 );
     const body = cart.slice( start + 'nsPosAmount( value ) {'.length, end ).trim().replace( /\n        \},?$/, '' );
-    const nsPosAmount = new Function( 'value', 'nsCurrency', body );
+    const ns = { currency: { ns_currency_decimal_separator: '.' } };
+    const nsPosAmount = new Function( 'value', 'nsCurrency', 'ns', body );
     const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
-    assert.equal( nsPosAmount( 12, format ), 'CNY12' );
-    assert.equal( nsPosAmount( 12.5, format ), 'CNY12.50' );
-    assert.equal( nsPosAmount( 12.55, format ), 'CNY12.55' );
-    assert.equal( nsPosAmount( 1000, format ), 'CNY1,000' );
+    assert.equal( nsPosAmount( 12, format, ns ), 'CNY12' );
+    assert.equal( nsPosAmount( 12.5, format, ns ), 'CNY12.5' );
+    assert.equal( nsPosAmount( 12.50, format, ns ), 'CNY12.5' );
+    assert.equal( nsPosAmount( 12.55, format, ns ), 'CNY12.55' );
+    assert.equal( nsPosAmount( 1000, format, ns ), 'CNY1,000' );
     assert.doesNotMatch( cart, /nsCurrency\s*=\s*\( value/ );
     assert.match( cart, /import \{ nsCurrency \} from '~\/filters\/currency'/ );
 } );
@@ -189,6 +191,17 @@ test( 'POS currency uses a responsive gap component without touching global nsCu
     assert.match( component, /gap:\s*clamp\(0\.25em,\s*0\.8vw,\s*0\.75em\)/ );
     assert.match( registry, /import nsPosAmount\s+from\s+'\.\/ns-pos-amount\.vue'/ );
     assert.match( currency, /return `\$\{ns\.currency\.ns_currency_position === 'before' \? currencySymbol : '' \}\$\{ newValue \}\$\{ns\.currency\.ns_currency_position === 'after' \? currencySymbol : '' \}`;/ );
+
+    const formattedStart = component.indexOf( 'formatted() {' );
+    const formattedEnd = component.indexOf( '\n        code() {', formattedStart );
+    const formattedBody = component.slice( formattedStart + 'formatted() {'.length, formattedEnd ).trim().replace( /\n        \},?$/, '' );
+    const ns = { currency: { ns_currency_decimal_separator: '.' } };
+    const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
+    const formatted = new Function( 'value', 'nsCurrency', 'ns', `return (function() { ${formattedBody} }).call({ value });` );
+    assert.equal( formatted( 10, format, ns ), 'CNY10' );
+    assert.equal( formatted( 10.5, format, ns ), 'CNY10.5' );
+    assert.equal( formatted( 10.50, format, ns ), 'CNY10.5' );
+    assert.equal( formatted( 10.56, format, ns ), 'CNY10.56' );
 
     for ( const path of [
         'resources/ts/pages/dashboard/pos/ns-pos-cart.vue',

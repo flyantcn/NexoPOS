@@ -24,8 +24,16 @@ export default {
             return typeof ns !== 'undefined' ? ns.currency?.ns_currency_position : null;
         },
         formatted() {
-            const text    =   nsCurrency( this.value );
-            return this.compact ? text.replace( /[.,]00(?![0-9])/, '' ) : text;
+            const text      =   nsCurrency( this.value );
+            const decimal   =   ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
+            const parts     =   text.split( decimal );
+
+            if ( parts.length === 2 ) {
+                const fraction  =   parts[ 1 ].replace( /0+$/, '' );
+                return fraction.length > 0 ? `${parts[ 0 ]}${decimal}${fraction}` : parts[ 0 ];
+            }
+
+            return text;
         },
         code() {
             if ( this.currencyPosition === 'after' ) {

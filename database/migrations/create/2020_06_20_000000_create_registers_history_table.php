@@ -23,6 +23,7 @@ return new class extends Migration
                 $table->integer( 'register_id' );
                 $table->integer( 'payment_id' )->nullable();
                 $table->integer( 'payment_type_id' )->default( 0 );
+                $table->integer( 'account_id' )->nullable();
                 $table->integer( 'order_id' )->nullable();
                 $table->string( 'action' );
                 $table->integer( 'author_id' );

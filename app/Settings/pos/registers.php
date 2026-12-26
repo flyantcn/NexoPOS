@@ -3,6 +3,7 @@
 use App\Classes\FormInput;
 use App\Crud\PaymentTypeCrud;
 use App\Models\PaymentType;
+use App\Models\TransactionAccount;
 use App\Services\Helper;
 
 $cashRegisters = [
@@ -41,6 +42,21 @@ if ( ns()->option->get( 'ns_pos_registers_enabled' ) === 'yes' ) {
         validation: 'required',
         value: ns()->option->get( 'ns_pos_registers_default_change_payment_type' ),
         options: Helper::toJsOptions( PaymentType::get( [ 'id', 'label' ] ), [ 'id', 'label' ] )
+    );
+
+    $cashRegisters[] = FormInput::multiselect(
+        label: __( 'Cash Accounts' ),
+        name: 'ns_pos_registers_cash_accounts',
+        description: __( 'Select the accounts available for cash in and cash out during register handover. Defaults to Cash and Bank when none is selected.' ),
+        value: ns()->option->get( 'ns_pos_registers_cash_accounts', [] ),
+        options: Helper::toJsOptions(
+            TransactionAccount::query()
+                ->where( 'category_identifier', 'assets' )
+                ->where( 'system_identifier', '!=', 'payment_clearing' )
+                ->orderBy( 'id' )
+                ->get(),
+            [ 'id', 'name' ]
+        )
     );
 }
 

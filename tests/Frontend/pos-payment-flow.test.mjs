@@ -775,6 +775,32 @@ test( 'persisted payment cells are not editable', () => {
     instance.unmounted();
 } );
 
+test( 'payment dialog defaults actual remaining due as selected received amount and numpad replaces it', () => {
+    assert.match( popupSource, /<ns-pos-amount :value="remainingAmount" compact \/>/ );
+    assert.match( popupSource, /v-if="allSelected" class="text-success-tertiary font-semibold">{{ __\( 'Selected' \) }}/ );
+
+    const order = { total: 50, tendered: 20, change: -30, payments: [ { identifier: 'cash-payment', value: 20 } ] };
+    const { instance } = makePaymentPopup( order );
+    instance.mounted();
+    assert.equal( instance.remainingAmount, 30 );
+    assert.equal( instance.backValue, '30' );
+    assert.equal( instance.allSelected, true );
+    assert.equal( instance.displayedTendered, 30 );
+    assert.equal( instance.displayedRemaining, 0 );
+
+    instance.inputValue({ value: 7 });
+    assert.equal( instance.backValue, '7' );
+    assert.equal( instance.allSelected, false );
+    assert.equal( instance.displayedRemaining, 23 );
+
+    instance.allSelected = true;
+    instance.decimalMode = false;
+    instance.inputValue({ identifier: 'decimal' });
+    assert.equal( instance.backValue, '0.' );
+    assert.equal( instance.allSelected, false );
+    instance.unmounted();
+} );
+
 test( 'POS.header keeps conditional nsPosShiftButton in the Menu dropdown group', () => {
     assert.match( posInitSource, /if \(this\.options\.getValue\(\)\.ns_pos_registers_enabled === 'yes'\)[\s\S]*?data\.buttons\['nsPosShiftButton'\] = nsPosShiftButton;[\s\S]*?data\.defaultButtonKeys\.push\('nsPosShiftButton'\);/ );
     assert.doesNotMatch( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );

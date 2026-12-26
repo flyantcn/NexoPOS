@@ -9,6 +9,7 @@ use App\Models\OrderPayment;
 use App\Models\PaymentType;
 use App\Models\Register;
 use App\Models\RegisterHistory;
+use App\Models\TransactionAccount;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -16,6 +17,12 @@ use Illuminate\Support\Facades\DB;
 
 class CashRegistersService
 {
+    const EVENT_ORDER_CHANGE = 'register_order_change';
+
+    const EVENT_CASH_IN = 'register_cash_in';
+
+    const EVENT_CASH_OUT = 'register_cash_out';
+
     public function openRegister( Register $register, $amount, $description )
     {
         if ( $register->status !== Register::STATUS_CLOSED ) {
@@ -94,7 +101,7 @@ class CashRegistersService
         ];
     }
 
-    public function cashIng( Register $register, float $amount, ?string $description ): array
+    public function cashIng( Register $register, float $amount, ?string $description, ?int $accountId = null ): array
     {
         if ( $register->status !== Register::STATUS_OPENED ) {
             throw new NotAllowedException(
@@ -109,15 +116,33 @@ class CashRegistersService
             throw new NotAllowedException( __( 'The provided amount is not allowed. The amount should be greater than "0". ' ) );
         }
 
+        $account = $this->resolveRegisterAccount( $accountId );
+
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
         $registerHistory->action = RegisterHistory::ACTION_CASHING;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
+        $registerHistory->account_id = $account?->id;
         $registerHistory->balance_before = $register->balance;
         $registerHistory->value = ns()->currency->define( $amount )->toFloat();
         $registerHistory->balance_after = ns()->currency->define( $register->balance )->additionateBy( $amount )->toFloat();
         $registerHistory->save();
+
+        if ( $account instanceof TransactionAccount ) {
+            app( AccountingJournalService::class )->postRegisterAccountMovement(
+                event: self::EVENT_CASH_IN,
+                sourceType: RegisterHistory::class,
+                sourceId: $registerHistory->id,
+                name: sprintf( __( 'Cash In: %s' ), $register->name ),
+                account: $account,
+                amount: (float) $registerHistory->value,
+                effect: 'increase',
+                authorId: Auth::id(),
+                triggerDate: $registerHistory->created_at,
+                sourceColumns: [ 'register_history_id' => $registerHistory->id ],
+            );
+        }
 
         return [
             'status' => 'success',
@@ -201,7 +226,7 @@ class CashRegistersService
         ];
     }
 
-    public function cashOut( Register $register, float $amount, ?string $description ): array
+    public function cashOut( Register $register, float $amount, ?string $description, ?int $accountId = null ): array
     {
         if ( $register->status !== Register::STATUS_OPENED ) {
             throw new NotAllowedException(
@@ -225,15 +250,33 @@ class CashRegistersService
             throw new NotAllowedException( __( 'The provided amount is not allowed. The amount should be greater than "0". ' ) );
         }
 
+        $account = $this->resolveRegisterAccount( $accountId );
+
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
         $registerHistory->action = RegisterHistory::ACTION_CASHOUT;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
+        $registerHistory->account_id = $account?->id;
         $registerHistory->balance_before = ns()->currency->define( $register->balance )->toFloat();
         $registerHistory->value = ns()->currency->define( $amount )->toFloat();
         $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $amount )->toFloat();
         $registerHistory->save();
+
+        if ( $account instanceof TransactionAccount ) {
+            app( AccountingJournalService::class )->postRegisterAccountMovement(
+                event: self::EVENT_CASH_OUT,
+                sourceType: RegisterHistory::class,
+                sourceId: $registerHistory->id,
+                name: sprintf( __( 'Cash Out: %s' ), $register->name ),
+                account: $account,
+                amount: (float) $registerHistory->value,
+                effect: 'decrease',
+                authorId: Auth::id(),
+                triggerDate: $registerHistory->created_at,
+                sourceColumns: [ 'register_history_id' => $registerHistory->id ],
+            );
+        }
 
         return [
             'status' => 'success',
@@ -326,22 +369,78 @@ class CashRegistersService
 
             if ( $register instanceof Register ) {
                 $changePaymentType = $this->resolveChangePaymentType( $order );
+                $journalService = app( AccountingJournalService::class );
+                [ $account, $incomingEffect ] = $journalService->paymentMapping( $changePaymentType?->identifier ?? OrderPayment::PAYMENT_CASH );
+                $changeEffect = $journalService->invertEffect( $incomingEffect );
                 $registerHistory = RegisterHistory::where( 'order_id', $order->id )
                     ->where( 'action', RegisterHistory::ACTION_ORDER_CHANGE )
                     ->firstOrNew();
 
-                $registerHistory->payment_type_id = $changePaymentType?->id ?? ns()->option->get( 'ns_pos_registers_default_change_payment_type' );
+                $registerHistory->payment_type_id = $changePaymentType->id;
+                $registerHistory->account_id = $account->id;
                 $registerHistory->register_id = $register->id;
                 $registerHistory->order_id = $order->id;
                 $registerHistory->action = RegisterHistory::ACTION_ORDER_CHANGE;
                 $registerHistory->author_id = $order->author_id;
-                $registerHistory->description = __( 'Change' ) . ': ' . ( $changePaymentType?->label ?? __( 'Cash' ) );
+                $registerHistory->description = __( 'Change' ) . ': ' . ( $changePaymentType->label ?? __( 'Cash' ) );
                 $registerHistory->balance_before = $register->balance;
                 $registerHistory->value = ns()->currency->define( $order->change )->toFloat();
                 $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $order->change )->toFloat();
                 $registerHistory->save();
+
+                $journalService->postRegisterAccountMovement(
+                    event: self::EVENT_ORDER_CHANGE,
+                    sourceType: RegisterHistory::class,
+                    sourceId: $registerHistory->id,
+                    name: $registerHistory->description,
+                    account: $account,
+                    amount: (float) $registerHistory->value,
+                    effect: $changeEffect,
+                    authorId: $order->author_id,
+                    triggerDate: $registerHistory->created_at,
+                    sourceColumns: [
+                        'register_history_id' => $registerHistory->id,
+                        'order_id' => $order->id,
+                    ],
+                );
             }
         }
+    }
+
+    /**
+     * Accounts that can be selected for register cash in / cash out.
+     * Configured from POS settings > Cash Registers > Cash Accounts.
+     */
+    public function getSelectableAccounts()
+    {
+        $configured = ns()->option->get( 'ns_pos_registers_cash_accounts', [] );
+
+        if ( is_string( $configured ) ) {
+            $configured = json_decode( $configured, true ) ?: [];
+        }
+
+        if ( ! empty( $configured ) ) {
+            return TransactionAccount::query()->whereIn( 'id', $configured )->orderBy( 'id' )->get();
+        }
+
+        $default = TransactionAccount::query()
+            ->whereIn( 'system_identifier', [ 'cash', 'bank' ] )
+            ->orderBy( 'id' )
+            ->get();
+
+        return $default->isNotEmpty()
+            ? $default
+            : TransactionAccount::query()->where( 'category_identifier', 'assets' )->orderBy( 'id' )->get();
+    }
+
+    private function resolveRegisterAccount( ?int $accountId ): ?TransactionAccount
+    {
+        if ( $accountId ) {
+            return TransactionAccount::find( $accountId );
+        }
+
+        return $this->getSelectableAccounts()->first()
+            ?? TransactionAccount::query()->where( 'system_identifier', 'cash' )->first();
     }
 
     private function resolveChangePaymentType( Order $order ): ?PaymentType

@@ -102,13 +102,15 @@ class CashRegistersController extends DashboardController
             return $this->registersService->cashIng(
                 register: $register,
                 amount: $request->input( 'amount' ),
-                description: $request->input( 'description' )
+                description: $request->input( 'description' ),
+                accountId: $request->input( 'account_id' )
             );
         } elseif ( $action === RegisterHistory::ACTION_CASHOUT ) {
             return $this->registersService->cashOut(
                 register: $register,
                 amount: $request->input( 'amount' ),
-                description: $request->input( 'description' )
+                description: $request->input( 'description' ),
+                accountId: $request->input( 'account_id' )
             );
         }
     }

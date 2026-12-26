@@ -371,12 +371,20 @@ export default {
         nsCurrency,
 
         /**
-         * POS summary amounts: drop trailing ".00" on whole numbers only,
-         * keeping two decimals whenever there is a fractional part.
+         * POS summary amounts: drop the decimal part when it is all zeros,
+         * otherwise trim trailing zeros from the fraction.
          * Global nsCurrency is untouched for invoices, reports and payments.
          */
         nsPosAmount( value ) {
-            return nsCurrency( value ).replace( /[.,]00(?![0-9])/, '' );
+            const decimal   =   ns.currency.ns_currency_decimal_separator || '.';
+            const parts     =   nsCurrency( value ).split( decimal );
+
+            if ( parts.length === 2 ) {
+                const fraction  =   parts[ 1 ].replace( /0+$/, '' );
+                return fraction.length > 0 ? `${parts[ 0 ]}${decimal}${fraction}` : parts[ 0 ];
+            }
+
+            return parts[ 0 ];
         },
 
         switchTo,
