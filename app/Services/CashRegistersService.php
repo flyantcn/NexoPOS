@@ -233,6 +233,7 @@ class CashRegistersService
             $cashRegisterHistory->register_id = $orderPayment->order->register_id;
             $cashRegisterHistory->payment_id = $orderPayment->id;
             $cashRegisterHistory->payment_type_id = $orderPayment->type->id;
+            $cashRegisterHistory->account_id = $orderPayment->type->accounting_account_id;
             $cashRegisterHistory->order_id = $orderPayment->order_id;
             $cashRegisterHistory->action = RegisterHistory::ACTION_ORDER_PAYMENT;
             $cashRegisterHistory->author_id = $orderPayment->order->author_id;

@@ -90,6 +90,7 @@ class PosRegisterOpeningAccountsTest extends TestCase
         $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
 
         ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        ns()->option->set( 'ns_pos_registers_enabled', 'yes' );
         PaymentType::whereIn( 'identifier', [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] )
             ->update( [ 'active' => true ] );
 
@@ -148,6 +149,11 @@ class PosRegisterOpeningAccountsTest extends TestCase
 
         $response->assertOk()->assertJsonPath( 'status', 'success' );
         $this->assertEquals( $wechatBeforeOrder + 80, $this->accountBalance( $wechat->id ) );
+
+        $paymentHistory = RegisterHistory::where( 'order_id', $response->json( 'data.order.id' ) )
+            ->where( 'action', RegisterHistory::ACTION_ORDER_PAYMENT )
+            ->firstOrFail();
+        $this->assertEquals( $wechat->id, $paymentHistory->account_id );
     }
 
     public function test_deactivating_account_disables_linked_payment_types_and_hides_from_opening_accounts(): void
