@@ -13,12 +13,21 @@
                     </div>
                     <div class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
                         <span>{{ __( 'Input' ) }}</span>
-                        <span><ns-pos-amount :value="amount" /></span>
+                        <span><ns-pos-amount :value="displayedAmount" /></span>
                     </div>
                 </div>
                 <div class="flex flex-col md:flex-row md:-mx-2">
                     <div class="md:px-2 md:w-1/2 w-full">
-                        <ns-numpad :floating="true" @next="submit( $event )" :value="amount" @changed="definedValue( $event )"></ns-numpad>
+                        <div id="register-amount-numpad" class="grid grid-cols-3 border-t border-l border-numpad-edge select-none">
+                            <div
+                                v-for="key of numpadKeys" :key="key.identifier"
+                                @click="inputValue( key )"
+                                class="ns-numpad-key h-20 flex items-center justify-center cursor-pointer border-r border-b border-numpad-edge font-bold text-xl"
+                                :class="key.identifier === 'next' ? 'col-span-3 bg-success-primary' : ''">
+                                <i v-if="key.icon" class="las" :class="key.icon"></i>
+                                <span v-else>{{ key.label }}</span>
+                            </div>
+                        </div>
                     </div>
                     <div class="md:px-2 md:w-1/2 w-full">
                         <ns-field v-for="(field,index) of fields" :field="field" :key="index"></ns-field>
@@ -45,7 +54,10 @@ export default {
     props: [ 'popup' ],
     data() {
         return {
-            amount: 0,
+            amount: '0',
+            decimalMode: false,
+            allSelected: true,
+            precision: parseInt( ns.currency.ns_currency_precision ) || 2,
             title: null,
             identifier: null,
             settingsSubscription: null,
@@ -59,6 +71,22 @@ export default {
             isSubmitting: false,
         }
     },
+    computed: {
+        displayedAmount() {
+            return parseFloat( this.amount ) || 0;
+        },
+        numpadKeys() {
+            return [
+                ...([7,8,9].map( key => ({ identifier: key, label: key }))),
+                ...([4,5,6].map( key => ({ identifier: key, label: key }))),
+                ...([1,2,3].map( key => ({ identifier: key, label: key }))),
+                { identifier: 'decimal', label: '.' },
+                { identifier: 0, label: 0 },
+                { identifier: 'backspace', icon: 'la-backspace' },
+                { identifier: 'next', label: __( 'Enter' ) },
+            ];
+        }
+    },
     mounted() {
         this.title                  =   this.popup.params.title;
         this.identifier             =   this.popup.params.identifier;
@@ -69,19 +97,92 @@ export default {
             this.settings           =   settings;
         });
         this.loadFields();
+        this.bindKeyboard();
         this.popupCloser();
     },
     unmounted() {
         this.settingsSubscription.unsubscribe();
+        nsHotPress.destroy( 'register-amount-numpad-keys' );
+        nsHotPress.destroy( 'register-amount-numpad-decimal' );
+        nsHotPress.destroy( 'register-amount-numpad-backspace' );
+        nsHotPress.destroy( 'register-amount-numpad-enter' );
     },
     methods: {
         popupCloser,
         nsCurrency,
         __,
 
-        definedValue( value ) {
-            this.amount     =   value;
+        bindKeyboard() {
+            const numbers   =   [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 ];
+
+            nsHotPress
+                .create( 'register-amount-numpad-keys' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( numbers, ( event, value ) => this.inputValue({ identifier: value, value }) );
+
+            nsHotPress
+                .create( 'register-amount-numpad-decimal' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( [ '.', ',' ], () => this.inputValue({ identifier: 'decimal' }) );
+
+            nsHotPress
+                .create( 'register-amount-numpad-backspace' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( 'backspace', () => this.inputValue({ identifier: 'backspace' }) );
+
+            nsHotPress
+                .create( 'register-amount-numpad-enter' )
+                .whenVisible([ '.is-popup' ])
+                .whenPressed( 'enter', () => this.submit() );
         },
+
+        definedValue( value ) {
+            this.amount         =   String( value );
+            this.decimalMode    =   this.amount.includes( '.' );
+            this.allSelected    =   false;
+        },
+
+        inputValue( key ) {
+            if ( key.identifier === 'next' ) {
+                return this.submit();
+            }
+
+            if ( key.identifier === 'backspace' ) {
+                this.amount         =   this.allSelected ? '0' : ( this.amount.slice( 0, -1 ) || '0' );
+                this.decimalMode    =   this.amount.includes( '.' );
+                this.allSelected    =   false;
+                return;
+            }
+
+            if ( key.identifier === 'decimal' ) {
+                if ( this.decimalMode || this.precision <= 0 ) {
+                    return;
+                }
+
+                this.amount         =   this.allSelected ? '0.' : `${this.amount}.`;
+                this.decimalMode    =   true;
+                this.allSelected    =   false;
+                return;
+            }
+
+            const digits    =   String( key.value ?? key.identifier );
+
+            if ( digits.match( /^\d+$/ ) ) {
+                for ( const digit of digits ) {
+                    if ( this.decimalMode && ( this.amount.split( '.' )[ 1 ] || '' ).length >= this.precision ) {
+                        break;
+                    }
+
+                    if ( this.allSelected || this.amount === '0' ) {
+                        this.amount      =   digit;
+                        this.allSelected =   false;
+                    } else {
+                        this.amount      +=  digit;
+                    }
+                }
+            }
+        },
+
         close() {
             this.popup.close();
         },
@@ -97,6 +198,10 @@ export default {
                 });            
         },
         submit( amount ) {
+            if ( amount !== undefined ) {
+                this.definedValue( amount );
+            }
+
             Popup.show( nsPosConfirmPopupVue, {
                 title: __( 'Confirm Your Action' ),
                 message: this.popup.params.confirmMessage || __( 'Would you like to confirm your action.' ),
@@ -119,9 +224,7 @@ export default {
             this.isSubmitting    =   true;
 
             const fields    =   this.validation.extractFields( this.fields );
-            fields.amount   =   this.amount === '' ? 0 : this.amount;
-
-            console.log({ fields })
+            fields.amount   =   this.displayedAmount;
 
             nsHttpClient.post( `/api/cash-registers/${this.action}/${this.register_id || this.settings.register.id}`, fields )
                 .subscribe({

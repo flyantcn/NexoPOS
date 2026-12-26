@@ -422,3 +422,45 @@ test( 'register selection distinguishes permission, occupancy, disabled and empt
     instance.loadRegisters();
     assert.equal( messages.error.at( -1 ), 'Current account has no permission to use cash registers. Please contact an administrator.' );
 } );
+
+test( 'register action popup amount keypad starts at units and accepts decimals', () => {
+    const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
+    assert.match( actionSource, /id="register-amount-numpad"/ );
+    assert.match( actionSource, /\{ identifier: 'decimal', label: '\.' \}/ );
+    assert.doesNotMatch( actionSource, /<ns-numpad :floating="true"/ );
+
+    const { component } = loadOptions( actionSource, {
+        FormValidation: class {},
+        popupCloser: () => {},
+        nsHttpClient: { get: () => ( { subscribe: ( next ) => next( [] ) } ) },
+        POS: { settings: { subscribe: () => ( { unsubscribe: () => {} } ) } },
+        Popup: { show: () => {} },
+    } );
+    const instance = createInstance( component, {
+        popup: { params: { title: 'Open Register' }, close: () => {} },
+    } );
+    instance.mounted();
+
+    assert.equal( instance.displayedAmount, 0 );
+    const digit = ( value ) => instance.inputValue({ identifier: value, value });
+
+    digit( 1 );
+    digit( 0 );
+    digit( 0 );
+    assert.equal( instance.amount, '100' );
+    assert.equal( instance.displayedAmount, 100 );
+
+    instance.inputValue({ identifier: 'decimal' });
+    digit( 5 );
+    digit( 9 );
+    digit( 1 );
+    assert.equal( instance.amount, '100.59' );
+    assert.equal( instance.displayedAmount, 100.59 );
+
+    instance.inputValue({ identifier: 'decimal' });
+    assert.equal( instance.amount, '100.59' );
+
+    instance.inputValue({ identifier: 'backspace' });
+    assert.equal( instance.amount, '100.5' );
+    instance.unmounted();
+} );
