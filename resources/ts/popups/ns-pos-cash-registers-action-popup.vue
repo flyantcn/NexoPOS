@@ -1,54 +1,79 @@
 <template>
     <div>
-        <div class="shadow-lg w-[95vw] md:w-[60vw] ns-box" v-if="loaded && ( ! isOpening || openingLoaded )">
-            <div class="border-b ns-box-header p-2 text-fontcolor flex justify-between items-center">
-                <h3 class="font-semibold">{{ title }}</h3>
+        <div class="shadow-xl rounded-lg overflow-hidden w-[95vw] md:w-[54vw] max-w-2xl ns-box" v-if="loaded && ( ! isOpening || openingLoaded )">
+            <div class="border-b box-edge ns-box-header p-3 text-fontcolor flex justify-between items-center">
+                <h3 class="font-semibold text-lg flex items-center gap-2">
+                    <i class="las la-cash-register text-info-secondary"></i>
+                    <span>{{ title }}</span>
+                </h3>
                 <div><ns-close-button @click="close()"></ns-close-button></div>
             </div>
-            <div class="p-2">
+            <div class="p-3 md:p-4">
                 <div>
-                    <div v-if="register !== null && ! isOpening" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
-                        <span>{{ __( 'Balance' ) }} </span>
-                        <span><ns-pos-amount :value="register.balance" /></span>
+                    <div v-if="register !== null && ! isOpening" class="mb-3 p-3 rounded-lg elevation-surface border flex justify-between items-center">
+                        <span class="font-semibold flex items-center gap-2">
+                            <i class="las la-coins text-info-secondary"></i>
+                            {{ __( 'Balance' ) }}
+                        </span>
+                        <span class="text-xl font-bold"><ns-pos-amount :value="register.balance" /></span>
                     </div>
-                    <div v-if="isOpening" id="opening-total-display" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
-                        <span>{{ __( 'Total Opening Balance' ) }}</span>
-                        <span><ns-pos-amount :value="openingTotal" /></span>
+                    <div v-if="isOpening" id="opening-total-display" class="mb-3 p-4 rounded-lg bg-success-secondary text-white shadow-sm flex justify-between items-center">
+                        <div class="flex items-center gap-3">
+                            <i class="las la-wallet text-2xl opacity-90"></i>
+                            <div class="text-sm font-semibold uppercase tracking-wider">{{ __( 'Total Opening Balance' ) }}</div>
+                        </div>
+                        <span class="text-2xl font-bold"><ns-pos-amount :value="openingTotal" /></span>
                     </div>
-                    <div v-if="! isOpening" id="register-amount-input" class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
-                        <span>{{ __( 'Input' ) }}</span>
-                        <span><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
+                    <div v-if="! isOpening" id="register-amount-input" class="mb-3 p-3 rounded-lg bg-success-primary border border-success-secondary font-bold text-right flex justify-between items-center">
+                        <span class="flex items-center gap-2">
+                            <i class="las la-pen"></i>
+                            {{ __( 'Input' ) }}
+                        </span>
+                        <span class="text-xl"><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
                     </div>
                 </div>
-                <div v-if="isOpening" id="opening-account-balances" class="mb-2 border">
+                <div v-if="isOpening" id="opening-account-balances" class="mb-3 grid gap-2">
                     <div
                         v-for="account of openingAccounts" :key="account.id"
                         :id="`opening-account-${account.id}`"
                         @click="selectOpeningAccount( account.id )"
-                        class="p-2 flex justify-between items-center cursor-pointer border-b last:border-b-0"
-                        :class="account.id === selectedOpeningAccountId ? 'bg-info-primary text-white' : ''">
-                        <span>{{ account.name }}</span>
-                        <span><ns-pos-amount :value="parseBalance( openingBalances[ account.id ] )" :raw="String( openingBalances[ account.id ] || '0' )" compact /></span>
+                        class="p-3 rounded-lg border flex justify-between items-center cursor-pointer transition-all select-none"
+                        :class="account.id === selectedOpeningAccountId
+                            ? 'bg-info-primary border-info-secondary shadow-sm'
+                            : 'elevation-surface hover:border-info-secondary'">
+                        <div class="flex items-center gap-2.5 text-base font-semibold">
+                            <i class="las text-xl" :class="accountIcon( account )"></i>
+                            <span>{{ account.name }}</span>
+                            <span v-if="account.id === selectedOpeningAccountId" class="text-xs font-semibold px-2 py-0.5 rounded bg-success-secondary text-white">
+                                {{ __( 'Selected' ) }}
+                            </span>
+                        </div>
+                        <span class="text-xl font-bold tabular-nums"><ns-pos-amount :value="parseBalance( openingBalances[ account.id ] )" :raw="String( openingBalances[ account.id ] || '0' )" compact /></span>
                     </div>
-                    <div v-if="openingAccounts.length === 0" class="p-2 text-center">
+                    <div v-if="openingAccounts.length === 0" class="p-4 rounded-lg elevation-surface border text-center text-sm">
+                        <i class="las la-exclamation-circle mr-1"></i>
                         {{ __( 'No active accounts available. Please enable accounts and payment methods in the backend.' ) }}
                     </div>
                 </div>
-                <div class="flex flex-col md:flex-row md:-mx-2">
-                    <div class="md:px-2 md:w-1/2 w-full">
-                        <div id="register-amount-numpad" class="grid grid-cols-3 border-t border-l border-numpad-edge select-none">
+                <div class="flex flex-col md:flex-row md:gap-3">
+                    <div class="md:w-1/2 w-full">
+                        <div id="register-amount-numpad" class="grid grid-cols-3 rounded-lg overflow-hidden border border-pos-button-edge shadow-sm select-none">
                             <div
                                 v-for="key of numpadKeys" :key="key.identifier"
                                 @click="inputValue( key )"
-                                class="ns-numpad-key h-20 flex items-center justify-center cursor-pointer border-r border-b border-numpad-edge font-bold text-xl"
-                                :class="key.identifier === 'next' ? 'col-span-3 bg-success-primary' : ''">
+                                class="ns-numpad-key h-20 flex items-center justify-center cursor-pointer border-r border-b border-pos-button-edge font-bold text-xl transition-colors hover:bg-success-primary/50 active:bg-success-primary"
+                                :class="key.identifier === 'next'
+                                    ? 'col-span-3 bg-success-secondary text-white hover:brightness-105 active:brightness-95 text-lg flex items-center justify-center gap-2'
+                                    : 'elevation-surface'">
                                 <i v-if="key.icon" class="las" :class="key.icon"></i>
                                 <span v-else>{{ key.label }}</span>
                             </div>
                         </div>
                     </div>
-                    <div class="md:px-2 md:w-1/2 w-full">
-                        <ns-field v-for="(field,index) of fields" :field="field" :key="index"></ns-field>
+                    <div class="md:w-1/2 w-full mt-3 md:mt-0">
+                        <div class="p-3 rounded-lg elevation-surface border h-full">
+                            <ns-field v-for="(field,index) of fields" :field="field" :key="index"></ns-field>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -176,6 +201,19 @@ export default {
 
         parseBalance( value ) {
             return parseFloat( String( value ?? '0' ).replace( this.decimalSeparator, '.' ) ) || 0;
+        },
+
+        accountIcon( account ) {
+            switch ( account.system_identifier ) {
+                case 'cash':
+                    return 'la-money-bill-wave';
+                case 'wechat':
+                    return 'la-comments';
+                case 'alipay':
+                    return 'la-wallet';
+                default:
+                    return 'la-credit-card';
+            }
         },
 
         loadOpeningAccounts() {
