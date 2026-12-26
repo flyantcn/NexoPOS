@@ -472,6 +472,7 @@ test( 'opening register collects per-account balances and submits account_balanc
     const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
     assert.match( actionSource, /id="opening-account-balances"/ );
     assert.match( actionSource, /id="opening-total-display"/ );
+    assert.match( actionSource, /<div v-if="! isOpening" id="register-amount-input"/ );
     assert.match( actionSource, /\/api\/cash-registers\/opening-accounts/ );
     assert.match( actionSource, /fields\.account_balances\s*=\s*balances/ );
     assert.equal( zhLang[ 'Total Opening Balance' ], '期初总余额' );

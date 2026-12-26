@@ -15,8 +15,8 @@
                         <span>{{ __( 'Total Opening Balance' ) }}</span>
                         <span><ns-pos-amount :value="openingTotal" /></span>
                     </div>
-                    <div id="register-amount-input" class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
-                        <span>{{ isOpening ? ( selectedOpeningAccount?.name || __( 'Input' ) ) : __( 'Input' ) }}</span>
+                    <div v-if="! isOpening" id="register-amount-input" class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
+                        <span>{{ __( 'Input' ) }}</span>
                         <span><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
                     </div>
                 </div>
@@ -102,9 +102,6 @@ export default {
         },
         displayedAmount() {
             return this.parseBalance( this.amount );
-        },
-        selectedOpeningAccount() {
-            return this.openingAccounts.find( account => account.id === this.selectedOpeningAccountId ) || null;
         },
         openingTotal() {
             return this.openingAccounts.reduce( ( total, account ) => {
