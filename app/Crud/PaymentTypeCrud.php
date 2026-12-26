@@ -301,7 +301,33 @@ class PaymentTypeCrud extends CrudService
      */
     public function afterPost( $request, PaymentType $entry )
     {
+        $this->includeOpeningAccount( $entry->accounting_account_id );
+
         return $request;
+    }
+
+    /**
+     * Include the account linked to a newly created payment type in the
+     * accounts that accept register opening balances and handover movements.
+     */
+    private function includeOpeningAccount( ?int $accountId ): void
+    {
+        if ( ! $accountId ) {
+            return;
+        }
+
+        $configured = ns()->option->get( 'ns_pos_registers_cash_accounts', [] );
+
+        if ( is_string( $configured ) ) {
+            $configured = json_decode( $configured, true ) ?: [];
+        }
+
+        $configured = array_values( array_filter( array_map( 'intval', (array) $configured ) ) );
+
+        if ( ! in_array( $accountId, $configured, true ) ) {
+            $configured[] = $accountId;
+            ns()->option->set( 'ns_pos_registers_cash_accounts', $configured );
+        }
     }
 
     /**

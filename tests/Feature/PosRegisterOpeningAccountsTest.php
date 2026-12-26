@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Crud\PaymentTypeCrud;
 use App\Crud\TransactionAccountCrud;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
@@ -174,6 +175,44 @@ class PosRegisterOpeningAccountsTest extends TestCase
         $alipay->save();
         $paymentType->active = true;
         $paymentType->save();
+    }
+
+    public function test_creating_payment_type_auto_registers_linked_account_for_opening(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $cash = TransactionAccount::where( 'system_identifier', 'cash' )->firstOrFail();
+        $wechat = TransactionAccount::where( 'system_identifier', 'wechat' )->firstOrFail();
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+
+        ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        PaymentType::where( 'identifier', 'new-register-payment' )->delete();
+        TransactionAccount::where( 'system_identifier', 'new_register_account' )->delete();
+
+        $account = new TransactionAccount;
+        $account->name = 'New Register Account';
+        $account->account = '9102';
+        $account->category_identifier = 'assets';
+        $account->system_identifier = 'new_register_account';
+        $account->author_id = auth()->id();
+        $account->active = true;
+        $account->save();
+
+        $paymentType = new PaymentType;
+        $paymentType->identifier = 'new-register-payment';
+        $paymentType->label = 'New Register Payment';
+        $paymentType->active = true;
+        $paymentType->author_id = auth()->id();
+        $paymentType->accounting_account_id = $account->id;
+        $paymentType->save();
+
+        app( PaymentTypeCrud::class )->afterPost( request(), $paymentType );
+
+        $this->assertContains( $account->id, ns()->option->get( 'ns_pos_registers_cash_accounts' ) );
+        $this->assertContains( $account->id, $service->getOpeningAccounts()->pluck( 'id' )->all() );
+        $this->assertEquals( $account->id, app( \App\Services\AccountingJournalService::class )
+            ->paymentMapping( 'new-register-payment' )[ 0 ]->id );
     }
 
     private function accountBalance( int $accountId ): float

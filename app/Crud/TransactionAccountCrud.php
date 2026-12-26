@@ -14,6 +14,7 @@ use App\Services\CrudService;
 use App\Services\Helper;
 use App\Services\UsersService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use TorMorten\Eventy\Facades\Events as Hook;
 
 class TransactionAccountCrud extends CrudService
@@ -260,6 +261,8 @@ class TransactionAccountCrud extends CrudService
 
         if ( array_key_exists( 'active', $inputs ) && ! $inputs[ 'active' ] ) {
             PaymentType::where( 'accounting_account_id', $entry->id )->update( [ 'active' => false ] );
+            Cache::forget( 'nexopos.pos.payments' );
+            Cache::forget( 'nexopos.pos.payments-key' );
         }
 
         return $inputs;
