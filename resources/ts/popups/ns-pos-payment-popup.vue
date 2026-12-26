@@ -83,16 +83,53 @@ export default {
         isCashSelected() {
             return this.activePayment?.identifier === 'cash-payment';
         },
+        selectedPaymentLabel() {
+            return this.activePayment?.label || '';
+        },
+        displayedTendered() {
+            const paid   =   Number( this.order?.tendered ) || 0;
+            return this.combinedPayment ? paid : paid + this.enteredAmount;
+        },
+        displayedRemaining() {
+            return Math.max( ( Number( this.order?.total ) || 0 ) - this.displayedTendered, 0 );
+        },
         displayedChange() {
             if ( this.order && Number( this.order.change ) > 0 ) {
                 return Number( this.order.change );
             }
 
-            if ( ! this.combinedPayment && this.isCashSelected && this.remainingAmount > 0 && this.enteredAmount > this.remainingAmount ) {
-                return this.enteredAmount - this.remainingAmount;
+            if ( ! this.combinedPayment && this.isCashSelected && this.displayedTendered > ( Number( this.order?.total ) || 0 ) ) {
+                return this.displayedTendered - ( Number( this.order?.total ) || 0 );
             }
 
             return 0;
+        },
+        paymentMethodCells() {
+            const cells =   [];
+
+            for ( const payment of this.visiblePayments ) {
+                let cell    =   cells.find( entry => entry.identifier === payment.identifier );
+
+                if ( ! cell ) {
+                    cell    =   {
+                        identifier: payment.identifier,
+                        label: this.getPaymentLabel( payment ),
+                        value: 0,
+                        payments: [],
+                        editable: true,
+                    };
+                    cells.push( cell );
+                }
+
+                cell.value      +=  Number( payment.value ) || 0;
+                cell.payments.push( payment );
+
+                if ( payment.id !== undefined ) {
+                    cell.editable   =   false;
+                }
+            }
+
+            return cells;
         },
         overpayBlocked() {
             return ! this.combinedPayment
@@ -364,8 +401,47 @@ export default {
             this.popup.close();
             POS.selectedPaymentType.next( null );
         },
+        removePaymentsFromOrder( payments ) {
+            const rawPayments   =   POS.order.getValue().payments || [];
+
+            payments.forEach( payment => {
+                const raw   =   rawPayments.find( entry => entry === payment )
+                    || rawPayments.find( entry => entry.identifier === payment.identifier
+                        && Number( entry.value ) === Number( payment.value )
+                        && entry.id === payment.id );
+
+                if ( raw ) {
+                    POS.removePayment( raw );
+                }
+            });
+        },
         deletePayment( payment ) {
-            POS.removePayment( payment );
+            this.removePaymentsFromOrder([ payment ]);
+        },
+        deletePaymentMethod( cell ) {
+            if ( ! cell.editable ) {
+                return nsSnackBar.error( __( 'Unable to delete a payment attached to the order.' ) );
+            }
+
+            this.removePaymentsFromOrder( cell.payments );
+        },
+        editPaymentMethod( cell ) {
+            if ( ! cell.editable ) {
+                return nsSnackBar.error( __( 'Unable to delete a payment attached to the order.' ) );
+            }
+
+            const method    =   this.paymentsType.filter( payment => payment.identifier === cell.identifier )[0];
+
+            if ( ! method ) {
+                return;
+            }
+
+            this.removePaymentsFromOrder( cell.payments );
+            this.activePayment  =   method;
+            this.select( method );
+            this.backValue      =   this.formatAmount( cell.value );
+            this.decimalMode    =   this.backValue.includes( '.' );
+            this.allSelected    =   true;
         },
         selectPaymentAsActive( event ) {
             this.select( this.paymentsType.filter( payment => payment.identifier === event.target.value )[0] );
@@ -729,40 +805,42 @@ export default {
                         <ns-button type="warning" @click="toggleDiscount()"><i class="las la-percent"></i> {{ __( 'Order Discount' ) }} ({{ nsPosAmount( order.discount ) }})</ns-button>
                     </div>
                 </div>
-                <div id="payment-received-area" class="grid grid-cols-3 gap-1.5">
-                    <div class="border border-box-edge rounded p-1.5 elevation-surface">
-                        <div class="text-xs text-font">{{ __( 'Received' ) }} <span v-if="lastPaymentLabel">({{ lastPaymentLabel }})</span></div>
-                        <div class="text-xl font-bold">{{ nsPosAmount( order.tendered ) }}</div>
-                    </div>
-                    <div id="payment-remaining-due" class="border border-box-edge rounded p-1.5 elevation-surface" :class="isFullyPaid ? 'border-success-secondary' : ''">
-                        <div class="text-xs text-font">{{ __( 'Remaining' ) }}</div>
-                        <div class="text-xl font-bold" :class="isFullyPaid ? 'text-success-secondary' : ''">
-                            <span v-if="isFullyPaid">{{ __( 'Paid In Full' ) }}</span>
-                            <span v-else>{{ nsPosAmount( remainingAmount ) }}</span>
+                <div id="payment-summary-area" class="grid gap-1.5" :class="combinedPayment ? 'grid-cols-1' : 'grid-cols-2'">
+                    <div id="payment-received-display" v-if="! combinedPayment" class="border border-box-edge rounded p-1.5 elevation-surface">
+                        <div class="text-xs text-font">{{ __( 'Received' ) }}</div>
+                        <div class="text-xl font-bold">
+                            <span v-if="selectedPaymentLabel" class="text-base font-semibold mr-1">{{ selectedPaymentLabel }}</span>
+                            {{ nsPosAmount( displayedTendered ) }}
                         </div>
                     </div>
-                    <div class="border border-box-edge rounded p-1.5 elevation-surface">
-                        <div class="text-xs text-font">{{ __( 'Change' ) }}</div>
-                        <div class="text-xl font-bold">{{ nsPosAmount( displayedChange ) }}</div>
+                    <div id="payment-status-display" class="border border-box-edge rounded p-1.5 elevation-surface" :class="displayedRemaining === 0 ? 'border-success-secondary' : ''">
+                        <div class="text-xs text-font">{{ displayedChange > 0 ? __( 'Change' ) : __( 'Remaining' ) }}</div>
+                        <div class="text-xl font-bold" :class="displayedRemaining === 0 ? 'text-success-secondary' : ''">
+                            <span v-if="displayedRemaining > 0">{{ nsPosAmount( displayedRemaining ) }}</span>
+                            <span v-else-if="displayedChange > 0">{{ nsPosAmount( displayedChange ) }}</span>
+                            <span v-else>{{ __( 'Paid In Full' ) }}</span>
+                        </div>
                     </div>
                 </div>
                 <div id="payment-list" v-if="combinedPayment" class="border border-box-edge rounded p-2 elevation-surface">
-                    <div class="flex flex-wrap justify-between items-center mb-1 text-sm">
+                    <div class="flex items-center justify-between mb-1 text-sm">
                         <strong class="text-fontcolor">{{ __( 'List Of Payments' ) }}</strong>
-                        <span>{{ __( 'Remaining' ) }}: <span v-if="isFullyPaid">{{ __( 'Paid In Full' ) }} / {{ nsPosAmount( 0 ) }}</span><span v-else>{{ nsPosAmount( remainingAmount ) }}</span></span>
                     </div>
-                    <ul>
-                        <li :key="index" v-for="(payment, index) of visiblePayments" class="flex items-center justify-between py-1 border-b text-sm">
-                            <span>{{ getPaymentLabel( payment ) }}</span>
-                            <div class="flex items-center">
-                                <span>{{ nsPosAmount( payment.value ) }}</span>
-                                <button v-if="! payment.id" type="button" @click="deletePayment( payment )" :title="__( 'Remove Payment' )" class="error rounded-full h-6 w-6 flex items-center justify-center ml-2">
-                                    <i class="las la-times"></i>
+                    <div id="payment-method-cells" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        <div
+                            v-for="cell of paymentMethodCells" :key="cell.identifier"
+                            @click="editPaymentMethod( cell )"
+                            class="border border-pos-button-edge rounded px-2 py-1.5 cursor-pointer hover:border-success-secondary ns-payment-method-cell">
+                            <div class="text-xs text-font flex items-center justify-between gap-1">
+                                <span>{{ cell.label }}</span>
+                                <button v-if="cell.editable" type="button" @click.stop="deletePaymentMethod( cell )" :title="__( 'Remove Payment' )" class="error rounded-full h-5 w-5 flex items-center justify-center">
+                                    <i class="las la-times text-xs"></i>
                                 </button>
                             </div>
-                        </li>
-                        <li v-if="visiblePayments.length === 0" class="py-1 text-center text-font text-sm">{{ __( 'No Payment added.' ) }}</li>
-                    </ul>
+                            <div class="text-lg font-bold text-fontcolor">{{ nsPosAmount( cell.value ) }}</div>
+                        </div>
+                        <div v-if="paymentMethodCells.length === 0" class="col-span-full py-1 text-center text-font text-sm">{{ __( 'No Payment added.' ) }}</div>
+                    </div>
                 </div>
                 <div id="payment-methods" class="flex flex-wrap items-center gap-2">
                     <label class="flex items-center gap-2 text-lg cursor-pointer border border-pos-button-edge rounded px-3 h-12">

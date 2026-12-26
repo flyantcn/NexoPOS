@@ -290,7 +290,7 @@ test( 'payment popup discount respects settings.cart_discount switch', () => {
 test( 'Combined payment adds multiple payments, shows remaining amount and submits at full tender', async () => {
     assert.match( popupSource, /v-model="combinedPayment" @change="toggleCombinedPayment\(\)"/ );
     assert.match( popupSource, /id="payment-list" v-if="combinedPayment"/ );
-    assert.match( popupSource, /\{\{ __\( 'Remaining' \) \}\}/ );
+    assert.match( popupSource, /\{\{ displayedChange > 0 \? __\( 'Change' \) : __\( 'Remaining' \) \}\}/ );
     assert.match( popupSource, /v-if="order\.tendered >= order\.total" type="success" @click="submitOrder\(\)"/ );
     assert.match( popupSource, /submiAsUnpaid\(\)/ );
 
@@ -479,9 +479,9 @@ test( 'remaining due is clamped, paid-in-full is explicit, and zero-value paymen
     assert.equal( instance.isFullyPaid, true );
     assert.equal( instance.visiblePayments.length, 1 );
     assert.equal( instance.visiblePayments[ 0 ].value, 50 );
-    assert.match( popupSource, /v-for="\(payment, index\) of visiblePayments"/ );
+    assert.match( popupSource, /v-for="cell of paymentMethodCells"/ );
     assert.match( popupSource, /\{\{ __\( 'Paid In Full' \) \}\}/ );
-    assert.match( popupSource, /\{\{ nsPosAmount\( displayedChange \) \}\}/ );
+    assert.match( popupSource, /\{\{ nsPosAmount\( displayedRemaining \) \}\}/ );
     assert.match( popupSource, /id="payment-list" v-if="combinedPayment"/ );
     instance.unmounted();
 } );
@@ -606,6 +606,144 @@ test( 'amount input keeps normal digits and a clear focus border without inverse
     assert.match( popupSource, /id="payment-amount-input" class="flex justify-between items-center border-2 border-success-secondary rounded p-1\.5 text-lg select-none"/ );
     assert.doesNotMatch( popupSource, /id="payment-numpad"[\s\S]*?ns-numpad-key/ );
     assert.match( popupSource, /select-none text-fontcolor text-xl border border-pos-button-edge rounded hover:bg-success-primary\/10/ );
+} );
+
+test( 'summary removes duplicate rows and shows remaining or change exclusively', () => {
+    assert.doesNotMatch( popupSource, /id="payment-received-area"/ );
+    assert.match( popupSource, /id="payment-summary-area"/ );
+    assert.match( popupSource, /id="payment-status-display"/ );
+    assert.match( popupSource, /\{\{ displayedChange > 0 \? __\( 'Change' \) : __\( 'Remaining' \) \}\}/ );
+    assert.doesNotMatch( popupSource, /id="payment-list"[\s\S]*?\{\{ __\( 'Remaining' \) \}\}:/ );
+
+    const order = { total: 50, tendered: 0, change: -50, payments: [] };
+    const { instance } = makePaymentPopup( order );
+    instance.mounted();
+    instance.resetAmount();
+    assert.equal( instance.displayedRemaining, 50 );
+    assert.equal( instance.displayedChange, 0 );
+    assert.equal( instance.displayedTendered, 0 );
+
+    instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+    instance.backValue = '60';
+    assert.equal( instance.displayedTendered, 60 );
+    assert.equal( instance.displayedRemaining, 0 );
+    assert.equal( instance.displayedChange, 0 );
+
+    instance.backValue = '100';
+    instance.activePayment = { identifier: 'cash-payment', label: 'Cash' };
+    assert.equal( instance.displayedRemaining, 0 );
+    assert.equal( instance.displayedChange, 50 );
+    instance.unmounted();
+} );
+
+test( 'single payment received line follows every payment method and entered amount', () => {
+    const order = { total: 50, tendered: 0, change: -50, payments: [] };
+    const { instance } = makePaymentPopup( order );
+    instance.mounted();
+    assert.match( popupSource, /id="payment-received-display" v-if="! combinedPayment"/ );
+    assert.match( popupSource, /\{\{ selectedPaymentLabel \}\}/ );
+
+    for ( const method of [
+        { identifier: 'cash-payment', label: 'Cash' },
+        { identifier: 'unionpay-payment', label: 'UnionPay' },
+        { identifier: 'alipay-payment', label: 'Alipay' },
+        { identifier: 'wechat-payment', label: 'WeChat' },
+        { identifier: 'account-payment', label: 'Customer Account' },
+    ] ) {
+        instance.activePayment = method;
+        instance.backValue = '5.8';
+        assert.equal( instance.selectedPaymentLabel, method.label );
+        assert.equal( instance.displayedTendered, 5.8 );
+        assert.equal( instance.displayedRemaining, 44.2 );
+    }
+    instance.unmounted();
+} );
+
+test( 'combined payment renders per-method amount cells with edit and delete', () => {
+    const order = { total: 5.8, tendered: 0, change: -5.8, payments: [] };
+    const { instance } = makePaymentPopup( order, { combinedPayment: true } );
+    instance.mounted();
+
+    assert.match( popupSource, /id="payment-method-cells" class="grid grid-cols-2 sm:grid-cols-3 gap-1\.5"/ );
+    assert.match( popupSource, /@click="editPaymentMethod\( cell \)"/ );
+    assert.match( popupSource, /@click\.stop="deletePaymentMethod\( cell \)"/ );
+    assert.equal( instance.paymentMethodCells.length, 0 );
+
+    // Same method twice aggregates into one cell
+    instance.backValue = '2';
+    instance.confirmAmount();
+    instance.backValue = '1';
+    instance.confirmAmount();
+    assert.equal( instance.paymentMethodCells.length, 1 );
+    assert.equal( instance.paymentMethodCells[ 0 ].value, 3 );
+
+    instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+    instance.backValue = '2.8';
+    instance.confirmAmount();
+    assert.equal( instance.paymentMethodCells.length, 2 );
+    assert.deepEqual( JSON.parse( JSON.stringify( instance.paymentMethodCells.map( cell => [ cell.label, cell.value ] ) ) ), [ [ 'Cash', 3 ], [ 'UnionPay', 2.8 ] ] );
+    assert.equal( instance.displayedRemaining, 0 );
+
+    // Edit removes the old payments and prefills the amount for re-entry
+    instance.editPaymentMethod( instance.paymentMethodCells[ 0 ] );
+    assert.equal( instance.backValue, '3' );
+    assert.equal( instance.activePayment.identifier, 'cash-payment' );
+    assert.equal( instance.paymentMethodCells.length, 1 );
+    assert.equal( instance.displayedRemaining, 3 );
+
+    // Delete removes all payments of a method
+    instance.deletePaymentMethod( instance.paymentMethodCells[ 0 ] );
+    assert.equal( instance.paymentMethodCells.length, 0 );
+    assert.equal( instance.displayedRemaining, 5.8 );
+    instance.unmounted();
+} );
+
+test( 'editing or deleting a reactive payment cell removes only that method even without object identity', () => {
+    const order = { total: 9.99, tendered: 0, change: -9.99, payments: [] };
+    const { instance } = makePaymentPopup( order, { combinedPayment: true } );
+    instance.mounted();
+
+    instance.activePayment = { identifier: 'cash-payment', label: 'Cash' };
+    instance.backValue = '2';
+    instance.confirmAmount();
+    instance.activePayment = { identifier: 'unionpay-payment', label: 'UnionPay' };
+    instance.backValue = '7.99';
+    instance.confirmAmount();
+    assert.equal( order.payments.length, 2 );
+
+    // Vue reactive proxies do not share identity with raw POS.order payments
+    const reactiveCells = instance.paymentMethodCells.map( cell => ({
+        ...cell,
+        payments: cell.payments.map( payment => ({ ...payment }) ),
+    }));
+    instance.deletePaymentMethod( reactiveCells.find( cell => cell.identifier === 'unionpay-payment' ) );
+    assert.equal( order.payments.length, 1 );
+    assert.equal( order.payments[ 0 ].identifier, 'cash-payment' );
+    assert.equal( order.payments[ 0 ].value, 2 );
+    assert.equal( instance.displayedRemaining, 7.99 );
+
+    instance.editPaymentMethod( instance.paymentMethodCells[ 0 ] );
+    assert.equal( order.payments.length, 0 );
+    assert.equal( instance.backValue, '2' );
+    assert.equal( instance.activePayment.identifier, 'cash-payment' );
+    instance.unmounted();
+} );
+
+test( 'persisted payment cells are not editable', () => {
+    const order = {
+        total: 50,
+        tendered: 20,
+        change: -30,
+        payments: [ { id: 9, identifier: 'cash-payment', value: 20 } ],
+    };
+    const { instance, sandbox } = makePaymentPopup( order, { combinedPayment: true } );
+    instance.mounted();
+    assert.equal( instance.paymentMethodCells.length, 1 );
+    assert.equal( instance.paymentMethodCells[ 0 ].editable, false );
+    instance.deletePaymentMethod( instance.paymentMethodCells[ 0 ] );
+    assert.equal( sandbox.lastError, 'Unable to delete a payment attached to the order.' );
+    assert.equal( order.payments.length, 1 );
+    instance.unmounted();
 } );
 
 test( 'POS.header keeps conditional nsPosShiftButton in the Menu dropdown group', () => {

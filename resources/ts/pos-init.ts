@@ -263,16 +263,12 @@ export class POS {
      * guide them to select and open one before accepting payments.
      */
     async initRegisterSession() {
-        if ( this.options.getValue().ns_pos_registers_enabled !== 'yes' ) {
-            return null;
-        }
-
         /**
-         * Permissions are fetched asynchronously on POS boot. Wait briefly
-         * before deciding whether the cashier can use registers.
+         * Permissions and options are fetched asynchronously on POS boot.
+         * Wait briefly before deciding whether the cashier can use registers.
          */
-        if ( this._userPermissions.getValue().length === 0 ) {
-            await Promise.race([
+        await Promise.all([
+            this._userPermissions.getValue().length === 0 ? Promise.race([
                 new Promise( resolve => {
                     const subscription = this._userPermissions.subscribe( permissions => {
                         if ( permissions.length > 0 ) {
@@ -281,8 +277,23 @@ export class POS {
                         }
                     });
                 }),
-                new Promise( resolve => setTimeout( resolve, 5000 ) )
-            ]);
+                new Promise( resolve => setTimeout( resolve, 30000 ) )
+            ]) : Promise.resolve( true ),
+            this.options.getValue().ns_pos_registers_enabled === undefined ? Promise.race([
+                new Promise( resolve => {
+                    const subscription = this._options.subscribe( options => {
+                        if ( options && options.ns_pos_registers_enabled !== undefined ) {
+                            subscription.unsubscribe();
+                            resolve( true );
+                        }
+                    });
+                }),
+                new Promise( resolve => setTimeout( resolve, 30000 ) )
+            ]) : Promise.resolve( true )
+        ]);
+
+        if ( this.options.getValue().ns_pos_registers_enabled !== 'yes' ) {
+            return null;
         }
 
         if ( typeof this.userCan === 'function' && ! this.userCan( 'nexopos.use.registers' ) ) {

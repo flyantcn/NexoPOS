@@ -188,7 +188,7 @@ test( 'handover button shows shift summary then register options popup', async (
 test( 'checkout popup renders image layout with dynamic gateways and combined checkbox', () => {
     assert.match( paymentSource, /id="payment-header"/ );
     assert.match( paymentSource, /id="payment-amount-area"/ );
-    assert.match( paymentSource, /id="payment-received-area"/ );
+    assert.match( paymentSource, /id="payment-received-display"/ );
     assert.match( paymentSource, /id="payment-methods"/ );
     assert.match( paymentSource, /id="payment-numpad"/ );
     assert.match( paymentSource, /id="payment-footer"/ );

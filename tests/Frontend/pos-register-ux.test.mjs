@@ -28,6 +28,7 @@ test( 'creating a cash register redirects to the list and shows the success noti
 test( 'POS restores an opened register and guides opening before payment or hold', () => {
     assert.match( posInit, /async initRegisterSession\(\)/ );
     assert.match( posInit, /_userPermissions\.getValue\(\)\.length === 0/ );
+    assert.match( posInit, /_options\.subscribe\( options =>[\s\S]*?ns_pos_registers_enabled !== undefined/ );
     assert.match( posInit, /nsHttpClient\.get\( '\/api\/cash-registers\/used' \)/ );
     assert.match( posInit, /order\.register_id = register\.id;/ );
     assert.match( posInit, /Popup\.show\( nsPosCashRegistersPopupVue, \{ resolve, reject \}, \{/ );
