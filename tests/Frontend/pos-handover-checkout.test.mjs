@@ -467,3 +467,88 @@ test( 'register action popup amount keypad starts at units and accepts decimals'
     assert.equal( instance.amount, '100.5' );
     instance.unmounted();
 } );
+
+test( 'opening register collects per-account balances and submits account_balances', () => {
+    const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
+    assert.match( actionSource, /id="opening-account-balances"/ );
+    assert.match( actionSource, /id="opening-total-display"/ );
+    assert.match( actionSource, /\/api\/cash-registers\/opening-accounts/ );
+    assert.match( actionSource, /fields\.account_balances\s*=\s*balances/ );
+    assert.equal( zhLang[ 'Total Opening Balance' ], '期初总余额' );
+
+    const accounts = [
+        { id: 4, name: '现金', system_identifier: 'cash' },
+        { id: 25, name: '微信', system_identifier: 'wechat' },
+        { id: 26, name: '支付宝', system_identifier: 'alipay' },
+    ];
+    let submitted = null;
+    const { component, sandbox } = loadOptions( actionSource, {
+        FormValidation: class {
+            validateFields() { return true; }
+            extractFields() { return { description: '' }; }
+        },
+        popupCloser: () => {},
+        nsHttpClient: {
+            get: ( url ) => ( {
+                subscribe: ( next ) => ( typeof next === 'function' ? next : next.next )(
+                    url === '/api/cash-registers/opening-accounts' ? accounts : []
+                ),
+            } ),
+            post: ( url, fields ) => {
+                submitted = { url, fields };
+                return { subscribe: ( { next } ) => next( { message: 'Opened' } ) };
+            },
+        },
+        POS: { settings: { subscribe: () => ( { unsubscribe: () => {} } ) } },
+        nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
+        Popup: { show: ( popup, params ) => params.onAction( true ) },
+    } );
+    const instance = createInstance( component, {
+        popup: {
+            params: {
+                title: 'Open Register',
+                action: 'open',
+                identifier: 'ns.cash-registers-opening',
+                register_id: 8,
+                resolve: () => {},
+                close: () => {},
+            },
+            close: () => {},
+        },
+        register_id: 8,
+    } );
+
+    instance.mounted();
+    assert.equal( instance.isOpening, true );
+    assert.equal( instance.openingAccounts.length, 3 );
+    assert.equal( instance.selectedOpeningAccountId, 4 );
+    assert.equal( instance.openingLoaded, true );
+
+    const digit = ( value ) => instance.inputValue({ identifier: value, value });
+    digit( 1 );
+    digit( 0 );
+    digit( 0 );
+    assert.equal( instance.openingBalances[ 4 ], '100' );
+    assert.equal( instance.openingTotal, 100 );
+
+    instance.selectOpeningAccount( 25 );
+    assert.equal( instance.amount, '0' );
+    digit( 1 );
+    digit( 2 );
+    instance.inputValue({ identifier: 'decimal' });
+    assert.equal( instance.openingBalances[ 25 ], '12.' );
+    assert.equal( instance.displayedAmount, 12 );
+    assert.equal( instance.openingTotal, 112 );
+
+    instance.selectOpeningAccount( 26 );
+    digit( 5 );
+    instance.inputValue({ identifier: 'decimal' });
+    digit( 5 );
+    assert.equal( instance.openingTotal, 117.5 );
+
+    instance.submit();
+    assert.equal( submitted.url, '/api/cash-registers/open/8' );
+    assert.equal( submitted.fields.amount, 117.5 );
+    assert.deepEqual( { ...submitted.fields.account_balances }, { 4: 100, 25: 12, 26: 5.5 } );
+    instance.unmounted();
+} );

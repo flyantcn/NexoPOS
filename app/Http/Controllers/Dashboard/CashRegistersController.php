@@ -74,17 +74,12 @@ class CashRegistersController extends DashboardController
      */
     public function performAction( Request $request, $action, Register $register )
     {
-        if ( $action === 'open' ) {
+        if ( $action === 'open' || $action === RegisterHistory::ACTION_OPENING ) {
             return $this->registersService->openRegister(
                 $register,
                 $request->input( 'amount' ),
-                $request->input( 'description' )
-            );
-        } elseif ( $action === RegisterHistory::ACTION_OPENING ) {
-            return $this->registersService->openRegister(
-                $register,
-                $request->input( 'amount' ),
-                $request->input( 'description' )
+                $request->input( 'description' ),
+                $request->input( 'account_balances' )
             );
         } elseif ( $action === 'close' ) {
             return $this->registersService->closeRegister(
@@ -113,6 +108,16 @@ class CashRegistersController extends DashboardController
                 accountId: $request->input( 'account_id' )
             );
         }
+    }
+
+    public function getOpeningAccounts()
+    {
+        return $this->registersService->getOpeningAccounts()->map( fn( $account ) => [
+            'id' => $account->id,
+            'name' => $account->name,
+            'account' => $account->account,
+            'system_identifier' => $account->system_identifier,
+        ] )->values();
     }
 
     public function getUsedRegister()

@@ -11,6 +11,18 @@ class TransactionAccount extends NsModel
 
     protected $table = 'nexopos_transactions_accounts';
 
+    protected function casts(): array
+    {
+        return [
+            'active' => 'boolean',
+        ];
+    }
+
+    public function scopeActive( $query )
+    {
+        return $query->where( 'active', true );
+    }
+
     public function transactions(): HasMany
     {
         return $this->hasMany( Transaction::class, 'account_id' );

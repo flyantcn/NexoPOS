@@ -1,19 +1,37 @@
 <template>
     <div>
-        <div class="shadow-lg w-[95vw] md:w-[60vw] ns-box" v-if="loaded">
+        <div class="shadow-lg w-[95vw] md:w-[60vw] ns-box" v-if="loaded && ( ! isOpening || openingLoaded )">
             <div class="border-b ns-box-header p-2 text-fontcolor flex justify-between items-center">
                 <h3 class="font-semibold">{{ title }}</h3>
                 <div><ns-close-button @click="close()"></ns-close-button></div>
             </div>
             <div class="p-2">
                 <div>
-                    <div v-if="register !== null" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
+                    <div v-if="register !== null && ! isOpening" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
                         <span>{{ __( 'Balance' ) }} </span>
                         <span><ns-pos-amount :value="register.balance" /></span>
                     </div>
-                    <div class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
-                        <span>{{ __( 'Input' ) }}</span>
+                    <div v-if="isOpening" id="opening-total-display" class="mb-2 p-3 elevation-surface font-bold border text-right flex justify-between">
+                        <span>{{ __( 'Total Opening Balance' ) }}</span>
+                        <span><ns-pos-amount :value="openingTotal" /></span>
+                    </div>
+                    <div id="register-amount-input" class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
+                        <span>{{ isOpening ? ( selectedOpeningAccount?.name || __( 'Input' ) ) : __( 'Input' ) }}</span>
                         <span><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
+                    </div>
+                </div>
+                <div v-if="isOpening" id="opening-account-balances" class="mb-2 border">
+                    <div
+                        v-for="account of openingAccounts" :key="account.id"
+                        :id="`opening-account-${account.id}`"
+                        @click="selectOpeningAccount( account.id )"
+                        class="p-2 flex justify-between items-center cursor-pointer border-b last:border-b-0"
+                        :class="account.id === selectedOpeningAccountId ? 'bg-info-primary text-white' : ''">
+                        <span>{{ account.name }}</span>
+                        <span><ns-pos-amount :value="parseBalance( openingBalances[ account.id ] )" :raw="String( openingBalances[ account.id ] || '0' )" compact /></span>
+                    </div>
+                    <div v-if="openingAccounts.length === 0" class="p-2 text-center">
+                        {{ __( 'No active accounts available. Please enable accounts and payment methods in the backend.' ) }}
                     </div>
                 </div>
                 <div class="flex flex-col md:flex-row md:-mx-2">
@@ -35,7 +53,7 @@
                 </div>
             </div>
         </div>
-        <div class="h-full w-full flex items-center justify-center" v-if="! loaded">
+        <div class="h-full w-full flex items-center justify-center" v-if="! loaded || ( isOpening && ! openingLoaded )">
             <ns-spinner></ns-spinner>
         </div>
     </div>
@@ -65,6 +83,10 @@ export default {
             action: null,
             register: null,
             loaded: false,
+            openingLoaded: false,
+            openingAccounts: [],
+            openingBalances: {},
+            selectedOpeningAccountId: null,
             register_id: null, // conditionnally provider
             validation: new FormValidation,
             fields: [],
@@ -72,11 +94,22 @@ export default {
         }
     },
     computed: {
+        isOpening() {
+            return this.action === 'open' || this.action === 'register-opening';
+        },
         decimalSeparator() {
             return ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
         },
         displayedAmount() {
-            return parseFloat( String( this.amount ).replace( this.decimalSeparator, '.' ) ) || 0;
+            return this.parseBalance( this.amount );
+        },
+        selectedOpeningAccount() {
+            return this.openingAccounts.find( account => account.id === this.selectedOpeningAccountId ) || null;
+        },
+        openingTotal() {
+            return this.openingAccounts.reduce( ( total, account ) => {
+                return total + this.parseBalance( this.openingBalances[ account.id ] );
+            }, 0 );
         },
         numpadKeys() {
             return [
@@ -100,6 +133,11 @@ export default {
             this.settings           =   settings;
         });
         this.loadFields();
+        if ( this.isOpening ) {
+            this.loadOpeningAccounts();
+        } else {
+            this.openingLoaded      =   true;
+        }
         this.bindKeyboard();
         this.popupCloser();
     },
@@ -139,10 +177,57 @@ export default {
                 .whenPressed( 'enter', () => this.submit() );
         },
 
+        parseBalance( value ) {
+            return parseFloat( String( value ?? '0' ).replace( this.decimalSeparator, '.' ) ) || 0;
+        },
+
+        loadOpeningAccounts() {
+            nsHttpClient.get( '/api/cash-registers/opening-accounts' )
+                .subscribe({
+                    next: result => {
+                        this.openingAccounts    =   Array.isArray( result ) ? result : [];
+                        const balances          =   {};
+
+                        for ( const account of this.openingAccounts ) {
+                            balances[ account.id ]  =   '0';
+                        }
+
+                        this.openingBalances    =   balances;
+                        this.selectedOpeningAccountId = this.openingAccounts[ 0 ]?.id ?? null;
+                        this.amount             =   '0';
+                        this.allSelected        =   true;
+                        this.openingLoaded      =   true;
+                    },
+                    error: error => {
+                        this.openingLoaded      =   true;
+                        return nsSnackBar.error( error.message, __( 'OKAY' ), { duration : false });
+                    }
+                });
+        },
+
+        syncOpeningBalance() {
+            if ( this.isOpening && this.selectedOpeningAccountId !== null ) {
+                this.openingBalances[ this.selectedOpeningAccountId ]   =   this.amount;
+            }
+        },
+
+        selectOpeningAccount( id ) {
+            if ( ! this.isOpening || this.selectedOpeningAccountId === id ) {
+                return;
+            }
+
+            this.syncOpeningBalance();
+            this.selectedOpeningAccountId   =   id;
+            this.amount                     =   this.openingBalances[ id ] ?? '0';
+            this.decimalMode                =   String( this.amount ).includes( this.decimalSeparator );
+            this.allSelected                =   true;
+        },
+
         definedValue( value ) {
             this.amount         =   String( value );
             this.decimalMode    =   this.amount.includes( this.decimalSeparator );
             this.allSelected    =   false;
+            this.syncOpeningBalance();
         },
 
         inputValue( key ) {
@@ -154,6 +239,7 @@ export default {
                 this.amount         =   this.allSelected ? '0' : ( this.amount.slice( 0, -1 ) || '0' );
                 this.decimalMode    =   this.amount.includes( this.decimalSeparator );
                 this.allSelected    =   false;
+                this.syncOpeningBalance();
                 return;
             }
 
@@ -165,6 +251,7 @@ export default {
                 this.amount         =   this.allSelected ? `0${this.decimalSeparator}` : `${this.amount}${this.decimalSeparator}`;
                 this.decimalMode    =   true;
                 this.allSelected    =   false;
+                this.syncOpeningBalance();
                 return;
             }
 
@@ -183,6 +270,8 @@ export default {
                         this.amount      +=  digit;
                     }
                 }
+
+                this.syncOpeningBalance();
             }
         },
 
@@ -225,9 +314,24 @@ export default {
             }
 
             this.isSubmitting    =   true;
+            this.syncOpeningBalance();
 
             const fields    =   this.validation.extractFields( this.fields );
-            fields.amount   =   this.displayedAmount;
+            fields.amount   =   this.isOpening ? this.openingTotal : this.displayedAmount;
+
+            if ( this.isOpening ) {
+                const balances  =   {};
+
+                for ( const account of this.openingAccounts ) {
+                    const value =   this.parseBalance( this.openingBalances[ account.id ] );
+
+                    if ( value > 0 ) {
+                        balances[ account.id ]  =   value;
+                    }
+                }
+
+                fields.account_balances =   balances;
+            }
 
             nsHttpClient.post( `/api/cash-registers/${this.action}/${this.register_id || this.settings.register.id}`, fields )
                 .subscribe({

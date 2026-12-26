@@ -47,10 +47,11 @@ if ( ns()->option->get( 'ns_pos_registers_enabled' ) === 'yes' ) {
     $cashRegisters[] = FormInput::multiselect(
         label: __( 'Cash Accounts' ),
         name: 'ns_pos_registers_cash_accounts',
-        description: __( 'Select the accounts available for cash in and cash out during register handover. Defaults to Cash and Bank when none is selected.' ),
+        description: __( 'Select the accounts whose opening balances are entered when opening a register and that are available for handover cash in/out. Each account is linked to a payment type from Payment Types.' ),
         value: ns()->option->get( 'ns_pos_registers_cash_accounts', [] ),
         options: Helper::toJsOptions(
             TransactionAccount::query()
+                ->where( 'active', true )
                 ->where( 'category_identifier', 'assets' )
                 ->where( 'system_identifier', '!=', 'payment_clearing' )
                 ->orderBy( 'id' )

@@ -28,6 +28,7 @@ return new class extends Migration
                 $table->integer( 'author_id' );
                 $table->string( 'uuid' )->nullable();
                 $table->string( 'system_identifier' )->nullable();
+                $table->boolean( 'active' )->default( true );
                 $table->unique( 'system_identifier', 'transactions_system_identifier_unique' );
                 $table->timestamps();
             } );

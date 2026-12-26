@@ -23,7 +23,9 @@ class CashRegistersService
 
     const EVENT_CASH_OUT = 'register_cash_out';
 
-    public function openRegister( Register $register, $amount, $description )
+    const EVENT_OPENING_BALANCE = 'register_opening_balance';
+
+    public function openRegister( Register $register, $amount, $description, ?array $accountBalances = null )
     {
         if ( $register->status !== Register::STATUS_CLOSED ) {
             throw new NotAllowedException(
@@ -33,6 +35,18 @@ class CashRegistersService
                 )
             );
         }
+
+        $balances = [];
+
+        foreach ( (array) $accountBalances as $accountId => $value ) {
+            $value = round( (float) $value, 5 );
+
+            if ( $accountId && $value > 0 ) {
+                $balances[ (int) $accountId ] = $value;
+            }
+        }
+
+        $total  =   $balances !== [] ? array_sum( $balances ) : (float) $amount;
 
         $register->status = Register::STATUS_OPENED;
         $register->used_by = Auth::id();
@@ -44,9 +58,52 @@ class CashRegistersService
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
         $registerHistory->balance_before = $register->balance;
-        $registerHistory->value = $amount;
-        $registerHistory->balance_after = ns()->currency->define( $register->balance )->additionateBy( $amount )->toFloat();
+        $registerHistory->value = $total;
+        $registerHistory->balance_after = ns()->currency->define( $register->balance )->additionateBy( $total )->toFloat();
         $registerHistory->save();
+
+        $journalService = app( AccountingJournalService::class );
+
+        if ( $balances !== [] ) {
+            foreach ( $balances as $accountId => $value ) {
+                $account = TransactionAccount::find( $accountId );
+
+                if ( ! $account instanceof TransactionAccount ) {
+                    continue;
+                }
+
+                $journalService->postRegisterAccountMovement(
+                    event: self::EVENT_OPENING_BALANCE,
+                    sourceType: RegisterHistory::class,
+                    sourceId: $registerHistory->id . ':' . $account->id,
+                    name: sprintf( __( 'Opening Balance: %s' ), $register->name ),
+                    account: $account,
+                    amount: $value,
+                    effect: 'increase',
+                    authorId: Auth::id(),
+                    triggerDate: $registerHistory->created_at,
+                    sourceColumns: [ 'register_history_id' => $registerHistory->id ],
+                );
+            }
+        } elseif ( $total > 0 ) {
+            $defaultAccount = $this->getOpeningAccounts()->first()
+                ?? TransactionAccount::query()->where( 'system_identifier', 'cash' )->first();
+
+            if ( $defaultAccount instanceof TransactionAccount ) {
+                $journalService->postRegisterAccountMovement(
+                    event: self::EVENT_OPENING_BALANCE,
+                    sourceType: RegisterHistory::class,
+                    sourceId: $registerHistory->id . ':' . $defaultAccount->id,
+                    name: sprintf( __( 'Opening Balance: %s' ), $register->name ),
+                    account: $defaultAccount,
+                    amount: $total,
+                    effect: 'increase',
+                    authorId: Auth::id(),
+                    triggerDate: $registerHistory->created_at,
+                    sourceColumns: [ 'register_history_id' => $registerHistory->id ],
+                );
+            }
+        }
 
         return [
             'status' => 'success',
@@ -408,35 +465,116 @@ class CashRegistersService
     }
 
     /**
-     * Accounts that can be selected for register cash in / cash out.
-     * Configured from POS settings > Cash Registers > Cash Accounts.
+     * Ensure the three default register accounts (Cash, WeChat, Alipay)
+     * exist and are linked to their matching payment types.
      */
-    public function getSelectableAccounts()
+    public function ensureDefaultRegisterAccounts(): void
     {
+        $defaults = [
+            'cash' => [ '现金', '1004', 'cash-payment' ],
+            'wechat' => [ '微信', '1008', 'wechat-payment' ],
+            'alipay' => [ '支付宝', '1009', 'alipay-payment' ],
+        ];
+        $accounts = [];
+
+        foreach ( $defaults as $identifier => [ $name, $accountNumber, $paymentIdentifier ] ) {
+            $account = TransactionAccount::where( 'system_identifier', $identifier )->first();
+
+            if ( ! $account instanceof TransactionAccount ) {
+                $account = new TransactionAccount;
+                $account->name = $name;
+                $account->account = $accountNumber;
+                $account->category_identifier = 'assets';
+                $account->system_identifier = $identifier;
+                $account->author_id = Auth::id() ?: 1;
+                $account->active = true;
+                $account->save();
+            }
+
+            $accounts[ $identifier ] = $account;
+
+            $paymentType = PaymentType::where( 'identifier', $paymentIdentifier )->first();
+
+            if ( ! $paymentType instanceof PaymentType ) {
+                $paymentType = new PaymentType;
+                $paymentType->identifier = $paymentIdentifier;
+                $paymentType->label = $name;
+                $paymentType->active = true;
+                $paymentType->author_id = Auth::id() ?: 1;
+            }
+
+            if ( (int) $paymentType->accounting_account_id !== (int) $account->id ) {
+                $paymentType->accounting_account_id = $account->id;
+                $paymentType->accounting_incoming_effect = 'increase';
+                $paymentType->save();
+            }
+        }
+
+        if ( ns()->option->get( 'ns_pos_registers_cash_accounts' ) === null ) {
+            ns()->option->set( 'ns_pos_registers_cash_accounts', array_values( array_map(
+                fn( TransactionAccount $account ): int => (int) $account->id,
+                $accounts
+            ) ) );
+        }
+    }
+
+    /**
+     * Active accounts that accept opening balances and are linked to an active payment type.
+     */
+    public function getOpeningAccounts()
+    {
+        $this->ensureDefaultRegisterAccounts();
+
         $configured = ns()->option->get( 'ns_pos_registers_cash_accounts', [] );
 
         if ( is_string( $configured ) ) {
             $configured = json_decode( $configured, true ) ?: [];
         }
 
+        $query = TransactionAccount::query()->where( 'active', true );
+
         if ( ! empty( $configured ) ) {
-            return TransactionAccount::query()->whereIn( 'id', $configured )->orderBy( 'id' )->get();
+            $query->whereIn( 'id', $configured );
+        } else {
+            $query->whereIn( 'system_identifier', [ 'cash', 'wechat', 'alipay' ] );
         }
 
-        $default = TransactionAccount::query()
-            ->whereIn( 'system_identifier', [ 'cash', 'bank' ] )
-            ->orderBy( 'id' )
-            ->get();
+        $linkedIds = PaymentType::query()
+            ->where( 'active', true )
+            ->whereNotNull( 'accounting_account_id' )
+            ->pluck( 'accounting_account_id' )
+            ->all();
 
-        return $default->isNotEmpty()
-            ? $default
-            : TransactionAccount::query()->where( 'category_identifier', 'assets' )->orderBy( 'id' )->get();
+        $accounts = $query->whereIn( 'id', $linkedIds )->orderBy( 'id' )->get();
+
+        if ( $accounts->isEmpty() && empty( $configured ) ) {
+            return TransactionAccount::query()
+                ->where( 'active', true )
+                ->whereIn( 'system_identifier', [ 'cash', 'bank' ] )
+                ->orderBy( 'id' )
+                ->get();
+        }
+
+        return $accounts;
+    }
+
+    /**
+     * Accounts that can be selected for register cash in / cash out.
+     * Configured from POS settings > Cash Registers > Cash Accounts.
+     */
+    public function getSelectableAccounts()
+    {
+        $accounts = $this->getOpeningAccounts();
+
+        return $accounts->isNotEmpty()
+            ? $accounts
+            : TransactionAccount::query()->where( 'active', true )->where( 'category_identifier', 'assets' )->orderBy( 'id' )->get();
     }
 
     private function resolveRegisterAccount( ?int $accountId ): ?TransactionAccount
     {
         if ( $accountId ) {
-            return TransactionAccount::find( $accountId );
+            return TransactionAccount::where( 'active', true )->find( $accountId );
         }
 
         return $this->getSelectableAccounts()->first()

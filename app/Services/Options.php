@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Option;
 use App\Models\PaymentType;
+use App\Models\TransactionAccount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -43,7 +44,10 @@ class Options
             'ns_pos_order_types' => [ 'takeaway', 'delivery' ],
             'ns_pos_default_order_type' => 'takeaway',
             'ns_pos_registers_default_change_payment_type' => PaymentType::where( 'identifier', 'cash-payment' )->first()?->id ?? 1,
-            'ns_pos_registers_cash_accounts' => [],
+            'ns_pos_registers_cash_accounts' => TransactionAccount::query()
+                ->whereIn( 'system_identifier', [ 'cash', 'wechat', 'alipay' ] )
+                ->pluck( 'id' )
+                ->all(),
         ];
 
         $options = array_merge( $defaultOptions, $options );

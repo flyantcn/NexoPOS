@@ -205,7 +205,7 @@ class PaymentTypeCrud extends CrudService
                                 'value' => $account->id,
                             ] )->all(),
                             value: $entry->accounting_account_id ?? '',
-                            description: __( 'Select the account used when this payment method receives money. Leave empty to use the automatic Cash, Bank, Wallet, or Payment Clearing mapping.' ),
+                            description: __( 'Select the account credited when this payment method receives money. Link a payment method to an account to include that account in cash register opening balances and handover.' ),
                         ),
                         FormInput::select(
                             label: __( 'Incoming Accounting Effect' ),

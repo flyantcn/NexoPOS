@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware( NsRestrictMiddleware::arguments( 'nexopos.read.registers' ) )->group( function () {
     Route::get( 'cash-registers/{id?}', [ CashRegistersController::class, 'getRegisters' ] )->where( [ 'id' => '[0-9]+' ] );
     Route::get( 'cash-registers/used', [ CashRegistersController::class, 'getUsedRegister' ] );
+    Route::get( 'cash-registers/opening-accounts', [ CashRegistersController::class, 'getOpeningAccounts' ] );
     Route::get( 'cash-registers/session-history/{register}', [ CashRegistersController::class, 'getSessionHistory' ] );
 } );
 

@@ -1,0 +1,189 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Crud\TransactionAccountCrud;
+use App\Models\Customer;
+use App\Models\CustomerGroup;
+use App\Models\PaymentType;
+use App\Models\Register;
+use App\Models\RegisterHistory;
+use App\Models\TransactionAccount;
+use App\Models\TransactionHistory;
+use App\Services\CashRegistersService;
+use Tests\TestCase;
+use Tests\Traits\WithAuthentication;
+
+class PosRegisterOpeningAccountsTest extends TestCase
+{
+    use WithAuthentication;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->attemptAuthenticate();
+
+        if ( Customer::count() === 0 ) {
+            if ( CustomerGroup::count() === 0 ) {
+                CustomerGroup::factory()->create();
+            }
+            Customer::factory()->create();
+        }
+
+        ns()->option->set( 'ns_pos_registers_enabled', 'no' );
+    }
+
+    public function test_default_register_accounts_are_seeded_and_linked_to_payment_types(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $cash = TransactionAccount::where( 'system_identifier', 'cash' )->firstOrFail();
+        $wechat = TransactionAccount::where( 'system_identifier', 'wechat' )->firstOrFail();
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+
+        ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        PaymentType::whereIn( 'identifier', [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] )
+            ->update( [ 'active' => true ] );
+
+        $this->assertTrue( (bool) $cash->active );
+        $this->assertTrue( (bool) $wechat->active );
+        $this->assertTrue( (bool) $alipay->active );
+
+        foreach ( [
+            'cash-payment' => $cash->id,
+            'wechat-payment' => $wechat->id,
+            'alipay-payment' => $alipay->id,
+        ] as $identifier => $accountId ) {
+            $paymentType = PaymentType::where( 'identifier', $identifier )->firstOrFail();
+            $this->assertEquals( $accountId, $paymentType->accounting_account_id );
+        }
+
+        $openingIds = $service->getOpeningAccounts()->pluck( 'id' )->all();
+        $this->assertContains( $cash->id, $openingIds );
+        $this->assertContains( $wechat->id, $openingIds );
+        $this->assertContains( $alipay->id, $openingIds );
+
+        $response = $this->json( 'GET', '/api/cash-registers/opening-accounts' );
+        $response->assertOk();
+        $names = collect( $response->json() )->pluck( 'name' )->all();
+        $this->assertContains( $cash->name, $names );
+        $this->assertContains( $wechat->name, $names );
+        $this->assertContains( $alipay->name, $names );
+        $this->assertEquals( '微信', $wechat->name );
+        $this->assertEquals( '支付宝', $alipay->name );
+
+        $formJson = json_encode( app( TransactionAccountCrud::class )->getForm() );
+        $this->assertStringContainsString( '"name":"active"', $formJson );
+        $this->assertStringContainsString( '"type":"switch"', $formJson );
+    }
+
+    public function test_opening_balances_post_to_each_account_and_payment_credits_linked_account(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $cash = TransactionAccount::where( 'system_identifier', 'cash' )->firstOrFail();
+        $wechat = TransactionAccount::where( 'system_identifier', 'wechat' )->firstOrFail();
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+
+        ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        PaymentType::whereIn( 'identifier', [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] )
+            ->update( [ 'active' => true ] );
+
+        $register = new Register;
+        $register->name = 'Opening Accounts Register';
+        $register->status = Register::STATUS_CLOSED;
+        $register->author_id = auth()->id();
+        $register->balance = 0;
+        $register->save();
+
+        $beforeCash = $this->accountBalance( $cash->id );
+        $beforeWechat = $this->accountBalance( $wechat->id );
+        $beforeAlipay = $this->accountBalance( $alipay->id );
+
+        $service->openRegister( $register, 0, 'opening', [
+            $cash->id => 100,
+            $wechat->id => 50,
+            $alipay->id => 25,
+        ] );
+
+        $history = RegisterHistory::where( 'register_id', $register->id )
+            ->where( 'action', RegisterHistory::ACTION_OPENING )
+            ->firstOrFail();
+
+        $this->assertEquals( 175, $history->value );
+        $this->assertEquals( 175, $register->fresh()->balance );
+        $this->assertEquals( $beforeCash + 100, $this->accountBalance( $cash->id ) );
+        $this->assertEquals( $beforeWechat + 50, $this->accountBalance( $wechat->id ) );
+        $this->assertEquals( $beforeAlipay + 25, $this->accountBalance( $alipay->id ) );
+
+        $wechatBeforeOrder = $this->accountBalance( $wechat->id );
+
+        $response = $this->json( 'POST', 'api/orders', [
+            'customer_id' => Customer::firstOrFail()->id,
+            'type' => [ 'identifier' => 'takeaway' ],
+            'discount_type' => 'flat',
+            'discount_percentage' => 0,
+            'discount' => 0,
+            'products' => [
+                [
+                    'name' => 'Opening Account Product',
+                    'unit_name' => 'pcs',
+                    'quantity' => 1,
+                    'unit_price' => 80,
+                    'total_price' => 80,
+                    'tax_type' => 'inclusive',
+                    'tax_value' => 0,
+                    'discount' => 0,
+                ],
+            ],
+            'payments' => [
+                [ 'identifier' => 'wechat-payment', 'value' => 80 ],
+            ],
+            'register_id' => $register->id,
+        ] );
+
+        $response->assertOk()->assertJsonPath( 'status', 'success' );
+        $this->assertEquals( $wechatBeforeOrder + 80, $this->accountBalance( $wechat->id ) );
+    }
+
+    public function test_deactivating_account_disables_linked_payment_types_and_hides_from_opening_accounts(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+        $paymentType = PaymentType::where( 'identifier', 'alipay-payment' )->firstOrFail();
+        $paymentType->active = true;
+        $paymentType->save();
+
+        $this->assertContains( $alipay->id, $service->getOpeningAccounts()->pluck( 'id' )->all() );
+
+        app( TransactionAccountCrud::class )->filterPutInputs( [
+            'sub_category_id' => $alipay->sub_category_id,
+            'active' => false,
+        ], $alipay );
+
+        $this->assertFalse( (bool) $paymentType->fresh()->active );
+        $this->assertNotContains( $alipay->id, $service->getOpeningAccounts()->pluck( 'id' )->all() );
+        $this->assertNotContains( $alipay->id, $service->getSelectableAccounts()->pluck( 'id' )->all() );
+
+        $alipay->active = true;
+        $alipay->save();
+        $paymentType->active = true;
+        $paymentType->save();
+    }
+
+    private function accountBalance( int $accountId ): float
+    {
+        return (float) TransactionHistory::query()
+            ->where( 'transaction_account_id', $accountId )
+            ->where( 'status', TransactionHistory::STATUS_ACTIVE )
+            ->get()
+            ->sum( fn( TransactionHistory $line ): float => $line->operation === TransactionHistory::OPERATION_DEBIT
+                ? (float) $line->value
+                : -(float) $line->value );
+    }
+}

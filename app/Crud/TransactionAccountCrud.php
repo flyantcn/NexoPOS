@@ -7,9 +7,11 @@ use App\Classes\CrudForm;
 use App\Classes\CrudTable;
 use App\Classes\FormInput;
 use App\Exceptions\NotAllowedException;
+use App\Models\PaymentType;
 use App\Models\TransactionAccount;
 use App\Services\CrudEntry;
 use App\Services\CrudService;
+use App\Services\Helper;
 use App\Services\UsersService;
 use Illuminate\Http\Request;
 use TorMorten\Eventy\Facades\Events as Hook;
@@ -197,6 +199,14 @@ class TransactionAccountCrud extends CrudService
                             description: __( 'Provide the accounting number for this category. If left empty, it will be generated automatically.' ),
                             value: $entry->account ?? '',
                         ),
+                        FormInput::switch(
+                            options: Helper::kvToJsOptions( [ __( 'No' ), __( 'Yes' ) ] ),
+                            name: 'active',
+                            label: __( 'Active' ),
+                            description: __( 'Disable an account to hide it from cash register opening balances and handover.' ),
+                            validation: 'required',
+                            value: $entry->active ?? 1,
+                        ),
                         FormInput::textarea(
                             label: __( 'Description' ),
                             name: 'description',
@@ -246,6 +256,10 @@ class TransactionAccountCrud extends CrudService
 
         if ( empty( $inputs[ 'account' ] ) ) {
             $inputs[ 'account' ] = str_pad( $entry->id, 5, '0', STR_PAD_LEFT );
+        }
+
+        if ( array_key_exists( 'active', $inputs ) && ! $inputs[ 'active' ] ) {
+            PaymentType::where( 'accounting_account_id', $entry->id )->update( [ 'active' => false ] );
         }
 
         return $inputs;
@@ -342,6 +356,10 @@ class TransactionAccountCrud extends CrudService
             CrudTable::column(
                 label: __( 'Account' ),
                 identifier: 'account',
+            ),
+            CrudTable::column(
+                label: __( 'Active' ),
+                identifier: 'active',
             ),
             CrudTable::column(
                 label: __( 'Author' ),
