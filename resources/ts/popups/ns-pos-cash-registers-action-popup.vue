@@ -13,7 +13,7 @@
                     </div>
                     <div class="mb-2 p-3 bg-success-primary font-bold text-right flex justify-between">
                         <span>{{ __( 'Input' ) }}</span>
-                        <span><ns-pos-amount :value="displayedAmount" /></span>
+                        <span><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
                     </div>
                 </div>
                 <div class="flex flex-col md:flex-row md:-mx-2">
@@ -72,8 +72,11 @@ export default {
         }
     },
     computed: {
+        decimalSeparator() {
+            return ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
+        },
         displayedAmount() {
-            return parseFloat( this.amount ) || 0;
+            return parseFloat( String( this.amount ).replace( this.decimalSeparator, '.' ) ) || 0;
         },
         numpadKeys() {
             return [
@@ -138,7 +141,7 @@ export default {
 
         definedValue( value ) {
             this.amount         =   String( value );
-            this.decimalMode    =   this.amount.includes( '.' );
+            this.decimalMode    =   this.amount.includes( this.decimalSeparator );
             this.allSelected    =   false;
         },
 
@@ -149,7 +152,7 @@ export default {
 
             if ( key.identifier === 'backspace' ) {
                 this.amount         =   this.allSelected ? '0' : ( this.amount.slice( 0, -1 ) || '0' );
-                this.decimalMode    =   this.amount.includes( '.' );
+                this.decimalMode    =   this.amount.includes( this.decimalSeparator );
                 this.allSelected    =   false;
                 return;
             }
@@ -159,7 +162,7 @@ export default {
                     return;
                 }
 
-                this.amount         =   this.allSelected ? '0.' : `${this.amount}.`;
+                this.amount         =   this.allSelected ? `0${this.decimalSeparator}` : `${this.amount}${this.decimalSeparator}`;
                 this.decimalMode    =   true;
                 this.allSelected    =   false;
                 return;
@@ -169,7 +172,7 @@ export default {
 
             if ( digits.match( /^\d+$/ ) ) {
                 for ( const digit of digits ) {
-                    if ( this.decimalMode && ( this.amount.split( '.' )[ 1 ] || '' ).length >= this.precision ) {
+                    if ( this.decimalMode && ( this.amount.split( this.decimalSeparator )[ 1 ] || '' ).length >= this.precision ) {
                         break;
                     }
 

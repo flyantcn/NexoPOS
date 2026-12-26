@@ -18,12 +18,25 @@ export default {
             type: Boolean,
             default: false,
         },
+        raw: {
+            default: null,
+        },
     },
     computed: {
         currencyPosition() {
             return typeof ns !== 'undefined' ? ns.currency?.ns_currency_position : null;
         },
         formatted() {
+            if ( this.raw !== null && this.raw !== undefined ) {
+                const zero  =   nsCurrency( 0 );
+
+                if ( this.currencyPosition === 'after' ) {
+                    return `${this.raw}${zero.replace( /^[\d\-+.,]+/, '' )}`;
+                }
+
+                return `${zero.replace( /[\d\-+.,]+$/, '' )}${this.raw}`;
+            }
+
             const text      =   nsCurrency( this.value );
             const decimal   =   ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
             const parts     =   text.split( decimal );

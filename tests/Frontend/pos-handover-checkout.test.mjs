@@ -427,6 +427,7 @@ test( 'register action popup amount keypad starts at units and accepts decimals'
     const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
     assert.match( actionSource, /id="register-amount-numpad"/ );
     assert.match( actionSource, /\{ identifier: 'decimal', label: '\.' \}/ );
+    assert.match( actionSource, /<ns-pos-amount :value="displayedAmount" :raw="amount" \/>/ );
     assert.doesNotMatch( actionSource, /<ns-numpad :floating="true"/ );
 
     const { component } = loadOptions( actionSource, {
@@ -451,6 +452,8 @@ test( 'register action popup amount keypad starts at units and accepts decimals'
     assert.equal( instance.displayedAmount, 100 );
 
     instance.inputValue({ identifier: 'decimal' });
+    assert.equal( instance.amount, '100.' );
+    assert.equal( instance.displayedAmount, 100 );
     digit( 5 );
     digit( 9 );
     digit( 1 );

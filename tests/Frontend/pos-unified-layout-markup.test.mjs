@@ -197,11 +197,14 @@ test( 'POS currency uses a responsive gap component without touching global nsCu
     const formattedBody = component.slice( formattedStart + 'formatted() {'.length, formattedEnd ).trim().replace( /\n        \},?$/, '' );
     const ns = { currency: { ns_currency_decimal_separator: '.' } };
     const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
-    const formatted = new Function( 'value', 'nsCurrency', 'ns', `return (function() { ${formattedBody} }).call({ value });` );
-    assert.equal( formatted( 10, format, ns ), 'CNY10' );
-    assert.equal( formatted( 10.5, format, ns ), 'CNY10.5' );
-    assert.equal( formatted( 10.50, format, ns ), 'CNY10.5' );
-    assert.equal( formatted( 10.56, format, ns ), 'CNY10.56' );
+    assert.match( component, /raw:\s*\{\s*default:\s*null,\s*\}/ );
+    const formatted = new Function( 'value', 'raw', 'nsCurrency', 'ns', `return (function() { ${formattedBody} }).call({ value, raw });` );
+    assert.equal( formatted( 10, null, format, ns ), 'CNY10' );
+    assert.equal( formatted( 10.5, null, format, ns ), 'CNY10.5' );
+    assert.equal( formatted( 10.50, null, format, ns ), 'CNY10.5' );
+    assert.equal( formatted( 10.56, null, format, ns ), 'CNY10.56' );
+    assert.equal( formatted( 12, '12.', format, ns ), 'CNY12.' );
+    assert.equal( formatted( 12.5, '12.5', format, ns ), 'CNY12.5' );
 
     for ( const path of [
         'resources/ts/pages/dashboard/pos/ns-pos-cart.vue',
