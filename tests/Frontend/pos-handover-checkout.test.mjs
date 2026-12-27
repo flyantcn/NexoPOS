@@ -458,6 +458,37 @@ test( 'change method sits inside the change amount block and Full Payment closes
     instance.unmounted();
 } );
 
+test( 'Full Payment preserves typed overpayment and selected change method', () => {
+    const order = { total: 23, tendered: 0, change: 0, payments: [] };
+    const { component, sandbox } = loadOptions( paymentSource );
+    const { pos, submitted } = makePOS( order );
+    sandbox.POS = pos;
+    sandbox.Popup.show = () => ( { close: () => {} } );
+
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        order,
+        activePayment: { identifier: 'cash-payment', label: '现金' },
+        printReceipt: false,
+    } );
+
+    instance.mounted();
+    instance.changeMethodId = 5;
+    instance.backValue = '25';
+    instance.allSelected = false;
+    assert.equal( instance.displayedChange, 2 );
+
+    instance.makeFullPayment();
+    assert.equal( order.payments.length, 1 );
+    assert.equal( order.payments[ 0 ].identifier, 'cash-payment' );
+    assert.equal( order.payments[ 0 ].value, 25 );
+    assert.equal( order.tendered, 25 );
+    assert.equal( order.change, 2 );
+    assert.equal( submitted.length, 1 );
+    assert.equal( submitted[ 0 ].change_payment_type, 5 );
+    instance.unmounted();
+} );
+
 test( 'register action popup amount keypad starts at units and accepts decimals', () => {
     const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
     assert.match( actionSource, /id="register-amount-numpad"/ );

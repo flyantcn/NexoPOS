@@ -648,11 +648,19 @@ export default {
             }
 
             const order     =   POS.order.getValue();
+            const remaining =   Math.max( ( Number( order.total ) || 0 ) - ( Number( order.tendered ) || 0 ), 0 );
 
             try {
-                if ( order.tendered < order.total ) {
+                if ( remaining > 0 ) {
+                    /**
+                     * Respect an amount already typed on the keypad when it exceeds
+                     * the remaining due, so the selected change method receives the
+                     * difference (e.g. 25 tendered on 23 due returns 2 change).
+                     */
+                    const amount    =   Math.max( this.enteredAmount, remaining );
+
                     POS.addPayment({
-                        value: order.total - order.tendered,
+                        value: amount,
                         identifier: this.activePayment.identifier,
                         selected: false,
                         label: this.activePayment.label,

@@ -20,6 +20,8 @@ class CashRegistersService
 {
     const EVENT_ORDER_CHANGE = 'register_order_change';
 
+    const EVENT_ORDER_OVERPAYMENT = 'register_order_overpayment';
+
     const EVENT_CASH_IN = 'register_cash_in';
 
     const EVENT_CASH_OUT = 'register_cash_out';
@@ -57,6 +59,7 @@ class CashRegistersService
 
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
+        $registerHistory->store_id = $register->store_id;
         $registerHistory->action = RegisterHistory::ACTION_OPENING;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
@@ -154,6 +157,7 @@ class CashRegistersService
 
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
+        $registerHistory->store_id = $register->store_id;
         $registerHistory->action = RegisterHistory::ACTION_CLOSING;
         $registerHistory->transaction_type = $diffType;
         $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $closingAmount )->toFloat();
@@ -286,6 +290,7 @@ class CashRegistersService
 
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
+        $registerHistory->store_id = $register->store_id;
         $registerHistory->action = RegisterHistory::ACTION_CASHING;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
@@ -340,6 +345,7 @@ class CashRegistersService
         if ( ! $cashRegisterHistory instanceof RegisterHistory ) {
             $cashRegisterHistory = new RegisterHistory;
             $cashRegisterHistory->register_id = $orderPayment->order->register_id;
+            $cashRegisterHistory->store_id = $orderPayment->order->store_id ?? $register->store_id;
             $cashRegisterHistory->payment_id = $orderPayment->id;
             $cashRegisterHistory->payment_type_id = $orderPayment->type->id;
             $cashRegisterHistory->account_id = $orderPayment->type->accounting_account_id;
@@ -421,6 +427,7 @@ class CashRegistersService
 
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
+        $registerHistory->store_id = $register->store_id;
         $registerHistory->action = RegisterHistory::ACTION_CASHOUT;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
@@ -546,6 +553,7 @@ class CashRegistersService
                 $registerHistory->payment_type_id = $changePaymentType->id;
                 $registerHistory->account_id = $account->id;
                 $registerHistory->register_id = $register->id;
+                $registerHistory->store_id = $order->store_id ?? $register->store_id;
                 $registerHistory->order_id = $order->id;
                 $registerHistory->action = RegisterHistory::ACTION_ORDER_CHANGE;
                 $registerHistory->author_id = $order->author_id;
@@ -570,6 +578,35 @@ class CashRegistersService
                         'order_id' => $order->id,
                     ],
                 );
+
+                /**
+                 * The general ledger caps each posted payment to the order total to
+                 * keep accounts receivable balanced. Cash collected above that total
+                 * and handed back as change still passed through the till of the
+                 * payment method that collected it, so post the excess against that
+                 * account (balanced with the clearing account).
+                 */
+                $overpayment = round( (float) $order->tendered - (float) $order->total, 5 );
+                $lastPayment = $order->payments->sortByDesc( 'id' )->first();
+
+                if ( $overpayment > 0 && $lastPayment instanceof OrderPayment ) {
+                    [ $paymentAccount, $paymentIncomingEffect ] = $journalService->paymentMapping( $lastPayment->identifier );
+
+                    $journalService->postRegisterAccountMovement(
+                        event: self::EVENT_ORDER_OVERPAYMENT,
+                        sourceType: RegisterHistory::class,
+                        sourceId: $registerHistory->id . ':overpayment',
+                        name: __( 'Overpayment' ) . ': ' . ( $lastPayment->type?->label ?? $paymentAccount->name ),
+                        account: $paymentAccount,
+                        amount: $overpayment,
+                        effect: $paymentIncomingEffect,
+                        authorId: $order->author_id,
+                        triggerDate: $registerHistory->created_at,
+                        sourceColumns: [
+                            'order_id' => $order->id,
+                        ],
+                    );
+                }
             }
         }
     }

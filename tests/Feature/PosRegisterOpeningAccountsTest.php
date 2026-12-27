@@ -6,6 +6,7 @@ use App\Crud\PaymentTypeCrud;
 use App\Crud\TransactionAccountCrud;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
+use App\Models\Order;
 use App\Models\PaymentType;
 use App\Models\Register;
 use App\Models\RegisterHistory;
@@ -285,6 +286,89 @@ class PosRegisterOpeningAccountsTest extends TestCase
         $this->assertEquals( 25, $balances[ $alipay->id ][ 'balance' ] );
         $this->assertEquals( 260, $details->balance );
         $this->assertEquals( 260, $balances->sum( 'balance' ) );
+    }
+
+    public function test_cash_overpayment_with_wechat_change_credits_cash_and_debits_wechat(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $cash = TransactionAccount::where( 'system_identifier', 'cash' )->firstOrFail();
+        $wechat = TransactionAccount::where( 'system_identifier', 'wechat' )->firstOrFail();
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+        $wechatPayment = PaymentType::where( 'identifier', 'wechat-payment' )->firstOrFail();
+
+        ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        ns()->option->set( 'ns_pos_registers_enabled', 'yes' );
+        PaymentType::whereIn( 'identifier', [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] )
+            ->update( [ 'active' => true ] );
+
+        $register = new Register;
+        $register->name = 'Overpayment Change Register';
+        $register->status = Register::STATUS_CLOSED;
+        $register->author_id = auth()->id();
+        $register->balance = 0;
+        $register->save();
+
+        $service->openRegister( $register, 0, 'opening', [
+            $cash->id => 200,
+            $wechat->id => 200,
+            $alipay->id => 200,
+        ] );
+
+        $response = $this->json( 'POST', 'api/orders', [
+            'customer_id' => Customer::firstOrFail()->id,
+            'type' => [ 'identifier' => 'takeaway' ],
+            'discount_type' => 'flat',
+            'discount_percentage' => 0,
+            'discount' => 0,
+            'products' => [
+                [
+                    'name' => 'Overpayment Change Product',
+                    'unit_name' => 'pcs',
+                    'quantity' => 1,
+                    'unit_price' => 23,
+                    'total_price' => 23,
+                    'tax_type' => 'inclusive',
+                    'tax_value' => 0,
+                    'discount' => 0,
+                ],
+            ],
+            'payments' => [
+                [ 'identifier' => 'cash-payment', 'value' => 25 ],
+            ],
+            'register_id' => $register->id,
+            'change_payment_type' => $wechatPayment->id,
+        ] );
+        $response->assertOk()->assertJsonPath( 'status', 'success' );
+
+        $order = Order::findOrFail( $response->json( 'data.order.id' ) );
+        $this->assertEquals( 25, $order->tendered );
+        $this->assertEquals( 2, $order->change );
+        $this->assertEquals( $wechatPayment->id, $order->change_payment_type );
+
+        $service->saveOrderChange( $order );
+
+        $changeHistory = RegisterHistory::where( 'order_id', $order->id )
+            ->where( 'action', RegisterHistory::ACTION_ORDER_CHANGE )
+            ->firstOrFail();
+        $this->assertEquals( $wechat->id, $changeHistory->account_id );
+        $this->assertEquals( 2, $changeHistory->value );
+        $this->assertEquals( $register->store_id, $changeHistory->store_id );
+
+        $paymentHistory = RegisterHistory::where( 'order_id', $order->id )
+            ->where( 'action', RegisterHistory::ACTION_ORDER_PAYMENT )
+            ->firstOrFail();
+        $this->assertEquals( $register->store_id, $paymentHistory->store_id );
+
+        $details = $service->getRegisterDetails( $register->fresh() );
+        $balances = collect( $details->account_balances )->keyBy( 'id' );
+
+        $this->assertEquals( 225, $balances[ $cash->id ][ 'balance' ] );
+        $this->assertEquals( 198, $balances[ $wechat->id ][ 'balance' ] );
+        $this->assertEquals( 200, $balances[ $alipay->id ][ 'balance' ] );
+        $this->assertEquals( 623, $details->balance );
+        $this->assertEquals( 623, $balances->sum( 'balance' ) );
     }
 
     private function accountBalance( int $accountId ): float
