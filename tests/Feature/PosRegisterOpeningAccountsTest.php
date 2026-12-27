@@ -221,6 +221,72 @@ class PosRegisterOpeningAccountsTest extends TestCase
             ->paymentMapping( 'new-register-payment' )[ 0 ]->id );
     }
 
+    public function test_register_details_report_total_and_per_account_session_balances(): void
+    {
+        $service = app( CashRegistersService::class );
+        $service->ensureDefaultRegisterAccounts();
+
+        $cash = TransactionAccount::where( 'system_identifier', 'cash' )->firstOrFail();
+        $wechat = TransactionAccount::where( 'system_identifier', 'wechat' )->firstOrFail();
+        $alipay = TransactionAccount::where( 'system_identifier', 'alipay' )->firstOrFail();
+
+        ns()->option->set( 'ns_pos_registers_cash_accounts', [ $cash->id, $wechat->id, $alipay->id ] );
+        ns()->option->set( 'ns_pos_registers_enabled', 'yes' );
+        PaymentType::whereIn( 'identifier', [ 'cash-payment', 'wechat-payment', 'alipay-payment' ] )
+            ->update( [ 'active' => true ] );
+
+        $register = new Register;
+        $register->name = 'Handover Balance Register';
+        $register->status = Register::STATUS_CLOSED;
+        $register->author_id = auth()->id();
+        $register->balance = 0;
+        $register->save();
+
+        $service->openRegister( $register, 0, 'opening', [
+            $cash->id => 100,
+            $wechat->id => 50,
+            $alipay->id => 25,
+        ] );
+
+        $register->refresh();
+        $service->cashIng( $register, 10, 'cash in', $wechat->id );
+        $service->cashOut( $register, 5, 'cash out', $cash->id );
+
+        $response = $this->json( 'POST', 'api/orders', [
+            'customer_id' => Customer::firstOrFail()->id,
+            'type' => [ 'identifier' => 'takeaway' ],
+            'discount_type' => 'flat',
+            'discount_percentage' => 0,
+            'discount' => 0,
+            'products' => [
+                [
+                    'name' => 'Handover Balance Product',
+                    'unit_name' => 'pcs',
+                    'quantity' => 1,
+                    'unit_price' => 80,
+                    'total_price' => 80,
+                    'tax_type' => 'inclusive',
+                    'tax_value' => 0,
+                    'discount' => 0,
+                ],
+            ],
+            'payments' => [
+                [ 'identifier' => 'wechat-payment', 'value' => 80 ],
+            ],
+            'register_id' => $register->id,
+        ] );
+        $response->assertOk()->assertJsonPath( 'status', 'success' );
+
+        $details = $service->getRegisterDetails( $register->fresh() );
+        $balances = collect( $details->account_balances )->keyBy( 'id' );
+
+        $this->assertEquals( 95, $balances[ $cash->id ][ 'balance' ] );
+        $this->assertEquals( 140, $balances[ $wechat->id ][ 'balance' ] );
+        $this->assertEquals( 25, $balances[ $alipay->id ][ 'balance' ] );
+        $this->assertEquals( 260, $details->balance );
+        $this->assertEquals( 260, $balances->sum( 'balance' ) );
+    }
+
     private function accountBalance( int $accountId ): float
     {
         return (float) TransactionHistory::query()

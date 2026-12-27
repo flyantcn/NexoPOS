@@ -10,6 +10,7 @@ use App\Models\PaymentType;
 use App\Models\Register;
 use App\Models\RegisterHistory;
 use App\Models\TransactionAccount;
+use App\Models\TransactionHistory;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -660,6 +661,65 @@ class CashRegistersService
     }
 
     /**
+     * Ledger-based balances of the register accounts for the current shift.
+     *
+     * @return array<int, array{id: int, name: string, balance: float}>
+     */
+    public function getSessionAccountBalances( Register $register ): array
+    {
+        $accounts = $this->getOpeningAccounts();
+
+        if ( $accounts->isEmpty() ) {
+            return [];
+        }
+
+        $lastOpening = RegisterHistory::where( 'register_id', $register->id )
+            ->where( 'action', RegisterHistory::ACTION_OPENING )
+            ->orderBy( 'id', 'desc' )
+            ->first();
+
+        if ( ! $lastOpening instanceof RegisterHistory ) {
+            return $accounts->map( fn( TransactionAccount $account ): array => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'balance' => 0.0,
+            ] )->all();
+        }
+
+        $histories = RegisterHistory::where( 'register_id', $register->id )
+            ->where( 'id', '>=', $lastOpening->id )
+            ->get();
+
+        $historyIds = $histories->pluck( 'id' )->all();
+        $orderIds = $histories->whereNotNull( 'order_id' )->pluck( 'order_id' )->all();
+
+        $lines = TransactionHistory::query()
+            ->where( 'status', TransactionHistory::STATUS_ACTIVE )
+            ->whereIn( 'transaction_account_id', $accounts->pluck( 'id' )->all() )
+            ->where( function ( $query ) use ( $historyIds, $orderIds ) {
+                $query->whereIn( 'register_history_id', $historyIds )
+                    ->orWhereIn( 'order_id', $orderIds );
+            } )
+            ->get();
+
+        $totals = [];
+
+        foreach ( $lines as $line ) {
+            $accountId = (int) $line->transaction_account_id;
+            $amount = (float) $line->value * ( $line->operation === TransactionHistory::OPERATION_DEBIT ? 1 : -1 );
+            $totals[ $accountId ] = ( $totals[ $accountId ] ?? 0 ) + $amount;
+        }
+
+        return $accounts->map( function ( TransactionAccount $account ) use ( $totals ): array {
+            return [
+                'id' => $account->id,
+                'name' => $account->name,
+                'balance' => round( $totals[ $account->id ] ?? 0, 2 ),
+            ];
+        } )->all();
+    }
+
+    /**
      * Update the register with various details.
      */
     public function getRegisterDetails( Register $register ): Register
@@ -667,6 +727,7 @@ class CashRegistersService
         $register->status_label = $this->getRegisterStatusLabel( $register->status );
         $register->opening_balance = 0;
         $register->total_sale_amount = 0;
+        $register->account_balances = $this->getSessionAccountBalances( $register );
 
         if ( $register->status === Register::STATUS_OPENED ) {
             $history = $register->history()

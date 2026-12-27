@@ -222,8 +222,25 @@ export default {
                 <span class="font-bold"><ns-pos-amount :value="register.total_sale_amount" /></span>
             </div>
             <div class="h-16 text-3xl bg-success-primary success flex items-center justify-between px-3">
-                <span class="">{{ __( 'Balance' ) }}</span>
+                <span class="">{{ __( 'Total Balance' ) }}</span>
                 <span class="font-bold"><ns-pos-amount :value="register.balance" /></span>
+            </div>
+        </div>
+        <div v-if="isRegisterOpened && register.account_balances && register.account_balances.length > 0"
+            id="shift-account-balances" class="px-3 py-2 border-b border-box-edge elevation-surface">
+            <div class="text-xs font-semibold uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                <i class="las la-wallet"></i>
+                <span>{{ __( 'Account Balances' ) }}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div v-for="account of register.account_balances" :key="account.id"
+                    class="rounded-lg border border-pos-button-edge px-3 py-2 flex justify-between items-center gap-2">
+                    <span class="font-semibold flex items-center gap-1.5">
+                        <i class="las la-coins"></i>
+                        {{ account.name }}
+                    </span>
+                    <span class="font-bold"><ns-pos-amount :value="account.balance" compact /></span>
+                </div>
             </div>
         </div>
         <div class="h-32 ns-box-body border-b py-1 flex items-center justify-center" v-if="register.total_sale_amount === undefined && register.balance === undefined">
