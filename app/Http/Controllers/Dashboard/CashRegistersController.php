@@ -85,13 +85,15 @@ class CashRegistersController extends DashboardController
             return $this->registersService->closeRegister(
                 $register,
                 $request->input( 'amount' ),
-                $request->input( 'description' )
+                $request->input( 'description' ),
+                $request->input( 'account_balances' )
             );
         } elseif ( $action === RegisterHistory::ACTION_CLOSING ) {
             return $this->registersService->closeRegister(
                 $register,
                 $request->input( 'amount' ),
-                $request->input( 'description' )
+                $request->input( 'description' ),
+                $request->input( 'account_balances' )
             );
         } elseif ( $action === RegisterHistory::ACTION_CASHING ) {
             return $this->registersService->cashIng(
@@ -118,6 +120,11 @@ class CashRegistersController extends DashboardController
             'account' => $account->account,
             'system_identifier' => $account->system_identifier,
         ] )->values();
+    }
+
+    public function getHandoverAccountBalances( Register $register )
+    {
+        return $this->registersService->getHandoverAccountBalances( $register );
     }
 
     public function getUsedRegister()
@@ -182,6 +189,12 @@ class CashRegistersController extends DashboardController
                     ->where( 'nexopos_registers_history.id', '>=', $lastOpening->id );
 
                 $history = $historyRequest->get();
+
+                $history->each( function ( RegisterHistory $session ) {
+                    $session->account_balances = $session->account_balances
+                        ? ( json_decode( $session->account_balances, true ) ?: [] )
+                        : [];
+                } );
 
                 $history->each( function ( RegisterHistory $session ) {
                     switch ( $session->action ) {

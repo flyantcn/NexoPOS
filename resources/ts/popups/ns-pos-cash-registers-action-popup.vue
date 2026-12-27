@@ -1,6 +1,6 @@
 <template>
     <div>
-        <div class="shadow-xl rounded-lg overflow-hidden w-[95vw] md:w-[54vw] max-w-2xl ns-box" v-if="loaded && ( ! isOpening || openingLoaded )">
+        <div class="shadow-xl rounded-lg overflow-hidden w-[95vw] md:w-[54vw] max-w-2xl ns-box" v-if="loaded && ( ! isMultiAccount || openingLoaded )">
             <div class="border-b box-edge ns-box-header p-3 text-fontcolor flex justify-between items-center">
                 <h3 class="font-semibold text-lg flex items-center gap-2">
                     <i class="las la-cash-register text-info-secondary"></i>
@@ -10,21 +10,21 @@
             </div>
             <div class="p-3 md:p-4">
                 <div>
-                    <div v-if="register !== null && ! isOpening" class="mb-3 p-3 rounded-lg elevation-surface border flex justify-between items-center">
+                    <div v-if="register !== null && ! isMultiAccount" class="mb-3 p-3 rounded-lg elevation-surface border flex justify-between items-center">
                         <span class="font-semibold flex items-center gap-2">
                             <i class="las la-coins text-info-secondary"></i>
                             {{ __( 'Balance' ) }}
                         </span>
                         <span class="text-xl font-bold"><ns-pos-amount :value="register.balance" /></span>
                     </div>
-                    <div v-if="isOpening" id="opening-total-display" class="mb-3 p-4 rounded-lg bg-success-secondary text-white shadow-sm flex justify-between items-center">
+                    <div v-if="isMultiAccount" id="opening-total-display" class="mb-3 p-4 rounded-lg bg-success-secondary text-white shadow-sm flex justify-between items-center">
                         <div class="flex items-center gap-3">
                             <i class="las la-wallet text-2xl opacity-90"></i>
-                            <div class="text-sm font-semibold uppercase tracking-wider">{{ __( 'Total Opening Balance' ) }}</div>
+                            <div class="text-sm font-semibold uppercase tracking-wider">{{ isOpening ? __( 'Total Opening Balance' ) : __( 'Total Balance' ) }}</div>
                         </div>
                         <span class="text-2xl font-bold"><ns-pos-amount :value="openingTotal" /></span>
                     </div>
-                    <div v-if="! isOpening" id="register-amount-input" class="mb-3 p-3 rounded-lg bg-success-primary border border-success-secondary font-bold text-right flex justify-between items-center">
+                    <div v-if="! isMultiAccount" id="register-amount-input" class="mb-3 p-3 rounded-lg bg-success-primary border border-success-secondary font-bold text-right flex justify-between items-center">
                         <span class="flex items-center gap-2">
                             <i class="las la-pen"></i>
                             {{ __( 'Input' ) }}
@@ -32,7 +32,7 @@
                         <span class="text-xl"><ns-pos-amount :value="displayedAmount" :raw="amount" /></span>
                     </div>
                 </div>
-                <div v-if="isOpening" id="opening-account-balances" class="mb-3 grid gap-2">
+                <div v-if="isMultiAccount" id="opening-account-balances" class="mb-3 grid gap-2">
                     <div
                         v-for="account of openingAccounts" :key="account.id"
                         :id="`opening-account-${account.id}`"
@@ -78,7 +78,7 @@
                 </div>
             </div>
         </div>
-        <div class="h-full w-full flex items-center justify-center" v-if="! loaded || ( isOpening && ! openingLoaded )">
+        <div class="h-full w-full flex items-center justify-center" v-if="! loaded || ( isMultiAccount && ! openingLoaded )">
             <ns-spinner></ns-spinner>
         </div>
     </div>
@@ -122,6 +122,12 @@ export default {
         isOpening() {
             return this.action === 'open' || this.action === 'register-opening';
         },
+        isClosing() {
+            return this.action === 'close' || this.action === 'register-closing';
+        },
+        isMultiAccount() {
+            return this.isOpening || this.isClosing;
+        },
         decimalSeparator() {
             return ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
         },
@@ -155,7 +161,7 @@ export default {
             this.settings           =   settings;
         });
         this.loadFields();
-        if ( this.isOpening ) {
+        if ( this.isMultiAccount ) {
             this.loadOpeningAccounts();
         } else {
             this.openingLoaded      =   true;
@@ -217,6 +223,31 @@ export default {
         },
 
         loadOpeningAccounts() {
+            const closingBalances = this.isClosing && Array.isArray( this.register?.account_balances )
+                ? this.register.account_balances
+                : [];
+
+            if ( closingBalances.length > 0 ) {
+                const balances  =   {};
+                this.openingAccounts = closingBalances.map( account => ({
+                    id: account.id,
+                    name: account.name,
+                    system_identifier: account.system_identifier ?? null,
+                }) );
+
+                for ( const account of closingBalances ) {
+                    balances[ account.id ] = String( account.balance ?? 0 ).replace( '.', this.decimalSeparator );
+                }
+
+                this.openingBalances    =   balances;
+                this.selectedOpeningAccountId = this.openingAccounts[ 0 ]?.id ?? null;
+                this.amount             =   String( balances[ this.selectedOpeningAccountId ] ?? '0' );
+                this.decimalMode        =   this.amount.includes( this.decimalSeparator );
+                this.allSelected        =   true;
+                this.openingLoaded      =   true;
+                return;
+            }
+
             nsHttpClient.get( '/api/cash-registers/opening-accounts' )
                 .subscribe({
                     next: result => {
@@ -241,13 +272,13 @@ export default {
         },
 
         syncOpeningBalance() {
-            if ( this.isOpening && this.selectedOpeningAccountId !== null ) {
+            if ( this.isMultiAccount && this.selectedOpeningAccountId !== null ) {
                 this.openingBalances[ this.selectedOpeningAccountId ]   =   this.amount;
             }
         },
 
         selectOpeningAccount( id ) {
-            if ( ! this.isOpening || this.selectedOpeningAccountId === id ) {
+            if ( ! this.isMultiAccount || this.selectedOpeningAccountId === id ) {
                 return;
             }
 
@@ -352,15 +383,15 @@ export default {
             this.syncOpeningBalance();
 
             const fields    =   this.validation.extractFields( this.fields );
-            fields.amount   =   this.isOpening ? this.openingTotal : this.displayedAmount;
+            fields.amount   =   this.isMultiAccount ? this.openingTotal : this.displayedAmount;
 
-            if ( this.isOpening ) {
+            if ( this.isMultiAccount ) {
                 const balances  =   {};
 
                 for ( const account of this.openingAccounts ) {
                     const value =   this.parseBalance( this.openingBalances[ account.id ] );
 
-                    if ( value > 0 ) {
+                    if ( value > 0 || this.isClosing ) {
                         balances[ account.id ]  =   value;
                     }
                 }

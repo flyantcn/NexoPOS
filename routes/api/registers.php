@@ -8,6 +8,7 @@ Route::middleware( NsRestrictMiddleware::arguments( 'nexopos.read.registers' ) )
     Route::get( 'cash-registers/{id?}', [ CashRegistersController::class, 'getRegisters' ] )->where( [ 'id' => '[0-9]+' ] );
     Route::get( 'cash-registers/used', [ CashRegistersController::class, 'getUsedRegister' ] );
     Route::get( 'cash-registers/opening-accounts', [ CashRegistersController::class, 'getOpeningAccounts' ] );
+    Route::get( 'cash-registers/account-handovers/{register}', [ CashRegistersController::class, 'getHandoverAccountBalances' ] );
     Route::get( 'cash-registers/session-history/{register}', [ CashRegistersController::class, 'getSessionHistory' ] );
 } );
 

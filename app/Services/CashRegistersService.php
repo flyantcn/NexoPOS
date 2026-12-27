@@ -26,6 +26,8 @@ class CashRegistersService
 
     const EVENT_OPENING_BALANCE = 'register_opening_balance';
 
+    const EVENT_CLOSING_BALANCE = 'register_closing_balance';
+
     public function openRegister( Register $register, $amount, $description, ?array $accountBalances = null )
     {
         if ( $register->status !== Register::STATUS_CLOSED ) {
@@ -61,6 +63,7 @@ class CashRegistersService
         $registerHistory->balance_before = $register->balance;
         $registerHistory->value = $total;
         $registerHistory->balance_after = ns()->currency->define( $register->balance )->additionateBy( $total )->toFloat();
+        $registerHistory->account_balances = $balances !== [] ? json_encode( $this->formatAccountBalances( $balances ) ) : null;
         $registerHistory->save();
 
         $journalService = app( AccountingJournalService::class );
@@ -116,7 +119,7 @@ class CashRegistersService
         ];
     }
 
-    public function closeRegister( Register $register, $amount, $description )
+    public function closeRegister( Register $register, $amount, $description, ?array $accountBalances = null )
     {
         if ( $register->status !== Register::STATUS_OPENED ) {
             throw new NotAllowedException(
@@ -127,22 +130,73 @@ class CashRegistersService
             );
         }
 
-        if ( ns()->currency->getRaw( $register->balance ) === ns()->currency->getRaw( $amount ) ) {
+        $balances = [];
+
+        foreach ( (array) $accountBalances as $accountId => $value ) {
+            $value = round( (float) $value, 5 );
+
+            if ( $accountId && $value >= 0 ) {
+                $balances[ (int) $accountId ] = $value;
+            }
+        }
+
+        $hasAccountBalances = $balances !== [];
+        $closingAmount = $hasAccountBalances ? array_sum( $balances ) : (float) $amount;
+        $bookBalances = $hasAccountBalances
+            ? collect( $this->getSessionAccountBalances( $register ) )->keyBy( 'id' )
+            : collect();
+
+        if ( ns()->currency->getRaw( $register->balance ) === ns()->currency->getRaw( $closingAmount ) ) {
             $diffType = 'unchanged';
         } else {
-            $diffType = ns()->currency->getRaw( $register->balance ) < ns()->currency->getRaw( $amount ) ? 'positive' : 'negative';
+            $diffType = ns()->currency->getRaw( $register->balance ) < ns()->currency->getRaw( $closingAmount ) ? 'positive' : 'negative';
         }
 
         $registerHistory = new RegisterHistory;
         $registerHistory->register_id = $register->id;
         $registerHistory->action = RegisterHistory::ACTION_CLOSING;
         $registerHistory->transaction_type = $diffType;
-        $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $amount )->toFloat();
-        $registerHistory->value = ns()->currency->define( $amount )->toFloat();
+        $registerHistory->balance_after = ns()->currency->define( $register->balance )->subtractBy( $closingAmount )->toFloat();
+        $registerHistory->value = ns()->currency->define( $closingAmount )->toFloat();
         $registerHistory->balance_before = $register->balance;
         $registerHistory->author_id = Auth::id();
         $registerHistory->description = $description;
+        $registerHistory->account_balances = $hasAccountBalances
+            ? json_encode( $this->formatAccountBalances( $balances ) )
+            : null;
         $registerHistory->save();
+
+        if ( $hasAccountBalances ) {
+            $journalService = app( AccountingJournalService::class );
+
+            foreach ( $balances as $accountId => $counted ) {
+                $account = TransactionAccount::find( $accountId );
+
+                if ( ! $account instanceof TransactionAccount ) {
+                    continue;
+                }
+
+                $book = (float) ( $bookBalances[ $accountId ][ 'balance' ] ?? 0 );
+                $difference = round( $counted - $book, 5 );
+
+                if ( abs( $difference ) < 0.00001 ) {
+                    continue;
+                }
+
+                $journalService->postRegisterAccountMovement(
+                    event: self::EVENT_CLOSING_BALANCE,
+                    sourceType: RegisterHistory::class,
+                    sourceId: $registerHistory->id . ':' . $account->id,
+                    name: sprintf( __( 'Closing Balance: %s' ), $register->name ),
+                    account: $account,
+                    amount: abs( $difference ),
+                    effect: $difference > 0 ? 'increase' : 'decrease',
+                    authorId: Auth::id(),
+                    triggerDate: $registerHistory->created_at,
+                    sourceColumns: [ 'register_history_id' => $registerHistory->id ],
+                );
+            }
+        }
 
         $register->status = Register::STATUS_CLOSED;
         $register->used_by = null;
@@ -157,6 +211,60 @@ class CashRegistersService
                 'history' => $registerHistory,
             ],
         ];
+    }
+
+    private function formatAccountBalances( array $balances ): array
+    {
+        $accounts = $this->getOpeningAccounts()->keyBy( 'id' );
+        $result = [];
+
+        foreach ( $accounts as $accountId => $account ) {
+            if ( array_key_exists( (int) $accountId, $balances ) ) {
+                $result[] = [
+                    'id' => (int) $accountId,
+                    'name' => $account->name,
+                    'balance' => round( (float) $balances[ (int) $accountId ], 2 ),
+                ];
+            }
+        }
+
+        foreach ( $balances as $accountId => $value ) {
+            if ( ! $accounts->has( (int) $accountId ) ) {
+                $account = TransactionAccount::find( $accountId );
+
+                $result[] = [
+                    'id' => (int) $accountId,
+                    'name' => $account?->name ?? "#{$accountId}",
+                    'balance' => round( (float) $value, 2 ),
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Snapshot of per-account balances for every past handover of the register.
+     */
+    public function getHandoverAccountBalances( Register $register ): array
+    {
+        return RegisterHistory::where( 'register_id', $register->id )
+            ->where( 'action', RegisterHistory::ACTION_CLOSING )
+            ->whereNotNull( 'account_balances' )
+            ->orderBy( 'id', 'desc' )
+            ->limit( 20 )
+            ->get()
+            ->map( function ( RegisterHistory $history ): array {
+                return [
+                    'id' => $history->id,
+                    'created_at' => $history->created_at,
+                    'author_id' => $history->author_id,
+                    'description' => $history->description,
+                    'value' => (float) $history->value,
+                    'accounts' => json_decode( $history->account_balances, true ) ?: [],
+                ];
+            } )
+            ->all();
     }
 
     public function cashIng( Register $register, float $amount, ?string $description, ?int $accountId = null ): array

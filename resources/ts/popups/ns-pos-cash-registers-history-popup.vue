@@ -12,6 +12,26 @@
                 <div class="w-full md:w-1/2 text-right bg-error-secondary text-white font-bold text-3xl p-3"><ns-pos-amount :value="totalOut" /></div>
             </div>
         </div>
+        <div v-if="handovers.length > 0" id="handover-account-history" class="border-b border-box-edge px-3 py-2">
+            <div class="text-sm font-bold mb-2 flex items-center gap-1.5">
+                <i class="las la-wallet"></i>
+                <span>{{ __( 'Handover Account Balances' ) }}</span>
+            </div>
+            <div class="grid gap-2 max-h-48 overflow-y-auto">
+                <div v-for="handover of handovers" :key="handover.id" class="rounded-lg border border-pos-button-edge elevation-surface p-2">
+                    <div class="flex justify-between items-center text-xs text-font mb-1.5">
+                        <span>{{ __( 'Handover' ) }} #{{ handover.id }} · {{ handover.created_at }}</span>
+                        <span class="font-bold"><ns-pos-amount :value="handover.value" compact /></span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        <div v-for="account of handover.accounts" :key="account.id" class="flex justify-between items-center px-2 py-1 rounded border border-pos-button-edge">
+                            <span class="text-sm font-semibold">{{ account.name }}</span>
+                            <span class="font-bold text-sm"><ns-pos-amount :value="account.balance" compact /></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
         <div class="flex flex-col overflow-y-auto h-72">
             <template v-for="history of cashRegisterReport.history">
                 <div :key="history.id" v-if="[ 'register-order-payment' ].includes( history.action )"  class="flex border-b elevation-surface success">
@@ -32,11 +52,25 @@
                     <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
                 </div>
                 <div :key="history.id" v-if="[ 'register-opening' ].includes( history.action )"  class="flex border-b elevation-surface">
-                    <div class="p-2 flex-auto">{{ history.label }}</div>
+                    <div class="p-2 flex-auto">
+                        <div>{{ history.label }}</div>
+                        <div v-if="history.account_balances && history.account_balances.length" class="flex flex-wrap gap-1 mt-1">
+                            <span v-for="account of history.account_balances" :key="account.id" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">
+                                {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
+                            </span>
+                        </div>
+                    </div>
                     <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
                 </div>
-                <div :key="history.id" v-if="[ 'register-close' ].includes( history.action )"  class="flex border-b elevation-surface info">
-                    <div class="p-2 flex-auto">{{ history.label }}</div>
+                <div :key="history.id" v-if="[ 'register-close', 'register-closing' ].includes( history.action )"  class="flex border-b elevation-surface info">
+                    <div class="p-2 flex-auto">
+                        <div>{{ history.label }}</div>
+                        <div v-if="history.account_balances && history.account_balances.length" class="flex flex-wrap gap-1 mt-1">
+                            <span v-for="account of history.account_balances" :key="account.id" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">
+                                {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
+                            </span>
+                        </div>
+                    </div>
                     <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
                 </div>
                 <div :key="history.id" v-if="[ 'register-refund', 'register-cash-out' ].includes( history.action )"  class="flex border-b elevation-surface error">
@@ -80,6 +114,7 @@ export default {
             settings: null,
             settingsSubscription: null,
             cashRegisterReport: [],
+            handovers: [],
         }
     },
     mounted() {
@@ -124,6 +159,14 @@ export default {
                     error: error => {
                         nsSnackBar.error( error?.message || __( 'An unexpected error occurred.' ) );
                     }
+                });
+
+            nsHttpClient.get( `/api/cash-registers/account-handovers/${this.settings.register.id}` )
+                .subscribe({
+                    next: handovers => {
+                        this.handovers  =   Array.isArray( handovers ) ? handovers : [];
+                    },
+                    error: () => {}
                 });
         }
     }

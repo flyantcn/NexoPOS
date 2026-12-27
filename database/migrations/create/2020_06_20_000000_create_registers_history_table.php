@@ -29,6 +29,7 @@ return new class extends Migration
                 $table->integer( 'author_id' );
                 $table->decimal( 'value', 18, 5 )->default( 0 );
                 $table->text( 'description' )->nullable();
+                $table->text( 'account_balances' )->nullable();
                 $table->string( 'uuid' )->nullable();
                 $table->decimal( 'balance_before', 18, 5 )->default( 0 );
                 $table->string( 'transaction_type' )->nullable(); // can be "unchanged", "negative", "positive".

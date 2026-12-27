@@ -507,7 +507,7 @@ test( 'opening register collects per-account balances and submits account_balanc
     const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
     assert.match( actionSource, /id="opening-account-balances"/ );
     assert.match( actionSource, /id="opening-total-display"/ );
-    assert.match( actionSource, /<div v-if="! isOpening" id="register-amount-input"/ );
+    assert.match( actionSource, /<div v-if="! isMultiAccount" id="register-amount-input"/ );
     assert.match( actionSource, /\/api\/cash-registers\/opening-accounts/ );
     assert.match( actionSource, /fields\.account_balances\s*=\s*balances/ );
     assert.equal( zhLang[ 'Total Opening Balance' ], '期初总余额' );
@@ -586,5 +586,75 @@ test( 'opening register collects per-account balances and submits account_balanc
     assert.equal( submitted.url, '/api/cash-registers/open/8' );
     assert.equal( submitted.fields.amount, 117.5 );
     assert.deepEqual( { ...submitted.fields.account_balances }, { 4: 100, 25: 12, 26: 5.5 } );
+    instance.unmounted();
+} );
+
+test( 'closing register prefills account balances and submits per-account counted amounts', () => {
+    const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
+    const historySource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-history-popup.vue' );
+    assert.match( actionSource, /isClosing\(\)/ );
+    assert.match( historySource, /id="handover-account-history"/ );
+    assert.match( historySource, /\/api\/cash-registers\/account-handovers\// );
+    assert.match( historySource, /'register-close', 'register-closing'/ );
+    assert.equal( zhLang[ 'Handover Account Balances' ], '交接班账户明细' );
+
+    let submitted = null;
+    const { component, sandbox } = loadOptions( actionSource, {
+        FormValidation: class {
+            validateFields() { return true; }
+            extractFields() { return { description: '' }; }
+        },
+        popupCloser: () => {},
+        nsHttpClient: {
+            get: () => ( { subscribe: ( next ) => next( [] ) } ),
+            post: ( url, fields ) => {
+                submitted = { url, fields };
+                return { subscribe: ( { next } ) => next( { message: 'Closed' } ) };
+            },
+        },
+        POS: { settings: { subscribe: ( cb ) => {
+            cb( { register: { id: 8 } } );
+            return { unsubscribe: () => {} };
+        } } },
+        nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
+        Popup: { show: ( popup, params ) => params.onAction( true ) },
+    } );
+    const instance = createInstance( component, {
+        popup: {
+            params: {
+                title: 'Close Register',
+                action: 'close',
+                identifier: 'ns.cash-registers-closing',
+                register: {
+                    id: 8,
+                    balance: 100,
+                    account_balances: [
+                        { id: 4, name: '现金', balance: 60 },
+                        { id: 25, name: '微信', balance: 40 },
+                    ],
+                },
+                resolve: () => {},
+                close: () => {},
+            },
+            close: () => {},
+        },
+    } );
+
+    instance.mounted();
+    assert.equal( instance.isClosing, true );
+    assert.equal( instance.isMultiAccount, true );
+    assert.equal( instance.openingAccounts.length, 2 );
+    assert.equal( instance.openingTotal, 100 );
+    assert.equal( instance.amount, '60' );
+
+    instance.inputValue({ identifier: 'backspace' });
+    instance.inputValue({ identifier: 5, value: 5 });
+    assert.equal( instance.openingBalances[ 4 ], '5' );
+    assert.equal( instance.openingTotal, 45 );
+
+    instance.submit();
+    assert.equal( submitted.url, '/api/cash-registers/close/8' );
+    assert.equal( submitted.fields.amount, 45 );
+    assert.deepEqual( { ...submitted.fields.account_balances }, { 4: 5, 25: 40 } );
     instance.unmounted();
 } );
