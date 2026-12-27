@@ -13,6 +13,7 @@ use App\Crud\RegisterCrud;
 use App\Crud\RegisterHistoryCrud;
 use App\Exceptions\NotAllowedException;
 use App\Http\Controllers\DashboardController;
+use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\PaymentType;
 use App\Models\Register;
@@ -191,6 +192,18 @@ class CashRegistersController extends DashboardController
             return $isEmpty;
         }
 
+        $lastClosing = $register->history()
+            ->where( 'action', RegisterHistory::ACTION_CLOSING )
+            ->where( 'id', '>', $lastOpening->id )
+            ->orderBy( Hook::filter( 'ns-table-name', 'nexopos_registers_history' ) . '.id', 'desc' )
+            ->first();
+
+        $sessionOrderIds = Order::where( 'register_id', $register->id )
+            ->where( 'created_at', '>=', $lastOpening->created_at )
+            ->when( $lastClosing instanceof RegisterHistory, fn( $query ) => $query->where( 'created_at', '<=', $lastClosing->created_at ) )
+            ->pluck( 'id' )
+            ->all();
+
         /**
          * @var Builder
          */
@@ -202,7 +215,14 @@ class CashRegistersController extends DashboardController
             ] )
             ->with( 'order' )
             ->leftJoin( 'nexopos_payments_types', 'nexopos_registers_history.payment_type_id', '=', 'nexopos_payments_types.id' )
-            ->where( 'nexopos_registers_history.id', '>=', $lastOpening->id );
+            ->where( 'nexopos_registers_history.id', '>=', $lastOpening->id )
+            ->where( function ( $query ) use ( $lastClosing, $sessionOrderIds ) {
+                $query->where( 'nexopos_registers_history.id', '<=', $lastClosing?->id ?? PHP_INT_MAX );
+
+                if ( $sessionOrderIds !== [] ) {
+                    $query->orWhereIn( 'nexopos_registers_history.order_id', $sessionOrderIds );
+                }
+            } );
 
         $history = $historyRequest->get();
 

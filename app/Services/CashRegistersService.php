@@ -248,31 +248,193 @@ class CashRegistersService
     }
 
     /**
-     * Snapshot of per-account balances for every past handover of the register.
+     * Full handover detail for every past closing of the register.
+     *
+     * Everything is derived from existing RegisterHistory / Order / User records,
+     * so no extra table or column is required.
      */
     public function getHandoverAccountBalances( Register $register ): array
     {
-        $histories = RegisterHistory::where( 'register_id', $register->id )
-            ->where( 'action', RegisterHistory::ACTION_CLOSING )
-            ->whereNotNull( 'account_balances' )
-            ->orderBy( 'id', 'desc' )
-            ->limit( 20 )
+        $allHistory = RegisterHistory::where( 'register_id', $register->id )
+            ->orderBy( 'id' )
             ->get();
 
+        $closings = $allHistory
+            ->where( 'action', RegisterHistory::ACTION_CLOSING )
+            ->whereNotNull( 'account_balances' )
+            ->sortByDesc( 'id' )
+            ->take( 20 )
+            ->values();
+
+        if ( $closings->isEmpty() ) {
+            return [];
+        }
+
+        $paymentTypes = PaymentType::query()->get()->keyBy( 'id' );
+        $accounts = TransactionAccount::query()->get()->keyBy( 'id' );
+        $defaultCashAccountId = (int) ( PaymentType::where( 'identifier', OrderPayment::PAYMENT_CASH )
+            ->first()?->accounting_account_id ?? 0 );
+
         $authors = User::query()
-            ->whereIn( 'id', $histories->pluck( 'author_id' )->filter()->unique()->all() )
+            ->whereIn( 'id', $allHistory->pluck( 'author_id' )->filter()->unique()->all() )
             ->pluck( 'username', 'id' );
 
-        return $histories
-            ->map( function ( RegisterHistory $history ) use ( $authors ): array {
+        $orders = Order::query()
+            ->where( 'register_id', $register->id )
+            ->whereNotNull( 'created_at' )
+            ->get( [ 'id', 'created_at', 'total', 'payment_status' ] );
+
+        return $closings
+            ->map( function ( RegisterHistory $closing ) use (
+                $register, $allHistory, $paymentTypes, $accounts, $defaultCashAccountId, $authors, $orders
+            ): array {
+                $opening = $allHistory
+                    ->where( 'action', RegisterHistory::ACTION_OPENING )
+                    ->where( 'id', '<', $closing->id )
+                    ->sortByDesc( 'id' )
+                    ->first();
+
+                $sessionOrders = $orders->filter( fn( $order ) => $opening instanceof RegisterHistory
+                    && $order->created_at >= $opening->created_at
+                    && $order->created_at <= $closing->created_at );
+                $sessionOrderIds = $sessionOrders->pluck( 'id' )->all();
+
+                /**
+                 * Order payment/change rows are written by the queue worker and can
+                 * therefore receive an id after the closing row. Match them by the
+                 * order's created_at so late-posted movements still belong to the
+                 * correct handover session.
+                 */
+                $sessionRows = $allHistory
+                    ->filter( fn( $row ) => ! in_array( $row->action, [ RegisterHistory::ACTION_OPENING, RegisterHistory::ACTION_CLOSING ], true )
+                        && (
+                            ( $row->id >= ( $opening?->id ?? 0 ) && $row->id <= $closing->id )
+                            || ( $row->order_id && in_array( (int) $row->order_id, $sessionOrderIds, true ) )
+                        ) )
+                    ->values();
+
+                $openingBalances = collect( json_decode( $opening?->account_balances ?: '[]', true ) ?: [] )
+                    ->keyBy( 'id' );
+                $countedBalances = collect( json_decode( $closing->account_balances ?: '[]', true ) ?: [] )
+                    ->keyBy( 'id' );
+
+                /**
+                 * Resolve the account for every movement using the same mapping as
+                 * getSessionHistory(): explicit account_id, then payment type's
+                 * accounting account, then the default cash account for cash
+                 * in/out/refund. This covers all payment methods, not only cash.
+                 */
+                $rowAccounts = [];
+
+                foreach ( $sessionRows as $row ) {
+                    $accountId = (int) $row->account_id;
+
+                    if ( ! $accountId && $row->payment_type_id ) {
+                        $accountId = (int) ( $paymentTypes->get( (int) $row->payment_type_id )?->accounting_account_id ?? 0 );
+                    }
+
+                    if ( ! $accountId && in_array( $row->action, [
+                        RegisterHistory::ACTION_CASHING,
+                        RegisterHistory::ACTION_CASHOUT,
+                        RegisterHistory::ACTION_REFUND,
+                    ], true ) ) {
+                        $accountId = $defaultCashAccountId;
+                    }
+
+                    $rowAccounts[ (int) $row->id ] = $accountId;
+                }
+
+                $accountIds = array_values( array_unique( array_map( 'intval', array_merge(
+                    $openingBalances->keys()->all(),
+                    $countedBalances->keys()->all(),
+                    array_values( $rowAccounts )
+                ) ) ) );
+
+                $accountSummary = [];
+                $expectedTotal = 0;
+                $countedTotal = 0;
+
+                foreach ( $accountIds as $accountId ) {
+                    $openingBalance = (float) ( $openingBalances->get( $accountId )[ 'balance' ] ?? 0 );
+                    $received = (float) $sessionRows->where( 'action', RegisterHistory::ACTION_ORDER_PAYMENT )
+                        ->filter( fn( $row ) => ( $rowAccounts[ (int) $row->id ] ?? 0 ) === $accountId )
+                        ->sum( 'value' );
+                    $change = (float) $sessionRows->where( 'action', RegisterHistory::ACTION_ORDER_CHANGE )
+                        ->filter( fn( $row ) => ( $rowAccounts[ (int) $row->id ] ?? 0 ) === $accountId )
+                        ->sum( 'value' );
+                    $cashIn = (float) $sessionRows->where( 'action', RegisterHistory::ACTION_CASHING )
+                        ->filter( fn( $row ) => ( $rowAccounts[ (int) $row->id ] ?? 0 ) === $accountId )
+                        ->sum( 'value' );
+                    $cashOut = (float) $sessionRows->where( 'action', RegisterHistory::ACTION_CASHOUT )
+                        ->filter( fn( $row ) => ( $rowAccounts[ (int) $row->id ] ?? 0 ) === $accountId )
+                        ->sum( 'value' );
+                    $refund = (float) $sessionRows->where( 'action', RegisterHistory::ACTION_REFUND )
+                        ->filter( fn( $row ) => ( $rowAccounts[ (int) $row->id ] ?? 0 ) === $accountId )
+                        ->sum( 'value' );
+
+                    /**
+                     * Difference口径: expected = opening + received - change + cashIn - cashOut - refund;
+                     * difference = counted - expected (positive = surplus, negative = shortage).
+                     */
+                    $expected = round( $openingBalance + $received - $change + $cashIn - $cashOut - $refund, 2 );
+                    $counted = round( (float) ( $countedBalances->get( $accountId )[ 'balance' ] ?? 0 ), 2 );
+                    $difference = round( $counted - $expected, 2 );
+
+                    $expectedTotal += $expected;
+                    $countedTotal += $counted;
+
+                    $accountSummary[] = [
+                        'id' => $accountId,
+                        'name' => $accounts->get( $accountId )?->name
+                            ?? ( $countedBalances->get( $accountId )[ 'name' ] ?? "#{$accountId}" ),
+                        'opening_balance' => round( $openingBalance, 2 ),
+                        'received' => round( $received, 2 ),
+                        'change' => round( $change, 2 ),
+                        'cash_in' => round( $cashIn, 2 ),
+                        'cash_out' => round( $cashOut, 2 ),
+                        'refund' => round( $refund, 2 ),
+                        'expected' => $expected,
+                        'counted' => $counted,
+                        'difference' => $difference,
+                    ];
+                }
+
+                $countedAccounts = $countedBalances->values()->all();
+                $openingAccounts = $openingBalances->values()->all();
+
                 return [
-                    'id' => $history->id,
-                    'created_at' => $history->created_at,
-                    'author_id' => $history->author_id,
-                    'author_name' => $authors[ $history->author_id ] ?? null,
-                    'description' => $history->description,
-                    'value' => (float) $history->value,
-                    'accounts' => json_decode( $history->account_balances, true ) ?: [],
+                    'id' => $closing->id,
+                    'register_name' => $register->name,
+                    'created_at' => $closing->created_at,
+                    'author_id' => $closing->author_id,
+                    'author_name' => $authors[ $closing->author_id ] ?? null,
+                    'description' => $closing->description,
+                    'value' => (float) $closing->value,
+                    'accounts' => $countedAccounts,
+                    'opening' => [
+                        'id' => $opening?->id,
+                        'created_at' => $opening?->created_at,
+                        'author_id' => $opening?->author_id,
+                        'author_name' => $opening ? ( $authors[ $opening->author_id ] ?? null ) : null,
+                        'description' => $opening?->description,
+                        'value' => (float) ( $opening?->value ?? 0 ),
+                        'accounts' => $openingAccounts,
+                    ],
+                    'closing' => [
+                        'id' => $closing->id,
+                        'created_at' => $closing->created_at,
+                        'author_id' => $closing->author_id,
+                        'author_name' => $authors[ $closing->author_id ] ?? null,
+                        'description' => $closing->description,
+                        'value' => (float) $closing->value,
+                        'accounts' => $countedAccounts,
+                    ],
+                    'order_count' => $sessionOrders->count(),
+                    'sales_amount' => round( (float) $sessionOrders->where( 'payment_status', Order::PAYMENT_PAID )->sum( 'total' ), 2 ),
+                    'expected_total' => round( $expectedTotal, 2 ),
+                    'counted_total' => round( $countedTotal, 2 ),
+                    'difference_total' => round( $countedTotal - $expectedTotal, 2 ),
+                    'account_summary' => $accountSummary,
                 ];
             } )
             ->all();

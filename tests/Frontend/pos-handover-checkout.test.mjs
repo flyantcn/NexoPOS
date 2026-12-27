@@ -737,6 +737,24 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.match( historySource, /@click="toggleHandover\( handover\.id \)"/ );
     assert.match( historySource, /handover-details-/ );
     assert.match( historySource, /handover\.accounts/ );
+    assert.match( historySource, /handover\.opening\?\.accounts/ );
+    assert.match( historySource, /handover\.closing\?\.accounts/ );
+    assert.match( historySource, /handover\.account_summary/ );
+    assert.match( historySource, /handover\.order_count/ );
+    assert.match( historySource, /handover\.sales_amount/ );
+    assert.match( historySource, /handover\.expected_total/ );
+    assert.match( historySource, /handover\.difference_total/ );
+    for ( const key of [ 'Shift', 'Opened At', 'Opened By', 'Opening Total', 'Closed At', 'Closed By', 'Closing Total', 'Expected Total', 'Counted Total', 'Difference Total', 'Expected', 'Counted', 'Difference', 'Orders Count', 'Sales Amount', 'Per Account Details', 'Balanced', 'Surplus' ] ) {
+        assert.match( historySource, new RegExp( key.replace( ' ', '\\s' ) ) );
+        assert.equal( zhLang[ key ], {
+            'Shift': '班次', 'Opened At': '开班时间', 'Opened By': '开班人', 'Opening Total': '开班组总金额',
+            'Closed At': '关班时间', 'Closed By': '关班人', 'Closing Total': '关班组总金额',
+            'Expected Total': '应有金额合计', 'Counted Total': '实点金额合计', 'Difference Total': '差异合计',
+            'Expected': '应有金额', 'Counted': '实点金额', 'Difference': '差异',
+            'Orders Count': '订单数', 'Sales Amount': '销售额', 'Per Account Details': '按账户明细',
+            'Balanced': '正常', 'Surplus': '盈余',
+        }[ key ] );
+    }
     const summaryIndex = historySource.indexOf( 'id="account-summary"' );
     const handoverIndex = historySource.indexOf( 'id="handover-account-history"' );
     assert.ok( summaryIndex > 0 && handoverIndex > summaryIndex, 'handover account history appears below account summary' );
@@ -822,6 +840,12 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.equal( instance.expandedHandoverId, null );
     instance.toggleHandover( 147 );
     assert.equal( instance.expandedHandoverId, 147 );
+    assert.match( instance.differenceClass( 0 ), /text-success-secondary/ );
+    assert.match( instance.differenceClass( -5 ), /text-error-secondary/ );
+    assert.match( instance.differenceClass( 5 ), /text-warning-tertiary/ );
+    assert.equal( instance.differenceLabel( 0 ), 'Balanced' );
+    assert.equal( instance.differenceLabel( -5 ), 'Shortage' );
+    assert.equal( instance.differenceLabel( 5 ), 'Surplus' );
     instance.toggleHandover( 147 );
     assert.equal( instance.expandedHandoverId, null );
     instance.unmounted();

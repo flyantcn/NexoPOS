@@ -88,7 +88,7 @@
                 <i class="las la-wallet"></i>
                 <span>{{ __( 'Handover Account Balances' ) }}</span>
             </div>
-            <div class="grid gap-2 max-h-48 overflow-y-auto">
+            <div class="grid gap-2 max-h-[28rem] overflow-y-auto">
                 <div v-for="handover of handovers" :key="handover.id"
                     :id="'handover-row-' + handover.id"
                     class="rounded-lg border border-pos-button-edge elevation-surface overflow-hidden">
@@ -106,17 +106,67 @@
                     <div v-if="expandedHandoverId === handover.id"
                         :id="'handover-details-' + handover.id"
                         class="border-t border-box-edge px-2 py-2 text-xs">
-                        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-font mb-1.5">
-                            <span>{{ __( 'Handover' ) }} #{{ handover.id }}</span>
-                            <span>{{ __( 'Time' ) }}: {{ formatTime( handover.created_at ) }}</span>
-                            <span>{{ __( 'Amount' ) }}: <ns-pos-amount :value="handover.value" compact /></span>
-                            <span>{{ __( 'Cashier' ) }}: {{ handover.author_name || ( handover.author_id ? '#' + handover.author_id : '' ) }}</span>
-                            <span>{{ __( 'Description' ) }}: {{ handover.description || '—' }}</span>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2">
+                            <div class="rounded border border-pos-button-edge elevation-surface p-2">
+                                <div class="font-bold mb-1 flex justify-between gap-2">
+                                    <span>{{ __( 'Shift' ) }} #{{ handover.id }}</span>
+                                    <span>{{ handover.register_name || register?.name }}</span>
+                                </div>
+                                <div class="text-font flex flex-wrap gap-x-2">
+                                    <span>{{ __( 'Opened At' ) }}: {{ formatTime( handover.opening?.created_at ) }}</span>
+                                    <span>{{ __( 'Opened By' ) }}: {{ handover.opening?.author_name || ( handover.opening?.author_id ? '#' + handover.opening.author_id : '—' ) }}</span>
+                                </div>
+                                <div class="flex flex-wrap gap-1 mt-1">
+                                    <span v-for="account of handover.opening?.accounts || []" :key="account.id"
+                                        class="rounded border border-pos-button-edge px-1.5 py-0.5">
+                                        {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
+                                    </span>
+                                </div>
+                                <div class="font-bold mt-1">{{ __( 'Opening Total' ) }}: <ns-pos-amount :value="handover.opening?.value || 0" compact /></div>
+                            </div>
+                            <div class="rounded border border-pos-button-edge elevation-surface p-2">
+                                <div class="font-bold mb-1">{{ __( 'Closed At' ) }}: {{ formatTime( handover.closing?.created_at || handover.created_at ) }}</div>
+                                <div class="text-font">{{ __( 'Closed By' ) }}: {{ handover.closing?.author_name || handover.author_name || ( handover.author_id ? '#' + handover.author_id : '—' ) }}</div>
+                                <div class="flex flex-wrap gap-1 mt-1">
+                                    <span v-for="account of handover.closing?.accounts || handover.accounts || []" :key="account.id"
+                                        class="rounded border border-pos-button-edge px-1.5 py-0.5">
+                                        {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
+                                    </span>
+                                </div>
+                                <div class="font-bold mt-1">{{ __( 'Closing Total' ) }}: <ns-pos-amount :value="handover.closing?.value ?? handover.value" compact /></div>
+                            </div>
                         </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                            <div v-for="account of handover.accounts" :key="account.id" class="flex justify-between items-center px-2 py-1 rounded border border-pos-button-edge">
-                                <span class="text-sm font-semibold">{{ account.name }}</span>
-                                <span class="font-bold text-sm"><ns-pos-amount :value="account.balance" compact /></span>
+                        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-font mb-2">
+                            <span>{{ __( 'Description' ) }}: {{ handover.description || '—' }}</span>
+                            <span>{{ __( 'Orders Count' ) }}: {{ handover.order_count ?? 0 }}</span>
+                            <span>{{ __( 'Sales Amount' ) }}: <ns-pos-amount :value="handover.sales_amount || 0" compact /></span>
+                        </div>
+                        <div class="rounded border px-2 py-1.5 mb-2 flex flex-wrap justify-between gap-2 font-bold"
+                            :class="differenceClass( handover.difference_total )">
+                            <span>{{ __( 'Difference Total' ) }} ({{ __( 'Counted Total' ) }} <ns-pos-amount :value="handover.counted_total ?? handover.value" compact /> − {{ __( 'Expected Total' ) }} <ns-pos-amount :value="handover.expected_total ?? 0" compact />)</span>
+                            <span><ns-pos-amount :value="handover.difference_total ?? 0" compact /> · {{ differenceLabel( handover.difference_total ) }}</span>
+                        </div>
+                        <div class="font-bold mb-1 flex items-center gap-1.5">
+                            <i class="las la-chart-bar"></i>
+                            <span>{{ __( 'Per Account Details' ) }}</span>
+                        </div>
+                        <div class="grid gap-1">
+                            <div v-for="entry of handover.account_summary || []" :key="entry.id"
+                                class="rounded border border-pos-button-edge elevation-surface px-2 py-1.5">
+                                <div class="flex justify-between items-center font-bold">
+                                    <span>{{ entry.name }}</span>
+                                    <span :class="differenceClass( entry.difference )">{{ __( 'Difference' ) }}: <ns-pos-amount :value="entry.difference" compact /></span>
+                                </div>
+                                <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-font mt-0.5">
+                                    <span>{{ __( 'Opening Balance' ) }}: <ns-pos-amount :value="entry.opening_balance" compact /></span>
+                                    <span>+ {{ __( 'Received Total' ) }}: <ns-pos-amount :value="entry.received" compact /></span>
+                                    <span>− {{ __( 'Change Total' ) }}: <ns-pos-amount :value="entry.change" compact /></span>
+                                    <span>+ {{ __( 'Cash In Total' ) }}: <ns-pos-amount :value="entry.cash_in" compact /></span>
+                                    <span>− {{ __( 'Cash Out Total' ) }}: <ns-pos-amount :value="entry.cash_out" compact /></span>
+                                    <span>− {{ __( 'Refund Total' ) }}: <ns-pos-amount :value="entry.refund" compact /></span>
+                                    <span>= {{ __( 'Expected' ) }}: <ns-pos-amount :value="entry.expected" compact /></span>
+                                    <span>{{ __( 'Counted' ) }}: <ns-pos-amount :value="entry.counted" compact /></span>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -212,6 +262,34 @@ export default {
 
         toggleHandover( id ) {
             this.expandedHandoverId = this.expandedHandoverId === id ? null : id;
+        },
+
+        /**
+         * Difference = counted - expected: zero is balanced (green),
+         * negative is a shortage (red), positive is a surplus (orange).
+         */
+        differenceClass( value ) {
+            const difference = Number( value ) || 0;
+
+            if ( Math.abs( difference ) < 0.005 ) {
+                return 'text-success-secondary border-success-secondary bg-success-primary/20';
+            }
+
+            if ( difference < 0 ) {
+                return 'text-error-secondary border-error-secondary bg-error-primary/20';
+            }
+
+            return 'text-warning-tertiary border-warning-secondary bg-warning-primary/20';
+        },
+
+        differenceLabel( value ) {
+            const difference = Number( value ) || 0;
+
+            if ( Math.abs( difference ) < 0.005 ) {
+                return __( 'Balanced' );
+            }
+
+            return difference < 0 ? __( 'Shortage' ) : __( 'Surplus' );
         },
 
         getHistory() {
