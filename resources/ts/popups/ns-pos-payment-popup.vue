@@ -649,9 +649,6 @@ export default {
 
             const order     =   POS.order.getValue();
 
-            this.isPaying   =   true;
-            let submitted   =   false;
-
             try {
                 if ( order.tendered < order.total ) {
                     POS.addPayment({
@@ -664,14 +661,8 @@ export default {
                 }
 
                 this.submitOrder();
-                submitted   =   true;
-                this.resetAmount();
             } catch ( exception ) {
                 nsSnackBar.error( exception?.message || __( 'Unable to process the payment.' ) );
-            } finally {
-                if ( ! submitted ) {
-                    this.isPaying   =   false;
-                }
             }
         },
         toggleDiscount() {
@@ -790,6 +781,7 @@ export default {
                     // close payment popup
                     this.popup.close();
                 }, ( error ) => {
+                    this.isPaying   =   false;
                     // close loading popup
                     popup.close();
 
@@ -802,6 +794,7 @@ export default {
 
                 });
             } catch( exception ) {
+                this.isPaying   =   false;
                 popup.close();
 
                 nsHooks.doAction( 'ns-pos-payment-submit-settled', exception );
@@ -866,16 +859,16 @@ export default {
                             <span v-else-if="displayedChange > 0"><ns-pos-amount :value="displayedChange" compact /></span>
                             <span v-else>{{ __( 'Paid In Full' ) }}</span>
                         </div>
+                        <div id="change-method-selector" v-if="displayedChange > 0" class="flex flex-wrap items-center gap-1.5 mt-1.5 pt-1.5 border-t border-box-edge text-sm">
+                            <span class="text-xs text-font">{{ __( 'Change Method' ) }}</span>
+                            <button type="button" v-for="option of changeMethods" :key="option.identifier"
+                                @click="changeMethodId = option.id"
+                                :class="changeMethodId === option.id ? 'bg-success-secondary text-white border-success-tertiary' : 'border-pos-button-edge text-fontcolor'"
+                                class="border rounded px-2 h-7 text-xs outline-hidden flex items-center justify-center cursor-pointer">
+                                {{ option.label }}
+                            </button>
+                        </div>
                     </div>
-                </div>
-                <div id="change-method-selector" v-if="displayedChange > 0" class="flex flex-wrap items-center gap-2 text-sm border border-box-edge rounded p-1.5 elevation-surface">
-                    <span class="text-font">{{ __( 'Change Method' ) }}</span>
-                    <button type="button" v-for="option of changeMethods" :key="option.identifier"
-                        @click="changeMethodId = option.id"
-                        :class="changeMethodId === option.id ? 'bg-success-secondary text-white border-success-tertiary' : 'border-pos-button-edge text-fontcolor'"
-                        class="border rounded px-2.5 h-8 outline-hidden flex items-center justify-center cursor-pointer">
-                        {{ option.label }}
-                    </button>
                 </div>
                 <div id="payment-list" v-if="combinedPayment" class="border border-box-edge rounded p-2 elevation-surface">
                     <div class="flex items-center justify-between mb-1 text-sm">

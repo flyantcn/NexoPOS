@@ -427,6 +427,37 @@ test( 'register selection distinguishes permission, occupancy, disabled and empt
     assert.equal( messages.error.at( -1 ), 'Current account has no permission to use cash registers. Please contact an administrator.' );
 } );
 
+test( 'change method sits inside the change amount block and Full Payment closes the popup', async () => {
+    const statusBlock = paymentSource.match( /<div id="payment-status-display"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/ );
+    assert.ok( statusBlock, 'payment status display block exists' );
+    assert.match( statusBlock[ 0 ], /id="change-method-selector"/ );
+    assert.ok( statusBlock[ 0 ].indexOf( 'displayedChange' ) < statusBlock[ 0 ].indexOf( 'id="change-method-selector"' ), 'change method appears after the change amount' );
+
+    const order = { total: 50, tendered: 0, change: 0, payments: [] };
+    const { component, sandbox } = loadOptions( paymentSource );
+    const { pos, submitted } = makePOS( order );
+    sandbox.POS = pos;
+    sandbox.Popup.show = () => ( { close: () => {} } );
+
+    let closed = 0;
+    const instance = createInstance( component, {
+        popup: { close: () => { closed++; } },
+        order,
+        activePayment: { identifier: 'cash-payment', label: '现金' },
+        printReceipt: false,
+    } );
+
+    instance.mounted();
+    instance.makeFullPayment();
+    assert.equal( instance.isPaying, true );
+    assert.equal( submitted.length, 1 );
+    assert.equal( order.payments.length, 1 );
+    assert.equal( order.payments[ 0 ].value, 50 );
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( closed, 1 );
+    instance.unmounted();
+} );
+
 test( 'register action popup amount keypad starts at units and accepts decimals', () => {
     const actionSource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-action-popup.vue' );
     assert.match( actionSource, /id="register-amount-numpad"/ );
