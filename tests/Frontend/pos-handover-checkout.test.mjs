@@ -132,12 +132,11 @@ test( 'handover button is injected with registers and reuses register options po
     assert.doesNotMatch( posInitSource, /data\.buttons\['nsPosCashRegister'\] = nsPosCashRegister;/ );
     assert.match( shiftSource, /nsPosCashRegistersOptionsPopupVue/ );
     assert.match( shiftSource, /nsPosCashRegistersPopupVue/ );
-    assert.match( shiftSource, /Please open the cash register before handover\./ );
+    assert.doesNotMatch( shiftSource, /Please open the cash register before handover\./ );
     assert.match( shiftSource, /session-history\/\$\{register\.id\}/ );
     assert.match( readSource( '../../resources/ts/popups/ns-pos-cash-registers-options-popup.vue' ), /id="shift-account-balances"/ );
     assert.match( readSource( '../../resources/ts/popups/ns-pos-cash-registers-options-popup.vue' ), /register\.account_balances/ );
     assert.equal( zhLang[ 'Shift Handover' ], '交接班' );
-    assert.equal( zhLang[ 'Please open the cash register before handover.' ], '请先开班再交接班。' );
     assert.equal( zhLang[ 'Total Balance' ], '总余额' );
     assert.equal( zhLang[ 'Account Balances' ], '各账户余额' );
 } );
@@ -145,6 +144,8 @@ test( 'handover button is injected with registers and reuses register options po
 test( 'handover button opens register selection when no register is opened', async () => {
     const { component, sandbox } = loadOptions( shiftSource );
     const displayed = [];
+    const infos = [];
+    sandbox.nsSnackBar.info = ( message ) => infos.push( message );
     sandbox.Popup.show = ( popup, params ) => {
         displayed.push( popup.name );
         params?.reject?.( {} );
@@ -153,6 +154,7 @@ test( 'handover button opens register selection when no register is opened', asy
 
     await instance.openShiftOptions();
     assert.deepEqual( displayed, [ 'ns-pos-cash-registers-popup' ] );
+    assert.deepEqual( infos, [], 'no misleading "please open before handover" toast when register is closed' );
 } );
 
 test( 'opening a register from the handover button stays on POS without showing options popup', async () => {

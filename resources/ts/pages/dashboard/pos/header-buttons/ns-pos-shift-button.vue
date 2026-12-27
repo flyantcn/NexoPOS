@@ -89,8 +89,6 @@ export default {
                 }
             }
 
-            nsSnackBar.info( __( 'Please open the cash register before handover.' ) );
-
             const response  =   await new Promise( ( resolve, reject ) => {
                 Popup.show( nsPosCashRegistersPopupVue, { resolve, reject }, {
                     closeOnOverlayClick: false
