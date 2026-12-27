@@ -32,30 +32,6 @@
                 </div>
             </div>
         </div>
-        <div v-if="handovers.length > 0" id="handover-account-history" class="border-b border-box-edge px-3 py-2">
-            <div class="text-sm font-bold mb-2 flex items-center gap-1.5">
-                <i class="las la-wallet"></i>
-                <span>{{ __( 'Handover Account Balances' ) }}</span>
-            </div>
-            <div class="grid gap-2 max-h-48 overflow-y-auto">
-                <div v-for="handover of handovers" :key="handover.id" class="rounded-lg border border-pos-button-edge elevation-surface p-2">
-                    <div class="flex justify-between items-center text-xs text-font mb-1.5">
-                        <span>{{ __( 'Handover' ) }} #{{ handover.id }} · {{ formatTime( handover.created_at ) }}</span>
-                        <span class="font-bold"><ns-pos-amount :value="handover.value" compact /></span>
-                    </div>
-                    <div v-if="handover.author_name || handover.description" class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-font mb-1.5">
-                        <span v-if="handover.author_name">{{ __( 'Cashier' ) }}: {{ handover.author_name }}</span>
-                        <span v-if="handover.description">{{ __( 'Description' ) }}: {{ handover.description }}</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                        <div v-for="account of handover.accounts" :key="account.id" class="flex justify-between items-center px-2 py-1 rounded border border-pos-button-edge">
-                            <span class="text-sm font-semibold">{{ account.name }}</span>
-                            <span class="font-bold text-sm"><ns-pos-amount :value="account.balance" compact /></span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
         <div id="history-details" class="flex flex-col overflow-y-auto h-72">
             <div v-for="history of historyRows" :key="history.id"
                 :id="'history-row-' + history.action"
@@ -107,6 +83,46 @@
                 <span><ns-pos-amount :value="totalOnHand" compact /></span>
             </div>
         </div>
+        <div v-if="handovers.length > 0" id="handover-account-history" class="border-t border-box-edge px-3 py-2">
+            <div class="text-sm font-bold mb-2 flex items-center gap-1.5">
+                <i class="las la-wallet"></i>
+                <span>{{ __( 'Handover Account Balances' ) }}</span>
+            </div>
+            <div class="grid gap-2 max-h-48 overflow-y-auto">
+                <div v-for="handover of handovers" :key="handover.id"
+                    :id="'handover-row-' + handover.id"
+                    class="rounded-lg border border-pos-button-edge elevation-surface overflow-hidden">
+                    <div @click="toggleHandover( handover.id )"
+                        class="flex justify-between items-center text-xs text-font p-2 cursor-pointer hoverable">
+                        <div class="flex items-center gap-2">
+                            <i class="las" :class="expandedHandoverId === handover.id ? 'la-chevron-down' : 'la-chevron-right'"></i>
+                            <span>{{ __( 'Handover' ) }} #{{ handover.id }} · {{ formatTime( handover.created_at ) }}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm"><ns-pos-amount :value="handover.value" compact /></span>
+                            <span class="underline">{{ expandedHandoverId === handover.id ? __( 'Close' ) : __( 'Details' ) }}</span>
+                        </div>
+                    </div>
+                    <div v-if="expandedHandoverId === handover.id"
+                        :id="'handover-details-' + handover.id"
+                        class="border-t border-box-edge px-2 py-2 text-xs">
+                        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-font mb-1.5">
+                            <span>{{ __( 'Handover' ) }} #{{ handover.id }}</span>
+                            <span>{{ __( 'Time' ) }}: {{ formatTime( handover.created_at ) }}</span>
+                            <span>{{ __( 'Amount' ) }}: <ns-pos-amount :value="handover.value" compact /></span>
+                            <span>{{ __( 'Cashier' ) }}: {{ handover.author_name || ( handover.author_id ? '#' + handover.author_id : '' ) }}</span>
+                            <span>{{ __( 'Description' ) }}: {{ handover.description || '—' }}</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                            <div v-for="account of handover.accounts" :key="account.id" class="flex justify-between items-center px-2 py-1 rounded border border-pos-button-edge">
+                                <span class="text-sm font-semibold">{{ account.name }}</span>
+                                <span class="font-bold text-sm"><ns-pos-amount :value="account.balance" compact /></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
         </div>
         <div class="flex justify-between p-2 shrink-0">
             <div></div>
@@ -135,6 +151,7 @@ export default {
             accountSummary: [],
             currentAccountBalances: [],
             handovers: [],
+            expandedHandoverId: null,
         }
     },
     computed: {
@@ -191,6 +208,10 @@ export default {
 
         formatTime( value ) {
             return String( value || '' ).replace( 'T', ' ' ).replace( /\.\d+Z$/, '' ).slice( 0, 19 );
+        },
+
+        toggleHandover( id ) {
+            this.expandedHandoverId = this.expandedHandoverId === id ? null : id;
         },
 
         getHistory() {

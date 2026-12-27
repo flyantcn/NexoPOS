@@ -155,6 +155,32 @@ test( 'handover button opens register selection when no register is opened', asy
     assert.deepEqual( displayed, [ 'ns-pos-cash-registers-popup' ] );
 } );
 
+test( 'opening a register from the handover button stays on POS without showing options popup', async () => {
+    const openedRegister = { id: 8, name: '安卓收银机', status: 'opened', balance: 750 };
+    const setRegisters = [];
+    const orderUpdates = [];
+    const { component, sandbox } = loadOptions( shiftSource, {
+        POS: {
+            order: { getValue: () => ( {} ), next: ( order ) => orderUpdates.push( order ) },
+            settings: { next: () => {}, subscribe: () => ( { unsubscribe: () => {} } ) },
+            set: ( key, value ) => setRegisters.push( [ key, value ] ),
+            reset: () => {},
+        },
+    } );
+    const displayed = [];
+    sandbox.Popup.show = ( popup, params ) => {
+        displayed.push( popup.name );
+        params?.resolve?.( { data: { register: openedRegister } } );
+    };
+    const instance = createInstance( component, { settings: { register: undefined } } );
+
+    await instance.openShiftOptions();
+    assert.deepEqual( displayed, [ 'ns-pos-cash-registers-popup' ] );
+    assert.deepEqual( setRegisters, [ [ 'register', openedRegister ] ] );
+    assert.equal( orderUpdates.length, 1 );
+    assert.equal( orderUpdates[ 0 ].register_id, 8 );
+} );
+
 test( 'handover button shows shift summary then register options popup', async () => {
     const { component, sandbox } = loadOptions( shiftSource, {
         POS: {
@@ -706,6 +732,12 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.match( historySource, /'register-order-overpayment'/ );
     assert.match( historySource, /handover\.author_name/ );
     assert.match( historySource, /handover\.description/ );
+    assert.match( historySource, /@click="toggleHandover\( handover\.id \)"/ );
+    assert.match( historySource, /handover-details-/ );
+    assert.match( historySource, /handover\.accounts/ );
+    const summaryIndex = historySource.indexOf( 'id="account-summary"' );
+    const handoverIndex = historySource.indexOf( 'id="handover-account-history"' );
+    assert.ok( summaryIndex > 0 && handoverIndex > summaryIndex, 'handover account history appears below account summary' );
     assert.equal( zhLang[ 'Current Account Balances' ], '当前各账户余额' );
     assert.equal( zhLang[ 'Final Account Balances' ], '关班账户余额' );
     assert.equal( zhLang[ 'Account Summary' ], '账户汇总' );
@@ -785,6 +817,11 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.equal( instance.formatTime( '2026-12-27T06:01:01.000000Z' ), '2026-12-27 06:01:01' );
     assert.equal( instance.handovers[ 0 ].author_name, 'ssg105' );
     assert.equal( instance.handovers[ 0 ].description, 'end of shift' );
+    assert.equal( instance.expandedHandoverId, null );
+    instance.toggleHandover( 147 );
+    assert.equal( instance.expandedHandoverId, 147 );
+    instance.toggleHandover( 147 );
+    assert.equal( instance.expandedHandoverId, null );
     instance.unmounted();
 
     instance.cashRegisterReport = { is_read_only: true, history: [] };

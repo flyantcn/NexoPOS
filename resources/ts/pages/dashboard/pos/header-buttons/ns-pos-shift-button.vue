@@ -82,7 +82,7 @@ export default {
 
                         POS.set( 'register', latest );
                         this.updateOrderRegister( latest );
-                        return latest;
+                        return { register: latest, justOpened: false };
                     }
                 } catch ( exception ) {
                     // The stored register might have been removed: reopen below.
@@ -106,7 +106,7 @@ export default {
             POS.set( 'register', opened );
             this.updateOrderRegister( opened );
 
-            return opened;
+            return { register: opened, justOpened: true };
         },
 
         async showShiftSummary( register ) {
@@ -132,9 +132,19 @@ export default {
 
         async openShiftOptions() {
             try {
-                const register  =   await this.ensureOpenRegister();
+                const session   =   await this.ensureOpenRegister();
 
-                if ( ! register ) {
+                if ( ! session ) {
+                    return;
+                }
+
+                const register  =   session.register;
+
+                /**
+                 * When the cashier had to open a register from the guide popup,
+                 * stay on POS: the options popup is only for an already opened shift.
+                 */
+                if ( session.justOpened ) {
                     return;
                 }
 
