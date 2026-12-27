@@ -188,7 +188,7 @@ export default {
         async historyPopup( register ) {
             try {
                 const response  =   await new Promise( ( resolve, reject ) => {
-                    Popup.show( nsPosCashRegistersHistoryVue, { resolve, reject, register });
+                    Popup.show( nsPosCashRegistersHistoryVue, { resolve, reject, register: this.register });
                 });
             } catch( exception ) {
                 throw exception;
@@ -249,15 +249,15 @@ export default {
             </div>
         </div>
         <div class="grid grid-cols-2 text-font">
-            <div @click="closeCashRegister( register )" class="border-r border-b py-4 ns-numpad-key info cursor-pointer px-2 flex items-center justify-center flex-col">
+            <div @click="closeCashRegister( register )" :class="isRegisterOpened ? '' : 'opacity-50 pointer-events-none'" class="border-r border-b py-4 ns-numpad-key info cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-sign-out-alt text-6xl"></i>
                 <h3 class="text-xl font-bold">{{ __( 'Shift Handover (Close Register)' ) }}</h3>
             </div>
-            <div @click="cashIn( register )" class="ns-numpad-key success border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
+            <div @click="cashIn( register )" :class="isRegisterOpened ? '' : 'opacity-50 pointer-events-none'" class="ns-numpad-key success border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-plus-circle text-6xl"></i>
                 <h3 class="text-xl font-bold">{{ __( 'Cash In' ) }}</h3>
             </div>
-            <div @click="cashOut( register )" class="ns-numpad-key error border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
+            <div @click="cashOut( register )" :class="isRegisterOpened ? '' : 'opacity-50 pointer-events-none'" class="ns-numpad-key error border-r border-b py-4 cursor-pointer px-2 flex items-center justify-center flex-col">
                 <i class="las la-minus-circle text-6xl"></i>
                 <h3 class="text-xl font-bold">{{ __( 'Cash Out' ) }}</h3>
             </div>

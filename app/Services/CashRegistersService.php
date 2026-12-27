@@ -51,7 +51,7 @@ class CashRegistersService
             }
         }
 
-        $total  =   $balances !== [] ? array_sum( $balances ) : (float) $amount;
+        $total = $balances !== [] ? array_sum( $balances ) : (float) $amount;
 
         $register->status = Register::STATUS_OPENED;
         $register->used_by = Auth::id();
@@ -252,17 +252,24 @@ class CashRegistersService
      */
     public function getHandoverAccountBalances( Register $register ): array
     {
-        return RegisterHistory::where( 'register_id', $register->id )
+        $histories = RegisterHistory::where( 'register_id', $register->id )
             ->where( 'action', RegisterHistory::ACTION_CLOSING )
             ->whereNotNull( 'account_balances' )
             ->orderBy( 'id', 'desc' )
             ->limit( 20 )
-            ->get()
-            ->map( function ( RegisterHistory $history ): array {
+            ->get();
+
+        $authors = User::query()
+            ->whereIn( 'id', $histories->pluck( 'author_id' )->filter()->unique()->all() )
+            ->pluck( 'username', 'id' );
+
+        return $histories
+            ->map( function ( RegisterHistory $history ) use ( $authors ): array {
                 return [
                     'id' => $history->id,
                     'created_at' => $history->created_at,
                     'author_id' => $history->author_id,
+                    'author_name' => $authors[ $history->author_id ] ?? null,
                     'description' => $history->description,
                     'value' => (float) $history->value,
                     'accounts' => json_decode( $history->account_balances, true ) ?: [],

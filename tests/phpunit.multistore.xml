@@ -29,6 +29,7 @@
       <directory suffix="PosRegisterAccountsTest.php">./Feature</directory>
     <directory suffix="PosRegisterOpeningAccountsTest.php">./Feature</directory>
     <directory suffix="PosRegisterClosingAccountsTest.php">./Feature</directory>
+    <directory suffix="PosRegisterSessionHistoryTest.php">./Feature</directory>
       <directory suffix="PosPendingOrderEnhancementTest.php">./Feature</directory>
       <directory suffix="PosCheckoutPerformanceTest.php">./Feature</directory>
       <directory suffix="RegisterCrudStoreScopeTest.php">./Feature</directory>

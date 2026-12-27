@@ -626,7 +626,7 @@ test( 'closing register prefills account balances and submits per-account counte
     assert.match( actionSource, /isClosing\(\)/ );
     assert.match( historySource, /id="handover-account-history"/ );
     assert.match( historySource, /\/api\/cash-registers\/account-handovers\// );
-    assert.match( historySource, /'register-close', 'register-closing'/ );
+    assert.match( historySource, /'register-close'[\s\S]{0,60}'register-closing'/ );
     assert.equal( zhLang[ 'Handover Account Balances' ], '交接班账户明细' );
 
     let submitted = null;
@@ -688,4 +688,105 @@ test( 'closing register prefills account balances and submits per-account counte
     assert.equal( submitted.fields.amount, 45 );
     assert.deepEqual( { ...submitted.fields.account_balances }, { 4: 5, 25: 40 } );
     instance.unmounted();
+} );
+
+test( 'register history popup shows per-account balances, summaries, labelled totals and handover metadata', () => {
+    const historySource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-history-popup.vue' );
+    assert.match( historySource, /id="current-account-balances"/ );
+    assert.match( historySource, /id="account-summary"/ );
+    assert.match( historySource, /id="history-details"/ );
+    assert.match( historySource, /Session Income/ );
+    assert.match( historySource, /Session Expense/ );
+    assert.match( historySource, /Total On Hand/ );
+    assert.match( historySource, /Read Only/ );
+    assert.match( historySource, /history\.action_label/ );
+    assert.match( historySource, /history\.account_name/ );
+    assert.match( historySource, /history\.order_code/ );
+    assert.match( historySource, /formatTime\( history\.created_at \)/ );
+    assert.match( historySource, /'register-order-overpayment'/ );
+    assert.match( historySource, /handover\.author_name/ );
+    assert.match( historySource, /handover\.description/ );
+    assert.equal( zhLang[ 'Current Account Balances' ], '当前各账户余额' );
+    assert.equal( zhLang[ 'Final Account Balances' ], '关班账户余额' );
+    assert.equal( zhLang[ 'Account Summary' ], '账户汇总' );
+    assert.equal( zhLang[ 'Overpayment Adjustment' ], '超收补记' );
+    assert.equal( zhLang[ 'Total On Hand' ], '在手合计' );
+    assert.equal( zhLang[ 'Session Income' ], '本班次收入' );
+    assert.equal( zhLang[ 'Session Expense' ], '本班次支出' );
+
+    const report = {
+        total_in: 812,
+        total_out: 15.5,
+        is_read_only: false,
+        current_account_balances: [
+            { id: 4, name: '现金', balance: 252 },
+            { id: 25, name: '微信', balance: 251 },
+            { id: 26, name: '支付宝', balance: 293.5 },
+        ],
+        account_summary: [
+            { id: 4, name: '现金', opening_balance: 200, received: 52, change: 0, cash_in: 0, cash_out: 0, refund: 0, on_hand: 252 },
+            { id: 25, name: '微信', opening_balance: 250, received: 10, change: 9, cash_in: 0, cash_out: 0, refund: 0, on_hand: 251 },
+            { id: 26, name: '支付宝', opening_balance: 300, received: 0, change: 6.5, cash_in: 0, cash_out: 0, refund: 0, on_hand: 293.5 },
+        ],
+        history: [
+            {
+                id: 148, action: 'register-opening', action_label: 'Opening', label: 'Opening',
+                account_name: null, value: 750, order_code: null, created_at: '2026-12-27T06:00:00.000000Z',
+                account_balances: [ { id: 4, name: '现金', balance: 200 } ],
+            },
+            {
+                id: 149, action: 'register-order-payment', action_label: 'Payment', label: '261227-009 的付款 现金',
+                account_name: '现金', value: 25, order_code: '261227-009', created_at: '2026-12-27T06:01:00.000000Z',
+                account_balances: [],
+            },
+            {
+                id: 'overpayment-563', action: 'register-order-overpayment', action_label: 'Overpayment Adjustment',
+                label: '超收: 现金', account_name: '现金', value: 1.5, order_code: '261227-009',
+                created_at: '2026-12-27T06:01:01.000000Z', account_balances: [],
+            },
+        ],
+    };
+    const handovers = [
+        {
+            id: 147, created_at: '2026-12-27T06:50:16.000000Z', author_id: 67,
+            author_name: 'ssg105', description: 'end of shift', value: 600,
+            accounts: [ { id: 4, name: '现金', balance: 200 } ],
+        },
+    ];
+    const { component, sandbox } = loadOptions( historySource, {
+        popupResolver: () => {},
+        POS: {
+            settings: { subscribe: () => ( { unsubscribe: () => {} } ) },
+            print: { process: () => {} },
+        },
+        nsHttpClient: { get: ( url ) => ( {
+            subscribe: ( { next } ) => next( url.includes( 'account-handovers' ) ? handovers : report ),
+        } ) },
+    } );
+    sandbox.POS = {
+        settings: { subscribe: () => ( { unsubscribe: () => {} } ) },
+        print: { process: () => {} },
+    };
+    const instance = createInstance( component, {
+        popup: { close: () => {} },
+        register: { status: 'opened' },
+        settings: { register: { id: 8 } },
+    } );
+
+    instance.mounted();
+    assert.equal( instance.totalIn, 812 );
+    assert.equal( instance.totalOut, 15.5 );
+    assert.equal( instance.totalOnHand, 796.5 );
+    assert.equal( instance.currentAccountBalances.length, 3 );
+    assert.equal( instance.isReadOnly, false );
+    assert.equal( instance.historyRows.length, 3 );
+    assert.equal( instance.historyRows[ 2 ].account_name, '现金' );
+    assert.equal( instance.historyClass( { action: 'register-order-overpayment' } ), 'info' );
+    assert.equal( instance.formatTime( '2026-12-27T06:01:01.000000Z' ), '2026-12-27 06:01:01' );
+    assert.equal( instance.handovers[ 0 ].author_name, 'ssg105' );
+    assert.equal( instance.handovers[ 0 ].description, 'end of shift' );
+    instance.unmounted();
+
+    instance.cashRegisterReport = { is_read_only: true, history: [] };
+    assert.equal( instance.isReadOnly, true );
 } );

@@ -1,15 +1,35 @@
 <template>
-    <div class="ns-box shadow-lg w-95vw md:w-[66.67vw] lg:w-half overflow-hidden">
-        <div id="header" class="p-2 flex justify-between items-center ns-box-header">
-            <h3 class="font-bold">{{ __( 'Register History' ) }}</h3>
+    <div class="ns-box shadow-lg w-95vw md:w-[66.67vw] lg:w-half max-h-[92vh] flex flex-col overflow-hidden">
+        <div id="header" class="p-2 flex justify-between items-center ns-box-header shrink-0">
+            <h3 class="font-bold flex items-center gap-2">
+                <span>{{ __( 'Register History' ) }}</span>
+                <span v-if="isReadOnly" class="text-xs font-semibold rounded-full border border-pos-button-edge px-2 py-0.5 text-font">{{ __( 'Read Only' ) }}</span>
+            </h3>
             <div>
                 <ns-close-button @click="closePopup"></ns-close-button>
             </div>
         </div>
+        <div class="flex-1 min-h-0 overflow-y-auto">
         <div class="flex w-full ns-box-body">
-            <div class="flex flex-auto">
-                <div class="w-full md:w-1/2 text-right bg-success-secondary text-white font-bold text-3xl p-3"><ns-pos-amount :value="totalIn" /></div>
-                <div class="w-full md:w-1/2 text-right bg-error-secondary text-white font-bold text-3xl p-3"><ns-pos-amount :value="totalOut" /></div>
+            <div class="w-full md:w-1/2 bg-success-secondary text-white font-bold p-3">
+                <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Income' ) }}</div>
+                <div class="text-3xl"><ns-pos-amount :value="totalIn" /></div>
+            </div>
+            <div class="w-full md:w-1/2 bg-error-secondary text-white font-bold p-3">
+                <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Expense' ) }}</div>
+                <div class="text-3xl"><ns-pos-amount :value="totalOut" /></div>
+            </div>
+        </div>
+        <div id="current-account-balances" v-if="currentAccountBalances.length > 0" class="border-b border-box-edge px-3 py-2 elevation-surface">
+            <div class="text-sm font-bold mb-2 flex items-center gap-1.5">
+                <i class="las la-wallet"></i>
+                <span>{{ isReadOnly ? __( 'Final Account Balances' ) : __( 'Current Account Balances' ) }}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div v-for="account of currentAccountBalances" :key="account.id" class="rounded-lg border border-pos-button-edge px-3 py-2 flex justify-between items-center gap-2">
+                    <span class="font-semibold">{{ account.name }}</span>
+                    <span class="font-bold"><ns-pos-amount :value="account.balance" compact /></span>
+                </div>
             </div>
         </div>
         <div v-if="handovers.length > 0" id="handover-account-history" class="border-b border-box-edge px-3 py-2">
@@ -20,8 +40,12 @@
             <div class="grid gap-2 max-h-48 overflow-y-auto">
                 <div v-for="handover of handovers" :key="handover.id" class="rounded-lg border border-pos-button-edge elevation-surface p-2">
                     <div class="flex justify-between items-center text-xs text-font mb-1.5">
-                        <span>{{ __( 'Handover' ) }} #{{ handover.id }} · {{ handover.created_at }}</span>
+                        <span>{{ __( 'Handover' ) }} #{{ handover.id }} · {{ formatTime( handover.created_at ) }}</span>
                         <span class="font-bold"><ns-pos-amount :value="handover.value" compact /></span>
+                    </div>
+                    <div v-if="handover.author_name || handover.description" class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-font mb-1.5">
+                        <span v-if="handover.author_name">{{ __( 'Cashier' ) }}: {{ handover.author_name }}</span>
+                        <span v-if="handover.description">{{ __( 'Description' ) }}: {{ handover.description }}</span>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                         <div v-for="account of handover.accounts" :key="account.id" class="flex justify-between items-center px-2 py-1 rounded border border-pos-button-edge">
@@ -32,66 +56,59 @@
                 </div>
             </div>
         </div>
-        <div class="flex flex-col overflow-y-auto h-72">
-            <template v-for="history of cashRegisterReport.history">
-                <div :key="history.id" v-if="[ 'register-order-payment' ].includes( history.action )"  class="flex border-b elevation-surface success">
-                    <div class="p-2 flex-auto">{{ history.label }}</div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
-                </div>
-                <div :key="history.id" v-if="[ 'register-order-change' ].includes( history.action )"  class="flex border-b elevation-surface warning">
-                    <div class="p-2 flex-auto">{{ history.label }}</div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
-                </div>
-                <div :key="history.id" v-if="[ 'register-cash-in' ].includes( history.action )"  class="flex border-b elevation-surface">
-                    <div class="p-2 flex-auto">
-                        <div>{{ history.description || __( 'Not Provided' ) }}</div>
-                        <div class="flex md:-mx-1">
-                            <div class="px-1 text-xs text-fontcolor-soft"><strong>{{ __( 'Type' ) }}</strong>: {{ history.label }}</div>
-                        </div>
+        <div id="history-details" class="flex flex-col overflow-y-auto h-72">
+            <div v-for="history of historyRows" :key="history.id"
+                :id="'history-row-' + history.action"
+                class="flex border-b elevation-surface px-2 py-1.5 gap-2 items-start"
+                :class="historyClass( history )">
+                <div class="flex-auto min-w-0">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                        <span class="font-bold">{{ history.action_label }}</span>
+                        <span v-if="history.account_name" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">{{ history.account_name }}</span>
+                        <span v-if="history.order_code" class="text-xs text-font">{{ __( 'Order' ) }} {{ history.order_code }}</span>
                     </div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
-                </div>
-                <div :key="history.id" v-if="[ 'register-opening' ].includes( history.action )"  class="flex border-b elevation-surface">
-                    <div class="p-2 flex-auto">
-                        <div>{{ history.label }}</div>
-                        <div v-if="history.account_balances && history.account_balances.length" class="flex flex-wrap gap-1 mt-1">
-                            <span v-for="account of history.account_balances" :key="account.id" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">
-                                {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
-                            </span>
-                        </div>
+                    <div class="text-xs text-font truncate">{{ history.label }}</div>
+                    <div v-if="history.description" class="text-xs text-font truncate">{{ history.description }}</div>
+                    <div v-if="history.account_balances && history.account_balances.length" class="flex flex-wrap gap-1 mt-1">
+                        <span v-for="account of history.account_balances" :key="account.id" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">
+                            {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
+                        </span>
                     </div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
                 </div>
-                <div :key="history.id" v-if="[ 'register-close', 'register-closing' ].includes( history.action )"  class="flex border-b elevation-surface info">
-                    <div class="p-2 flex-auto">
-                        <div>{{ history.label }}</div>
-                        <div v-if="history.account_balances && history.account_balances.length" class="flex flex-wrap gap-1 mt-1">
-                            <span v-for="account of history.account_balances" :key="account.id" class="text-xs rounded border border-pos-button-edge px-1.5 py-0.5">
-                                {{ account.name }}: <ns-pos-amount :value="account.balance" compact />
-                            </span>
-                        </div>
-                    </div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
+                <div class="text-right flex flex-col items-end shrink-0">
+                    <div class="font-bold"><ns-pos-amount :value="history.value" /></div>
+                    <div class="text-xs text-font">{{ formatTime( history.created_at ) }}</div>
                 </div>
-                <div :key="history.id" v-if="[ 'register-refund', 'register-cash-out' ].includes( history.action )"  class="flex border-b elevation-surface error">
-                    <div class="p-2 flex-auto">
-                        <div>{{ history.description || __( 'Not Provided' ) }}</div>
-                        <div class="flex md:-mx-1">
-                            <div class="px-1 text-xs text-fontcolor-soft"><strong>{{ __( 'Type' ) }}</strong>: {{ history.label }}</div>
-                            <div class="px-1 text-xs text-fontcolor-soft"><strong>{{ __( 'Account' ) }}</strong>: {{ history.account_name }}</div>
-                        </div>
-                    </div>
-                    <div class="flex-auto text-right p-2"><ns-pos-amount :value="history.value" /></div>
-                </div>
-            </template>
-        </div>
-        <div class="summary border-t border-box-edge">
-            <div class="flex border-b border-box-edge" :class="summary.color" v-for="summary of cashRegisterReport.summary">
-                <div class="p-2 flex-auto">{{ summary.label }}</div>
-                <div class="flex-auto text-right p-2"><ns-pos-amount :value="summary.value" /></div>
             </div>
         </div>
-        <div class="flex justify-between p-2">
+        <div id="account-summary" class="summary border-t border-box-edge">
+            <div class="px-3 py-1.5 text-sm font-bold border-b border-box-edge flex items-center gap-1.5">
+                <i class="las la-chart-bar"></i>
+                <span>{{ __( 'Account Summary' ) }}</span>
+            </div>
+            <div class="px-3 py-1.5 grid gap-1.5 max-h-44 overflow-y-auto">
+                <div v-for="entry of accountSummary" :key="entry.id" class="rounded-lg border border-pos-button-edge elevation-surface px-2.5 py-1.5">
+                    <div class="flex justify-between items-center text-sm font-bold">
+                        <span>{{ entry.name }}</span>
+                        <span>{{ __( 'On Hand' ) }}: <ns-pos-amount :value="entry.on_hand" compact /></span>
+                    </div>
+                    <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-font mt-0.5">
+                        <span>{{ __( 'Opening Balance' ) }}: <ns-pos-amount :value="entry.opening_balance" compact /></span>
+                        <span>{{ __( 'Received Total' ) }}: <ns-pos-amount :value="entry.received" compact /></span>
+                        <span>{{ __( 'Change Total' ) }}: <ns-pos-amount :value="entry.change" compact /></span>
+                        <span>{{ __( 'Cash In Total' ) }}: <ns-pos-amount :value="entry.cash_in" compact /></span>
+                        <span>{{ __( 'Cash Out Total' ) }}: <ns-pos-amount :value="entry.cash_out" compact /></span>
+                        <span v-if="entry.refund > 0">{{ __( 'Refund Total' ) }}: <ns-pos-amount :value="entry.refund" compact /></span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-between items-center px-3 py-2 bg-success-primary success font-bold text-lg border-t border-box-edge">
+                <span>{{ __( 'Total On Hand' ) }}</span>
+                <span><ns-pos-amount :value="totalOnHand" compact /></span>
+            </div>
+        </div>
+        </div>
+        <div class="flex justify-between p-2 shrink-0">
             <div></div>
             <div>
                 <ns-button @click="printZReport( )" type="info">{{ __( 'Print Z-Report' ) }}</ns-button>
@@ -100,22 +117,34 @@
     </div>
 </template>
 <script>
-import popupResolver from '~/libraries/popup-resolver'
+import popupResolver from '~/libraries/popup-resolver';
 import { nsHttpClient } from '~/bootstrap';
 import { __ } from '~/libraries/lang';
 import { nsCurrency } from '~/filters/currency';
 
 export default {
-    props: [ 'popup' ],
+    props: [ 'popup', 'register' ],
     data() {
         return {
             totalIn: 0,
             totalOut: 0,
+            totalOnHand: 0,
             settings: null,
             settingsSubscription: null,
-            cashRegisterReport: [],
+            cashRegisterReport: {},
+            accountSummary: [],
+            currentAccountBalances: [],
             handovers: [],
         }
+    },
+    computed: {
+        historyRows() {
+            return Array.isArray( this.cashRegisterReport?.history ) ? this.cashRegisterReport.history : [];
+        },
+        isReadOnly() {
+            return this.cashRegisterReport?.is_read_only === true
+                || ( this.register && this.register.status !== 'opened' );
+        },
     },
     mounted() {
         this.settingsSubscription   =   POS.settings.subscribe( settings => {
@@ -142,19 +171,50 @@ export default {
             POS.print.process( this.settings.register.id, 'z-report' );
         },
 
+        historyClass( history ) {
+            switch ( history.action ) {
+                case 'register-order-payment':
+                    return 'success';
+                case 'register-order-change':
+                    return 'warning';
+                case 'register-order-overpayment':
+                case 'register-close':
+                case 'register-closing':
+                    return 'info';
+                case 'register-refund':
+                case 'register-cash-out':
+                    return 'error';
+                default:
+                    return '';
+            }
+        },
+
+        formatTime( value ) {
+            return String( value || '' ).replace( 'T', ' ' ).replace( /\.\d+Z$/, '' ).slice( 0, 19 );
+        },
+
         getHistory() {
             nsHttpClient.get( `/api/cash-registers/session-history/${this.settings.register.id}` )
                 .subscribe({
                     next: cashRegisterReport  =>  {
-                        this.cashRegisterReport      =   cashRegisterReport;
-                        this.totalIn        =   this.cashRegisterReport.history
-                            .filter( history => [ 'register-opening', 'register-order-payment', 'register-cash-in' ].includes( history.action ) )
-                            .map( history => parseFloat( history.value ) )
-                            .reduce( ( before, after ) => before + after, 0 );
-                        this.totalOut        =   this.cashRegisterReport.history
-                            .filter( history => [ 'register-order-change', 'register-closing', 'register-refund', 'register-cash-out' ].includes( history.action ) )
-                            .map( history => parseFloat( history.value ) )
-                            .reduce( ( before, after ) => before + after, 0 );
+                        this.cashRegisterReport      =   cashRegisterReport || {};
+                        this.accountSummary          =   Array.isArray( this.cashRegisterReport.account_summary )
+                            ? this.cashRegisterReport.account_summary : [];
+                        this.currentAccountBalances  =   Array.isArray( this.cashRegisterReport.current_account_balances )
+                            ? this.cashRegisterReport.current_account_balances : [];
+                        this.totalIn        =   this.cashRegisterReport.total_in !== undefined
+                            ? Number( this.cashRegisterReport.total_in )
+                            : this.historyRows
+                                .filter( history => [ 'register-opening', 'register-order-payment', 'register-cash-in' ].includes( history.action ) )
+                                .map( history => parseFloat( history.value ) )
+                                .reduce( ( before, after ) => before + after, 0 );
+                        this.totalOut        =   this.cashRegisterReport.total_out !== undefined
+                            ? Number( this.cashRegisterReport.total_out )
+                            : this.historyRows
+                                .filter( history => [ 'register-order-change', 'register-closing', 'register-refund', 'register-cash-out' ].includes( history.action ) )
+                                .map( history => parseFloat( history.value ) )
+                                .reduce( ( before, after ) => before + after, 0 );
+                        this.totalOnHand     =   this.accountSummary.reduce( ( total, entry ) => total + ( Number( entry.on_hand ) || 0 ), 0 );
                     },
                     error: error => {
                         nsSnackBar.error( error?.message || __( 'An unexpected error occurred.' ) );
