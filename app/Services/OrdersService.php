@@ -44,6 +44,7 @@ use App\Models\ProductHistory;
 use App\Models\ProductSubItem;
 use App\Models\ProductUnitQuantity;
 use App\Models\Register;
+use App\Models\RegisterHistory;
 use App\Models\Role;
 use App\Models\Tax;
 use App\Models\TaxGroup;
@@ -2005,6 +2006,8 @@ class OrdersService
             );
         }
 
+        $this->recordRegisterRefund( $order, $orderRefund );
+
         OrderAfterRefundedEvent::dispatch( $order, $orderRefund );
 
         return [
@@ -2012,6 +2015,65 @@ class OrdersService
             'message' => __( 'The order has been successfully refunded.' ),
             'data' => compact( 'results', 'order', 'orderRefund' ),
         ];
+    }
+
+    /**
+     * Record an in-shift refund as a cash register movement.
+     *
+     * OrderAfterRefundedEventListener posts the accounting journal that credits
+     * the refund payment account. This row only feeds cash register balance and
+     * handover reconciliation, mirroring the order payment double-write pattern.
+     */
+    private function recordRegisterRefund( Order $order, OrderRefund $orderRefund ): void
+    {
+        if ( $orderRefund->payment_method === OrderPayment::PAYMENT_ACCOUNT || (float) $orderRefund->total <= 0 ) {
+            return;
+        }
+
+        $paymentType = PaymentType::where( 'identifier', $orderRefund->payment_method )->first();
+        $accountId = (int) ( $paymentType?->accounting_account_id ?? 0 );
+
+        if ( ! $accountId ) {
+            $accountId = (int) ( PaymentType::where( 'identifier', OrderPayment::PAYMENT_CASH )
+                ->first()?->accounting_account_id ?? 0 );
+        }
+
+        if ( ! $accountId ) {
+            return;
+        }
+
+        /**
+         * The register that actually disburses the refund is the one currently
+         * opened by the cashier. Fall back to the order's register only when it
+         * is still opened; refunds without an opened register (e.g. back office)
+         * must not affect any shift.
+         */
+        $register = Register::opened()
+            ->usedBy( (int) ( $orderRefund->author_id ?: Auth::id() ) )
+            ->first();
+
+        if ( ! $register instanceof Register && $order->register_id ) {
+            $register = Register::opened()->find( $order->register_id );
+        }
+
+        if ( ! $register instanceof Register || $register->status !== Register::STATUS_OPENED ) {
+            return;
+        }
+
+        $refund = new RegisterHistory;
+        $refund->register_id = $register->id;
+        $refund->store_id = $order->store_id ?? $register->store_id;
+        $refund->action = RegisterHistory::ACTION_REFUND;
+        $refund->value = ns()->currency->define( $orderRefund->total )->toFloat();
+        $refund->payment_type_id = (int) ( $paymentType?->id ?? 0 );
+        $refund->account_id = $accountId;
+        $refund->order_id = $order->id;
+        $refund->author_id = (int) ( $orderRefund->author_id ?: Auth::id() ?: 1 );
+        $refund->balance_before = ns()->currency->define( $register->balance )->toFloat();
+        $refund->balance_after = ns()->currency->define( $register->balance )->subtractBy( $refund->value )->toFloat();
+        $refund->description = sprintf( __( 'Order Refund: %s' ), $order->code )
+            . ' (#' . $orderRefund->id . ', ' . ( $paymentType?->label ?? $orderRefund->payment_method ) . ')';
+        $refund->save();
     }
 
     /**

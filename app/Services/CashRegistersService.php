@@ -309,7 +309,8 @@ class CashRegistersService
                     ->filter( fn( $row ) => ! in_array( $row->action, [ RegisterHistory::ACTION_OPENING, RegisterHistory::ACTION_CLOSING ], true )
                         && (
                             ( $row->id >= ( $opening?->id ?? 0 ) && $row->id <= $closing->id )
-                            || ( $row->order_id && in_array( (int) $row->order_id, $sessionOrderIds, true ) )
+                            || ( $row->action !== RegisterHistory::ACTION_REFUND
+                                && $row->order_id && in_array( (int) $row->order_id, $sessionOrderIds, true ) )
                         ) )
                     ->values();
 

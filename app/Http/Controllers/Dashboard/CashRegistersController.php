@@ -220,7 +220,10 @@ class CashRegistersController extends DashboardController
                 $query->where( 'nexopos_registers_history.id', '<=', $lastClosing?->id ?? PHP_INT_MAX );
 
                 if ( $sessionOrderIds !== [] ) {
-                    $query->orWhereIn( 'nexopos_registers_history.order_id', $sessionOrderIds );
+                    $query->orWhere( function ( $query ) use ( $sessionOrderIds ) {
+                        $query->where( 'nexopos_registers_history.action', '!=', RegisterHistory::ACTION_REFUND )
+                            ->whereIn( 'nexopos_registers_history.order_id', $sessionOrderIds );
+                    } );
                 }
             } );
 
