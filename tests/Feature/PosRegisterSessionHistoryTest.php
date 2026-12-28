@@ -340,9 +340,9 @@ class PosRegisterSessionHistoryTest extends TestCase
         return $register->fresh();
     }
 
-    private function createRefundableOrder( Register $register, float $amount, ?array $payments = null ): Order
+    private function createRefundableOrder( Register $register, float $amount, ?array $payments = null, ?int $changePaymentTypeId = null ): Order
     {
-        $response = $this->json( 'POST', 'api/orders', [
+        $payload = [
             'customer_id' => Customer::firstOrFail()->id,
             'type' => [ 'identifier' => 'takeaway' ],
             'discount_type' => 'flat',
@@ -355,7 +355,13 @@ class PosRegisterSessionHistoryTest extends TestCase
             ] ],
             'payments' => $payments ?? [ [ 'identifier' => 'cash-payment', 'value' => $amount ] ],
             'register_id' => $register->id,
-        ] );
+        ];
+
+        if ( $changePaymentTypeId !== null ) {
+            $payload[ 'change_payment_type' ] = $changePaymentTypeId;
+        }
+
+        $response = $this->json( 'POST', 'api/orders', $payload );
         $response->assertOk()->assertJsonPath( 'status', 'success' );
 
         return Order::findOrFail( $response->json( 'data.order.id' ) );
@@ -573,5 +579,105 @@ class PosRegisterSessionHistoryTest extends TestCase
         $session = app( CashRegistersController::class )->getSessionHistory( $register->fresh() );
         $sessionAccounts = collect( $session[ 'account_summary' ] )->keyBy( 'id' );
         $this->assertEquals( 10, $sessionAccounts[ $cash->id ][ 'refund' ] );
+    }
+
+    public function test_cross_account_wechat_change_keeps_cash_intact_and_total_matches_account_sum(): void
+    {
+        [ $cash, $wechat, $alipay ] = $this->configureRefundAccounts();
+        $wechatPayment = PaymentType::where( 'identifier', 'wechat-payment' )->firstOrFail();
+        $service = app( CashRegistersService::class );
+        $register = $this->openRefundRegister( 'Cross Account Change Register', [
+            $cash->id => 200, $wechat->id => 250, $alipay->id => 300,
+        ] );
+
+        $order = $this->createRefundableOrder(
+            $register,
+            7.5,
+            [ [ 'identifier' => 'cash-payment', 'value' => 50 ] ],
+            $wechatPayment->id
+        );
+        $service->saveOrderChange( $order );
+
+        $this->assertEquals( $wechatPayment->id, $order->change_payment_type );
+        $this->assertEquals( 42.5, (float) $order->change );
+
+        $changeRow = RegisterHistory::where( 'order_id', $order->id )
+            ->where( 'action', RegisterHistory::ACTION_ORDER_CHANGE )
+            ->firstOrFail();
+        $this->assertEquals( $wechatPayment->id, (int) $changeRow->payment_type_id );
+        $this->assertEquals( $wechat->id, (int) $changeRow->account_id );
+        $this->assertEquals( 42.5, (float) $changeRow->value );
+
+        $history = app( CashRegistersController::class )->getSessionHistory( $register->fresh() );
+        $byAccount = collect( $history[ 'account_summary' ] )->keyBy( 'id' );
+        $this->assertEquals( 50, $byAccount[ $cash->id ][ 'received' ] );
+        $this->assertEquals( 0, $byAccount[ $cash->id ][ 'change' ] );
+        $this->assertEquals( 250, $byAccount[ $cash->id ][ 'on_hand' ] );
+        $this->assertEquals( 42.5, $byAccount[ $wechat->id ][ 'change' ] );
+        $this->assertEquals( 207.5, $byAccount[ $wechat->id ][ 'on_hand' ] );
+        $this->assertEquals( 300, $byAccount[ $alipay->id ][ 'on_hand' ] );
+        $this->assertEquals( 757.5, collect( $history[ 'summary' ] )->firstWhere( 'label', __( 'On Hand' ) )[ 'value' ] );
+        $this->assertEquals( 757.5, collect( $history[ 'account_summary' ] )->sum( 'on_hand' ) );
+
+        $details = $service->getRegisterDetails( $register->fresh() );
+        $this->assertEquals( 757.5, (float) $details->balance );
+        $ledgerBalances = collect( $details->account_balances )->keyBy( 'id' );
+        $this->assertEquals( 250, $ledgerBalances[ $cash->id ][ 'balance' ] );
+        $this->assertEquals( 207.5, $ledgerBalances[ $wechat->id ][ 'balance' ] );
+        $this->assertEquals( 300, $ledgerBalances[ $alipay->id ][ 'balance' ] );
+        $this->assertEquals( 757.5, collect( $details->account_balances )->sum( 'balance' ) );
+
+        $service->closeRegister( $register->fresh(), 757.5, 'cross account change handover', [
+            $cash->id => 250, $wechat->id => 207.5, $alipay->id => 300,
+        ] );
+        $handover = $service->getHandoverAccountBalances( $register->fresh() )[ 0 ];
+        $this->assertEquals( 7.5, $handover[ 'sales_amount' ] );
+        $this->assertEquals( 757.5, $handover[ 'expected_total' ] );
+        $this->assertEquals( 757.5, $handover[ 'counted_total' ] );
+        $this->assertEquals( 0, $handover[ 'difference_total' ] );
+    }
+
+    public function test_same_account_and_combined_payments_change_consistency(): void
+    {
+        [ $cash, $wechat, $alipay ] = $this->configureRefundAccounts();
+        $alipayPayment = PaymentType::where( 'identifier', 'alipay-payment' )->firstOrFail();
+        $service = app( CashRegistersService::class );
+        $register = $this->openRefundRegister( 'Same And Combined Change Register', [
+            $cash->id => 200, $wechat->id => 250, $alipay->id => 300,
+        ] );
+
+        $sameAccountOrder = $this->createRefundableOrder(
+            $register,
+            7.5,
+            [ [ 'identifier' => 'cash-payment', 'value' => 50 ] ],
+            PaymentType::where( 'identifier', 'cash-payment' )->firstOrFail()->id
+        );
+        $service->saveOrderChange( $sameAccountOrder );
+
+        $history = app( CashRegistersController::class )->getSessionHistory( $register->fresh() );
+        $byAccount = collect( $history[ 'account_summary' ] )->keyBy( 'id' );
+        $this->assertEquals( 207.5, $byAccount[ $cash->id ][ 'on_hand' ] );
+        $this->assertEquals( 250, $byAccount[ $wechat->id ][ 'on_hand' ] );
+        $this->assertEquals( 300, $byAccount[ $alipay->id ][ 'on_hand' ] );
+        $this->assertEquals( 757.5, collect( $history[ 'account_summary' ] )->sum( 'on_hand' ) );
+
+        $combinedOrder = $this->createRefundableOrder(
+            $register,
+            7.5,
+            [
+                [ 'identifier' => 'cash-payment', 'value' => 20 ],
+                [ 'identifier' => 'wechat-payment', 'value' => 30 ],
+            ],
+            $alipayPayment->id
+        );
+        $service->saveOrderChange( $combinedOrder );
+
+        $history = app( CashRegistersController::class )->getSessionHistory( $register->fresh() );
+        $byAccount = collect( $history[ 'account_summary' ] )->keyBy( 'id' );
+        $this->assertEquals( 227.5, $byAccount[ $cash->id ][ 'on_hand' ] );
+        $this->assertEquals( 280, $byAccount[ $wechat->id ][ 'on_hand' ] );
+        $this->assertEquals( 257.5, $byAccount[ $alipay->id ][ 'on_hand' ] );
+        $this->assertEquals( 765, collect( $history[ 'account_summary' ] )->sum( 'on_hand' ) );
+        $this->assertEquals( 765, collect( $history[ 'summary' ] )->firstWhere( 'label', __( 'On Hand' ) )[ 'value' ] );
     }
 }
