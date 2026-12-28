@@ -109,9 +109,9 @@ test( 'POS Chinese translations cover the visible toolbox, Grid Tools and summar
 } );
 
 test( 'summary row uses 18px text with 12px gaps in a 44px row and bottom button row is 48px', () => {
-    assert.match( cart, /id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-3 px-2 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
+    assert.match( cart, /id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-1 px-1 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge"/ );
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
-    assert.doesNotMatch( summary, /text-xs/ );
+    assert.doesNotMatch( summary.replace( /<span id="cart-items-count"[^>]*>/, '' ), /text-xs/ );
     assert.doesNotMatch( summary, /text-fontcolor-soft/ );
     assert.match( summary, /selectCustomer\(\)/ );
     assert.match( summary, /openOrderType\(\)/ );

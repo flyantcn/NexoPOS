@@ -57,7 +57,7 @@
                         <div class="overflow-hidden">
                             <h3 class="font-semibold text-fontcolor truncate" :title="selectedOrder.title">{{ selectedOrder.title || __( 'Untitled Order' ) }}</h3>
                             <p v-if="selectedOrder.note" class="text-xs text-font break-words">{{ selectedOrder.note }}</p>
-                            <p class="text-xs text-font">{{ __( 'Code' ) }}: {{ selectedOrder.code }} | {{ __( 'Status' ) }}: {{ selectedOrder.payment_status }}</p>
+                            <p class="text-xs text-font">{{ __( 'Code' ) }}: {{ selectedOrder.code }} | {{ __( 'Status' ) }}: {{ paymentStatusLabel }}</p>
                         </div>
                         <div class="flex flex-wrap justify-end gap-1 ml-2">
                             <ns-button type="warning" @click="printOrder( selectedOrder )">{{ __( 'Print' ) }}</ns-button>
@@ -70,11 +70,17 @@
                             <ns-spinner></ns-spinner>
                         </div>
                         <template v-else>
-                            <div class="flex flex-wrap gap-2 text-xs text-font mb-2">
-                                <span>{{ __( 'Cashier' ) }}: {{ selectedOrder.user_username || selectedOrder.author_id }}</span>
-                                <span>{{ __( 'Customer' ) }}: {{ selectedOrder.customer_first_name }} {{ selectedOrder.customer_last_name }}</span>
+                            <div id="pending-order-info" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-font mb-2">
+                                <span>{{ __( 'Cashier' ) }}: <strong class="text-fontcolor">{{ cashierName }}</strong></span>
+                                <span>{{ __( 'Customer' ) }}: <strong class="text-fontcolor">{{ customerName }}</strong></span>
                                 <span>{{ __( 'Date' ) }}: {{ selectedOrder.created_at }}</span>
-                                <span>{{ __( 'Type' ) }}: {{ selectedOrder.type }}</span>
+                                <span>{{ __( 'Type' ) }}: {{ orderTypeName }}</span>
+                                <template v-if="isHistoryTab">
+                                    <span>{{ __( 'Order Code' ) }}: {{ selectedOrder.code }}</span>
+                                    <span>{{ __( 'Payment Status' ) }}: {{ paymentStatusLabel }}</span>
+                                    <span v-if="selectedOrder.register">{{ __( 'Cash Register' ) }}: {{ selectedOrder.register.name }}</span>
+                                    <span v-if="selectedOrder.note" class="col-span-2 break-words">{{ __( 'Note' ) }}: {{ selectedOrder.note }}</span>
+                                </template>
                             </div>
                             <div id="pending-order-discount" v-if="isHoldTab" class="border p-2 mb-2 elevation-surface">
                                 <div class="flex justify-between items-center mb-2">
@@ -159,7 +165,41 @@
                                     </tbody>
                                 </table>
                             </div>
-                            <div id="pending-order-totals" class="border-t pt-2 text-sm text-font">
+                            <div id="history-order-details" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
+                                <strong class="text-fontcolor text-sm">{{ __( 'Order Details' ) }}</strong>
+                                <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-font mt-1">
+                                    <span>{{ __( 'Discount' ) }} ({{ discountTypeLabel }}): <ns-pos-amount :value="selectedOrder.discount" /></span>
+                                    <span>{{ __( 'Coupons' ) }}: <ns-pos-amount :value="selectedOrder.total_coupons || 0" /></span>
+                                    <span>{{ __( 'Tax' ) }}: <ns-pos-amount :value="selectedOrder.tax_value" /></span>
+                                    <span>{{ __( 'Shipping' ) }}: <ns-pos-amount :value="selectedOrder.shipping" /></span>
+                                    <span>{{ __( 'Subtotal' ) }}: <ns-pos-amount :value="selectedOrder.subtotal" /></span>
+                                    <span class="font-bold text-fontcolor">{{ __( 'Total' ) }}: <ns-pos-amount :value="selectedOrder.total" /></span>
+                                    <span>{{ __( 'Tendered' ) }}: <ns-pos-amount :value="selectedOrder.tendered" /></span>
+                                    <span>{{ __( 'Change' ) }}: <ns-pos-amount :value="selectedOrder.change" /> ({{ changeMethodLabel }})</span>
+                                </div>
+                            </div>
+                            <div id="history-order-refunds" v-if="isHistoryTab && selectedOrder.refunds && selectedOrder.refunds.length > 0" class="border p-2 mb-2 elevation-surface">
+                                <strong class="text-fontcolor text-sm">{{ __( 'Refund Records' ) }}</strong>
+                                <table class="w-full text-xs mt-1">
+                                    <thead>
+                                        <tr class="border-b text-font">
+                                            <th class="text-left p-1">{{ __( 'Payment Method' ) }}</th>
+                                            <th class="text-right p-1">{{ __( 'Total' ) }}</th>
+                                            <th class="text-left p-1">{{ __( 'Date' ) }}</th>
+                                            <th class="text-left p-1">{{ __( 'Cashier' ) }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="refund of selectedOrder.refunds" :key="refund.id" class="border-b text-fontcolor">
+                                            <td class="p-1">{{ getPaymentMethodLabel( refund.payment_method ) }}</td>
+                                            <td class="p-1 text-right"><ns-pos-amount :value="refund.total" /></td>
+                                            <td class="p-1">{{ refund.created_at }}</td>
+                                            <td class="p-1">{{ refund.author?.username || refund.author_id }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="pending-order-totals" v-if="! isHistoryTab" class="border-t pt-2 text-sm text-font">
                                 <div class="flex justify-between"><span>{{ __( 'Subtotal' ) }}</span><span><ns-pos-amount :value="selectedOrder.subtotal" /></span></div>
                                 <div class="flex justify-between"><span>{{ __( 'Discount' ) }}</span><span>- <ns-pos-amount :value="selectedOrder.discount" /></span></div>
                                 <div class="flex justify-between font-bold text-fontcolor"><span>{{ __( 'Total' ) }}</span><span><ns-pos-amount :value="selectedOrder.total" /></span></div>
@@ -205,6 +245,88 @@ export default {
         },
         canRefund() {
             return typeof POS !== 'undefined' && typeof POS.userCan === 'function' && POS.userCan( 'nexopos.refund.orders' );
+        },
+        cashierName() {
+            if ( ! this.selectedOrder ) {
+                return __( 'N/A' );
+            }
+
+            return this.selectedOrder.user?.username
+                || this.selectedOrder.author_username
+                || __( 'N/A' );
+        },
+        customerName() {
+            if ( ! this.selectedOrder ) {
+                return __( 'N/A' );
+            }
+
+            if ( this.selectedOrder.customer ) {
+                return [ this.selectedOrder.customer.first_name, this.selectedOrder.customer.last_name ]
+                    .filter( value => value )
+                    .join( ' ' ) || __( 'N/A' );
+            }
+
+            return [ this.selectedOrder.customer_first_name, this.selectedOrder.customer_last_name ]
+                .filter( value => value )
+                .join( ' ' ) || __( 'N/A' );
+        },
+        orderTypeName() {
+            if ( ! this.selectedOrder || ! this.selectedOrder.type ) {
+                return __( 'N/A' );
+            }
+
+            const type = this.selectedOrder.type;
+
+            if ( type === 'takeaway' ) {
+                return __( 'Takeaway' );
+            }
+
+            if ( type === 'delivery' ) {
+                return __( 'Delivery' );
+            }
+
+            return type;
+        },
+        paymentStatusLabel() {
+            const status = this.selectedOrder?.payment_status;
+
+            if ( ! status ) {
+                return __( 'N/A' );
+            }
+
+            const labels = {
+                paid: 'Paid',
+                unpaid: 'Unpaid',
+                hold: 'On Hold',
+                partially_paid: 'Partially Paid',
+                refunded: 'Refunded',
+            };
+
+            return __( labels[ status ] || status );
+        },
+        discountTypeLabel() {
+            if ( ! this.selectedOrder || ! this.selectedOrder.discount_type || this.selectedOrder.discount_type === 'none' ) {
+                return __( 'None' );
+            }
+
+            if ( this.selectedOrder.discount_type === 'percentage' ) {
+                return `${__( 'Percentage' )} (${this.selectedOrder.discount_percentage || 0}%)`;
+            }
+
+            return __( 'Flat' );
+        },
+        changeMethodLabel() {
+            const typeId = this.selectedOrder?.change_payment_type;
+
+            if ( typeId ) {
+                const matched = ( this.paymentTypes || [] ).filter( payment => String( payment.id ) === String( typeId ) )[ 0 ];
+
+                if ( matched ) {
+                    return matched.label;
+                }
+            }
+
+            return this.getPaymentMethodLabel( 'cash-payment' );
         }
     },
     methods: {
@@ -250,8 +372,20 @@ export default {
             return `/api/crud/${type}${parts.length > 0 ? '?' + parts.join( '&' ) : ''}`;
         },
 
+        getPaymentMethodLabel( identifierOrLabel ) {
+            if ( ! identifierOrLabel ) {
+                return __( 'N/A' );
+            }
+
+            const matched = ( this.paymentTypes || [] ).filter( payment =>
+                payment.identifier === identifierOrLabel || String( payment.id ) === String( identifierOrLabel )
+            )[ 0 ];
+
+            return matched?.label || identifierOrLabel;
+        },
+
         getPaymentLabel( payment ) {
-            return payment.label || payment.identifier || __( 'Payment' );
+            return this.getPaymentMethodLabel( payment.identifier || payment.label ) || __( 'Payment' );
         },
 
         async openRefundPopup( order ) {
@@ -573,11 +707,24 @@ export default {
             selectedUnitQuantityId: null,
             productQuantity: 1,
             addingProduct: false,
+            paymentTypes: [],
+            paymentTypesSubscription: null,
         }
     },
     mounted() {
+        if ( typeof POS !== 'undefined' && POS.paymentsType && typeof POS.paymentsType.subscribe === 'function' ) {
+            this.paymentTypesSubscription = POS.paymentsType.subscribe( paymentsType => {
+                this.paymentTypes = paymentsType || [];
+            });
+        }
+
         this.loadOrderFromType( this.active );
         this.popupCloser();
+    },
+    unmounted() {
+        if ( this.paymentTypesSubscription && typeof this.paymentTypesSubscription.unsubscribe === 'function' ) {
+            this.paymentTypesSubscription.unsubscribe();
+        }
     }
 }
 </script>

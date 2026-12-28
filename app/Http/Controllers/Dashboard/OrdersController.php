@@ -118,7 +118,17 @@ class OrdersController extends DashboardController
 
     public function getPOSOrder( $order_id )
     {
-        return $this->ordersService->getOrder( $order_id );
+        $order = $this->ordersService->getOrder( $order_id );
+
+        $order->load(
+            'user',
+            'register',
+            'refunds.refunded_products.product',
+            'refunds.refunded_products.unit',
+            'refunds.author'
+        );
+
+        return $order;
     }
 
     /**

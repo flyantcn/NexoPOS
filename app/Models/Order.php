@@ -174,6 +174,11 @@ class Order extends NsModel
         return $this->hasOne( Customer::class, 'id', 'customer_id' );
     }
 
+    public function register()
+    {
+        return $this->hasOne( Register::class, 'id', 'register_id' );
+    }
+
     public function taxes()
     {
         return $this->hasMany( OrderTax::class, 'order_id', 'id' );

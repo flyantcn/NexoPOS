@@ -6,9 +6,12 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Order;
 use App\Models\OrderPayment;
+use App\Models\OrderProductRefund;
+use App\Models\OrderRefund;
 use App\Models\PaymentType;
 use App\Models\Product;
 use App\Models\ProductHistory;
+use App\Models\Register;
 use App\Services\ProductService;
 use Tests\TestCase;
 use Tests\Traits\WithAuthentication;
@@ -332,5 +335,96 @@ class PosPendingOrderEnhancementTest extends TestCase
                 'total_price' => 10,
             ] ] ] )->assertStatus( 403 );
         }
+    }
+
+    public function test_pos_order_detail_returns_cashier_register_and_refunds(): void
+    {
+        $order = $this->createOrder( [
+            [ 'identifier' => OrderPayment::PAYMENT_CASH, 'value' => 100 ],
+        ], Order::PAYMENT_PAID );
+
+        $register = new Register;
+        $register->name = 'POS Detail Register';
+        $register->status = Register::STATUS_CLOSED;
+        $register->author_id = auth()->id();
+        $register->balance = 0;
+        $register->save();
+
+        $order->register_id = $register->id;
+        $order->save();
+
+        $refund = new OrderRefund;
+        $refund->order_id = $order->id;
+        $refund->author_id = auth()->id();
+        $refund->total = 10;
+        $refund->shipping = 0;
+        $refund->tax_value = 0;
+        $refund->payment_method = OrderPayment::PAYMENT_CASH;
+        $refund->created_at = now();
+        $refund->updated_at = now();
+        $refund->save();
+
+        $orderProduct = $order->products->firstOrFail();
+        $refundedProduct = new OrderProductRefund;
+        $refundedProduct->order_id = $order->id;
+        $refundedProduct->order_refund_id = $refund->id;
+        $refundedProduct->order_product_id = $orderProduct->id;
+        $refundedProduct->unit_id = $orderProduct->unit_id;
+        $refundedProduct->product_id = $orderProduct->product_id;
+        $refundedProduct->unit_price = $orderProduct->unit_price;
+        $refundedProduct->tax_value = 0;
+        $refundedProduct->quantity = 1;
+        $refundedProduct->total_price = $orderProduct->unit_price;
+        $refundedProduct->condition = OrderProductRefund::CONDITION_UNSPOILED;
+        $refundedProduct->author_id = auth()->id();
+        $refundedProduct->save();
+
+        $this->json( 'GET', 'api/orders/' . $order->id . '/pos' )
+            ->assertOk()
+            ->assertJsonPath( 'id', $order->id )
+            ->assertJsonPath( 'code', $order->code )
+            ->assertJsonPath( 'user.id', auth()->id() )
+            ->assertJsonPath( 'user.username', auth()->user()->username )
+            ->assertJsonPath( 'register.id', $register->id )
+            ->assertJsonPath( 'register.name', 'POS Detail Register' )
+            ->assertJsonPath( 'payments.0.identifier', OrderPayment::PAYMENT_CASH )
+            ->assertJsonPath( 'products.0.name', 'Counter Product' )
+            ->assertJsonPath( 'customer.id', $order->customer_id )
+            ->assertJsonPath( 'tendered', 100 )
+            ->assertJsonPath( 'total', 100 )
+            ->assertJsonPath( 'refunds.0.id', $refund->id )
+            ->assertJsonPath( 'refunds.0.total', 10 )
+            ->assertJsonPath( 'refunds.0.payment_method', OrderPayment::PAYMENT_CASH )
+            ->assertJsonPath( 'refunds.0.author.id', auth()->id() )
+            ->assertJsonPath( 'refunds.0.refunded_products.0.quantity', 1 )
+            ->assertJsonStructure( [
+                'id',
+                'code',
+                'type',
+                'payment_status',
+                'subtotal',
+                'total',
+                'tendered',
+                'change',
+                'change_payment_type',
+                'payments',
+                'products',
+                'customer',
+                'taxes',
+                'coupons',
+                'user',
+                'register',
+                'refunds',
+            ] );
+
+        /**
+         * Existing endpoints must remain unchanged.
+         */
+        $this->json( 'GET', 'api/orders/' . $order->id )->assertOk()
+            ->assertJsonPath( 'id', $order->id )
+            ->assertJsonPath( 'payments.0.identifier', OrderPayment::PAYMENT_CASH );
+
+        $this->json( 'GET', 'api/orders/' . $order->id . '/refunds' )->assertOk()
+            ->assertJsonPath( 'refunds.0.id', $refund->id );
     }
 }

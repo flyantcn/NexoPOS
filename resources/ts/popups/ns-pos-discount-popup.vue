@@ -20,7 +20,7 @@
             <hr v-if="! popup.params.reference.disable_flat" class="border-r border-box-edge">
             <button v-if="! popup.params.reference.disable_percentage" @click="setPercentageType('percentage')" :class="( mode === 'percentage' ? 'bg-tab-active' : 'bg-tab-inactive text-secondary' ) + ' ' + ( ! popup.params.reference.disable_flat ? 'w-1/2' : 'w-full' )" class="outline-hidden py-2 flex items-center justify-center">{{ __( 'Percentage' ) }}</button>
         </div>
-        <ns-numpad :floating="true" @next="submitValue()" @changed="inputValue( $event )" :value="finalValue" limit="1000"></ns-numpad>
+        <ns-numpad :key="mode" :floating="false" :decimal="true" @next="submitValue()" @changed="inputValue( $event )" :value="finalValue" :limit="100"></ns-numpad>
     </div>
 </template>
 <script lang="ts">
@@ -34,7 +34,7 @@ export default {
     props: [ 'popup' ],
     data() {
         return {
-            finalValue: 1,
+            finalValue: 0,
             virtualStock: null,
             popupSubscription: null,
             mode: '',
@@ -50,14 +50,25 @@ export default {
         }
     },
     mounted() {
-        this.mode           =   this.popup.params.reference.discount_type || 'percentage';
-        this.type           =   this.popup.params.type;
+        const reference = this.popup.params.reference || {};
+        const disableFlat = !! reference.disable_flat;
+        const disablePercentage = !! reference.disable_percentage;
 
-        if ( this.mode === 'percentage' ) {
-            this.finalValue     =   this.popup.params.reference.discount_percentage || 1;
-        } else {
-            this.finalValue     =   this.popup.params.reference.discount || 1;
+        let mode = reference.discount_type === 'percentage' || reference.discount_type === 'flat'
+            ? reference.discount_type
+            : 'flat';
+
+        if ( disableFlat ) {
+            mode = 'percentage';
+        } else if ( disablePercentage ) {
+            mode = 'flat';
         }
+
+        this.mode = mode;
+        this.type = this.popup.params.type;
+        this.finalValue = this.mode === 'percentage'
+            ? Math.min( 100, Math.max( 0, parseFloat( reference.discount_percentage || 0 ) || 0 ) )
+            : Math.max( 0, parseFloat( reference.discount || 0 ) || 0 );
 
         this.popupCloser();
     },
@@ -68,24 +79,43 @@ export default {
         popupCloser,
 
         submitValue() {
+            const value = parseFloat( this.finalValue ) || 0;
+
             this.popup.params.onSubmit({
                 discount_type           :   this.mode,
-                discount_percentage     :   this.mode === 'percentage' ? this.finalValue : undefined,
-                discount                :   this.mode === 'flat' ? this.finalValue : undefined
+                discount_percentage     :   this.mode === 'percentage' ? Math.min( 100, Math.max( 0, value ) ) : undefined,
+                discount                :   this.mode === 'flat' ? Math.max( 0, value ) : undefined
             });
 
             this.popup.close();
         },
         
         setPercentageType( mode ) {
-            this.mode       =   mode;
+            if ( this.mode === mode ) {
+                return;
+            }
+
+            this.mode = mode;
+            this.finalValue = 0;
         },
         closePopup() {
             this.popup.close();
         },
 
         inputValue( key ) {
-            this.finalValue = key;
+            let value = key;
+
+            if ( this.mode === 'percentage' ) {
+                value = parseFloat( value );
+
+                if ( isNaN( value ) ) {
+                    value = 0;
+                }
+
+                value = Math.min( 100, Math.max( 0, value ) );
+            }
+
+            this.finalValue = value;
         }
     }
 }

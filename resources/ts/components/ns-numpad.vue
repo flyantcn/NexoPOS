@@ -4,7 +4,7 @@
             @click="inputValue( key )"
             :key="index"
             v-for="(key,index) of keys" 
-            :class="index === keys.length - 1 ? 'border-r border-b' : ''"
+            :class="( index === keys.length - 1 ? 'border-r border-b' : '' ) + ( key.identifier === 'next' && keys.length > 12 ? ' col-span-3' : '' )"
             class="select-none ns-numpad-key h-24 font-bold flex items-center justify-center cursor-pointer">
             <span v-if="key.value !== undefined">{{ key.value }}</span>
             <i v-if="key.icon" class="las" :class="key.icon"></i>
@@ -20,7 +20,7 @@ declare const ns, nsHotPress, nsState;
 
 export default {
     name: 'ns-numpad',
-    props: [ 'value', 'currency', 'floating', 'limit' ],
+    props: [ 'value', 'currency', 'floating', 'limit', 'decimal' ],
     data() {
         return {
             number: parseInt( 
@@ -39,7 +39,18 @@ export default {
                 ...([7,8,9].map( key => ({ identifier: key, value: key }))),
                 ...([4,5,6].map( key => ({ identifier: key, value: key }))),
                 ...([1,2,3].map( key => ({ identifier: key, value: key }))),
-                ...[{ identifier: 'backspace', icon : 'la-backspace' },{ identifier: 0, value: 0 },{ identifier: 'next', value: __( 'Enter' ) }],
+                ...( this.decimal
+                    ? [
+                        { identifier: 'decimal', value: '.' },
+                        { identifier: 0, value: 0 },
+                        { identifier: 'backspace', icon : 'la-backspace' },
+                    ]
+                    : [
+                        { identifier: 'backspace', icon : 'la-backspace' },
+                        { identifier: 0, value: 0 },
+                    ]
+                ),
+                { identifier: 'next', value: __( 'Enter' ) },
             ]
         }
     },
@@ -93,6 +104,15 @@ export default {
             })
 
         nsHotPress
+            .create( 'numpad-decimal' )
+            .whenVisible([ '.is-popup' ])
+            .whenPressed( [ '.', ',' ], () => {
+                if ( this.decimal && this.numpadKeyboardWorking ) {
+                    this.inputValue({ identifier: 'decimal' });
+                }
+            })
+
+        nsHotPress
             .create( 'numpad-increase' )
             .whenVisible([ '.is-popup' ])
             .whenPressed( '+', () => {
@@ -134,6 +154,7 @@ export default {
     },
     beforeDestroy() {
         nsHotPress.destroy( 'numpad-backspace' );
+        nsHotPress.destroy( 'numpad-decimal' );
         nsHotPress.destroy( 'numpad-increase' );
         nsHotPress.destroy( 'numpad-reduce' );
         nsHotPress.destroy( 'numpad-save' );
@@ -174,6 +195,12 @@ export default {
                 } else {
                     this.screenValue    =   this.screenValue.substr( 0, this.screenValue.length - 1 );
                 }
+            } else if ( key.identifier === 'decimal' ) {
+                if ( ! String( this.screenValue ).includes( '.' ) ) {
+                    this.screenValue    =   ( String( this.screenValue ) || '0' ) + '.';
+                }
+
+                this.allSelected    =   false;
             } else if ( key.value.toString().match( /^\d+$/ ) ) {
                 if ( this.limit > 0 && this.screenValue.length >= this.limit ) {
                     return;
