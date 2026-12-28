@@ -104,10 +104,10 @@ export default {
                 value: ( order ) => order.user_username
             }, {
                 label: __( 'Total' ),
-                value: ( order ) => nsCurrency(order.total)
+                value: ( order ) => this.formatOrderAmount( order.total )
             }, {
                 label: __( 'Tendered' ),
-                value: ( order ) => nsCurrency(order.tendered)
+                value: ( order ) => this.formatOrderAmount( order.tendered )
             },
         ]);
 
@@ -130,6 +130,31 @@ export default {
     methods: {
         __,
         popupCloser,
+
+        formatOrderAmount( value ) {
+            if ( value === null || value === undefined ) {
+                return nsCurrency( 0 );
+            }
+
+            let text = String( value ).trim();
+
+            if ( /[A-Za-z]/.test( text ) ) {
+                const numeric = text.replace( /[^\d.,-]/g, '' );
+                const lastComma = numeric.lastIndexOf( ',' );
+                const lastDot = numeric.lastIndexOf( '.' );
+
+                text = lastComma > lastDot
+                    ? numeric.replace( /\./g, '' ).replace( ',', '.' )
+                    : numeric.replace( /,/g, '' );
+            } else if ( /,\d{1,2}$/.test( text ) ) {
+                text = text.replace( /\./g, '' ).replace( ',', '.' );
+            } else {
+                text = text.replace( /,/g, '' );
+            }
+
+            const parsed = Number( text );
+            return nsCurrency( Number.isFinite( parsed ) ? parsed : 0 );
+        },
 
         selectOrder( order ) {
             this.$emit( 'selectOrder', order );

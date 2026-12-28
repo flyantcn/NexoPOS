@@ -9,6 +9,7 @@ const popupSource = readSource( '../../resources/ts/popups/ns-pos-pending-orders
 const discountSource = readSource( '../../resources/ts/popups/ns-pos-discount-popup.vue' );
 const numpadSource = readSource( '../../resources/ts/components/ns-numpad.vue' );
 const cartSource = readSource( '../../resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+const listSource = readSource( '../../resources/ts/popups/ns-pos-pending-orders.vue' );
 const zhLang = JSON.parse( readSource( '../../lang/zh.json' ) );
 
 function loadOptions( source, sandboxExtra = {} ) {
@@ -102,12 +103,15 @@ test( 'history detail renders cashier, localized payment/change methods and refu
     assert.match( popupSource, /v-if="selectedOrder\.register"/ );
     assert.match( popupSource, /getPaymentMethodLabel\( refund\.payment_method \)/ );
     assert.match( popupSource, /id="pending-order-totals" v-if="! isHistoryTab"/ );
+    assert.match( popupSource, /getPaymentAccountLabel\( payment \)/ );
+    assert.match( popupSource, /\{\{ paymentAccountsLabel \}\}/ );
     assert.doesNotMatch( popupSource, /selectedOrder\.user_username/ );
 
     assert.equal( zhLang[ 'Order Details' ], '订单详情' );
     assert.equal( zhLang[ 'Refund Records' ], '退款记录' );
     assert.equal( zhLang[ 'Subtotal' ], '小计' );
     assert.equal( zhLang[ 'Takeaway' ], '自取' );
+    assert.equal( zhLang[ 'Payment Account' ], '收款账户' );
 
     let unsubscribed = false;
     const paymentTypes = [
@@ -152,8 +156,9 @@ test( 'history detail renders cashier, localized payment/change methods and refu
             change: 34.5,
             change_payment_type: 5,
             payments: [
-                { id: 1, identifier: 'cash-payment', value: 50 },
-                { id: 2, identifier: 'wechat-payment', value: 2 },
+                { id: 1, identifier: 'cash-payment', value: 50, type: { label: '现金', accounting_account: { name: '现金' } } },
+                { id: 2, identifier: 'wechat-payment', value: 2, type: { label: '微信', accounting_account: { name: '微信' } } },
+                { id: 3, identifier: 'cash-payment', value: 1, type: { label: '现金', accounting_account: null } },
             ],
             refunds: [
                 {
@@ -179,6 +184,11 @@ test( 'history detail renders cashier, localized payment/change methods and refu
     assert.equal( instance.changeMethodLabel, '微信' );
     assert.equal( instance.getPaymentLabel( instance.selectedOrder.payments[ 0 ] ), '现金' );
     assert.equal( instance.getPaymentLabel( instance.selectedOrder.payments[ 1 ] ), '微信' );
+    assert.equal( instance.getPaymentAccountLabel( instance.selectedOrder.payments[ 0 ] ), '现金' );
+    assert.equal( instance.getPaymentAccountLabel( instance.selectedOrder.payments[ 1 ] ), '微信' );
+    assert.equal( instance.getPaymentAccountLabel( instance.selectedOrder.payments[ 2 ] ), '现金' );
+    assert.equal( instance.getPaymentAccountLabel( { identifier: 'alipay-payment' } ), '支付宝' );
+    assert.equal( instance.paymentAccountsLabel, '现金、微信' );
     assert.equal( instance.getPaymentMethodLabel( 'alipay-payment' ), '支付宝' );
     assert.equal( instance.getPaymentMethodLabel( 'unknown-method' ), 'unknown-method' );
 
@@ -279,4 +289,112 @@ test( 'cart summary shows item kinds and total quantity and hides duplicate Sub'
 
     instance.products = [ { quantity: 1.5 }, { quantity: 0.5 } ];
     assert.equal( instance.totalQuantity, 2 );
+} );
+
+test( 'cart items capsule is larger and customer button is narrowed', () => {
+    assert.match( cartSource, /id="cart-items-count" class="text-base font-semibold text-fontcolor px-1\.5 py-0\.5 rounded border border-solid border-info-secondary bg-input-button shrink-0"/ );
+    assert.match( cartSource, /max-w-32 truncate shrink-0/ );
+    assert.doesNotMatch( cartSource, /id="cart-items-count" class="text-xs/ );
+} );
+
+test( 'discount popup shows original, discount and after-discount amounts with round off', () => {
+    assert.match( discountSource, /id="screen" class="ns-box-body/ );
+    assert.match( discountSource, /\{\{ __\( 'Original Amount' \) \}\}/ );
+    assert.match( discountSource, /\{\{ __\( 'Applied Discount' \) \}\}/ );
+    assert.match( discountSource, /\{\{ __\( 'After Discount' \) \}\}/ );
+    assert.match( discountSource, /v-if="canRoundOff" id="round-off"/ );
+    assert.match( discountSource, /\{\{ __\( 'Round Off' \) \}\}/ );
+    assert.equal( zhLang[ 'Original Amount' ], '原金额' );
+    assert.equal( zhLang[ 'Applied Discount' ], '本次折扣' );
+    assert.equal( zhLang[ 'After Discount' ], '折后金额' );
+    assert.equal( zhLang[ 'Round Off' ], '抹零' );
+
+    const submitted = [];
+    let closed = 0;
+    const popup = {
+        params: {
+            type: 'cart',
+            reference: { subtotal: 15.5, total: 15.5, discount: 0, total_coupons: 0 },
+            onSubmit: ( response ) => submitted.push( response ),
+        },
+        close: () => { closed++; },
+    };
+    const { component } = loadOptions( discountSource, { popup } );
+    const instance = createInstance( component, { popup } );
+    instance.mounted();
+
+    assert.equal( instance.baseAmount, 15.5 );
+    assert.equal( instance.appliedDiscount, 0 );
+    assert.equal( instance.afterDiscountAmount, 15.5 );
+
+    instance.inputValue( '0.5' );
+    assert.equal( instance.appliedDiscount, 0.5 );
+    assert.equal( instance.afterDiscountAmount, 15 );
+
+    instance.setPercentageType( 'percentage' );
+    instance.inputValue( '10' );
+    assert.equal( instance.appliedDiscount, 1.55 );
+    assert.equal( Number( instance.afterDiscountAmount.toFixed( 2 ) ), 13.95 );
+
+    assert.equal( instance.canRoundOff, true );
+    assert.equal( instance.roundOffAmount, 0.5 );
+    assert.equal( instance.hasFraction, true );
+    instance.roundOff();
+    assert.equal( submitted.length, 1 );
+    assert.equal( submitted[ 0 ].discount_type, 'flat' );
+    assert.equal( submitted[ 0 ].discount, 0.5 );
+    assert.equal( submitted[ 0 ].discount_percentage, undefined );
+    assert.equal( closed, 1 );
+
+    const whole = createInstance( component, {
+        popup: {
+            params: {
+                type: 'cart',
+                reference: { subtotal: 15, total: 15 },
+                onSubmit: () => { throw new Error( 'should not submit' ); },
+            },
+            close: () => {},
+        },
+    } );
+    whole.mounted();
+    assert.equal( whole.canRoundOff, true );
+    assert.equal( whole.hasFraction, false );
+    whole.roundOff();
+
+    const product = createInstance( component, {
+        popup: {
+            params: {
+                type: 'product',
+                reference: { total_price: 15.5, discount: 1.5, disable_flat: true },
+                onSubmit: () => {},
+            },
+            close: () => {},
+        },
+    } );
+    product.mounted();
+    assert.equal( product.baseAmount, 14 );
+    assert.equal( product.canRoundOff, false );
+} );
+
+test( 'pending order list normalizes CurrencyCast comma decimals before nsCurrency', () => {
+    assert.match( listSource, /formatOrderAmount\( order\.total \)/ );
+    assert.match( listSource, /formatOrderAmount\( order\.tendered \)/ );
+
+    const { component } = loadOptions( listSource, {
+        nsCurrency: ( value ) => `CNY ${ Number( value ) }`,
+        nsHooks: { applyFilters: ( name, columns ) => columns },
+    } );
+    const instance = createInstance( component, { orders: [] } );
+    instance.mounted();
+
+    const totalColumn = instance.columns.leftColumn.filter( column => column.label === 'Total' )[ 0 ];
+    const tenderedColumn = instance.columns.leftColumn.filter( column => column.label === 'Tendered' )[ 0 ];
+
+    assert.equal( totalColumn.value( { total: 'CNY 2,00 ' } ), 'CNY 2' );
+    assert.equal( totalColumn.value( { total: 'CNY 15,50 ' } ), 'CNY 15.5' );
+    assert.equal( totalColumn.value( { total: 'CNY 1.550,00 ' } ), 'CNY 1550' );
+    assert.equal( totalColumn.value( { total: 'CNY 1,550.00 ' } ), 'CNY 1550' );
+    assert.equal( totalColumn.value( { total: 15.5 } ), 'CNY 15.5' );
+    assert.equal( tenderedColumn.value( { tendered: '2.00000' } ), 'CNY 2' );
+    assert.equal( tenderedColumn.value( { tendered: '50.00000' } ), 'CNY 50' );
 } );

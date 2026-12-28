@@ -128,10 +128,10 @@
 
                 </div>
                 <div id="cart-products-summary" class="h-11 flex items-center flex-nowrap gap-1 px-1 py-1 text-lg whitespace-nowrap overflow-x-auto shrink-0 border-t border-box-edge">
-                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover max-w-40 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
+                    <a @click="selectCustomer()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
                         <i class="las la-user-circle mr-1 text-primary"></i>{{ customerName }}
                     </a>
-                    <span id="cart-items-count" class="text-xs text-fontcolor shrink-0" :title="__( 'Items' )">
+                    <span id="cart-items-count" class="text-base font-semibold text-fontcolor px-1.5 py-0.5 rounded border border-solid border-info-secondary bg-input-button shrink-0" :title="__( 'Items' )">
                         <i class="las la-shopping-basket mr-0.5 text-primary"></i>{{ products.length }}{{ __( 'Types' ) }}/{{ totalQuantity }}{{ __( 'Pieces' ) }}
                     </span>
                     <a @click="openOrderType()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover shrink-0" :title="__( 'Type' )">

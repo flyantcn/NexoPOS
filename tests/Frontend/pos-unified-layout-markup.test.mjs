@@ -122,11 +122,11 @@ test( 'summary row uses 18px text with 12px gaps in a 44px row and bottom button
 test( 'customer and order type render as prominent pill buttons in the summary row', () => {
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
     const pillClass = /font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover/;
-    assert.match( summary, new RegExp( `@click="selectCustomer\\(\\)" class="cursor-pointer outline-hidden ${pillClass.source} max-w-40 truncate shrink-0"` ) );
+    assert.match( summary, new RegExp( `@click="selectCustomer\\(\\)" class="cursor-pointer outline-hidden ${pillClass.source} max-w-32 truncate shrink-0"` ) );
     assert.match( summary, new RegExp( `@click="openOrderType\\(\\)" class="cursor-pointer outline-hidden ${pillClass.source} shrink-0"` ) );
     assert.equal( ( summary.match( /las la-user-circle mr-1 text-primary/g ) || [] ).length, 1 );
     assert.equal( ( summary.match( /las la-truck mr-1 text-primary/g ) || [] ).length, 1 );
-    assert.doesNotMatch( summary, /max-w-32/ );
+    assert.match( summary, /id="cart-items-count" class="text-base font-semibold text-fontcolor/ );
 } );
 
 test( 'summary amounts use local nsPosAmount with trailing zeros stripped and bold Total', () => {
@@ -134,7 +134,7 @@ test( 'summary amounts use local nsPosAmount with trailing zeros stripped and bo
     assert.equal( ( summary.match( /<ns-pos-amount /g ) || [] ).length, 7 );
     assert.doesNotMatch( summary, /nsCurrency\(/ );
     assert.match( summary, /class="shrink-0 text-xl font-bold text-success-secondary ml-auto"/ );
-    assert.equal( ( summary.match( /font-semibold text-fontcolor/g ) || [] ).length, 6 );
+    assert.equal( ( summary.match( /font-semibold text-fontcolor/g ) || [] ).length, 7 );
 
     const start = cart.indexOf( 'nsPosAmount( value ) {' );
     const end = cart.indexOf( '\n        switchTo,', start );

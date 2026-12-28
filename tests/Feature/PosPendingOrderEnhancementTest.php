@@ -12,6 +12,7 @@ use App\Models\PaymentType;
 use App\Models\Product;
 use App\Models\ProductHistory;
 use App\Models\Register;
+use App\Models\TransactionAccount;
 use App\Services\ProductService;
 use Tests\TestCase;
 use Tests\Traits\WithAuthentication;
@@ -426,5 +427,38 @@ class PosPendingOrderEnhancementTest extends TestCase
 
         $this->json( 'GET', 'api/orders/' . $order->id . '/refunds' )->assertOk()
             ->assertJsonPath( 'refunds.0.id', $refund->id );
+    }
+
+    public function test_pos_order_detail_returns_payment_accounting_account(): void
+    {
+        $account = new TransactionAccount;
+        $account->name = 'Cash Drawer';
+        $account->account = '1002';
+        $account->category_identifier = 'assets';
+        $account->author_id = auth()->id();
+        $account->active = true;
+        $account->save();
+
+        $paymentType = PaymentType::where( 'identifier', OrderPayment::PAYMENT_CASH )->firstOrFail();
+        $paymentType->accounting_account_id = $account->id;
+        $paymentType->save();
+
+        $order = $this->createOrder( [
+            [ 'identifier' => OrderPayment::PAYMENT_CASH, 'value' => 100 ],
+        ], Order::PAYMENT_PAID );
+
+        $this->json( 'GET', 'api/orders/' . $order->id . '/pos' )
+            ->assertOk()
+            ->assertJsonPath( 'payments.0.identifier', OrderPayment::PAYMENT_CASH )
+            ->assertJsonPath( 'payments.0.type.label', 'Cash' )
+            ->assertJsonPath( 'payments.0.type.accounting_account.name', 'Cash Drawer' );
+
+        /**
+         * Existing endpoints must remain unchanged.
+         */
+        $this->json( 'GET', 'api/orders/' . $order->id )
+            ->assertOk()
+            ->assertJsonPath( 'payments.0.identifier', OrderPayment::PAYMENT_CASH )
+            ->assertJsonMissingPath( 'payments.0.type' );
     }
 }

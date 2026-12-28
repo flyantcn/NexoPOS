@@ -123,6 +123,7 @@ class OrdersController extends DashboardController
         $order->load(
             'user',
             'register',
+            'payments.type.accountingAccount',
             'refunds.refunded_products.product',
             'refunds.refunded_products.unit',
             'refunds.author'

@@ -154,13 +154,21 @@
                             <div id="history-order-payments" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
                                 <strong class="text-fontcolor text-sm">{{ __( 'Payments' ) }}</strong>
                                 <table class="w-full text-sm mt-1">
+                                    <thead>
+                                        <tr class="border-b text-font">
+                                            <th class="text-left p-1">{{ __( 'Payment Method' ) }}</th>
+                                            <th class="text-left p-1">{{ __( 'Payment Account' ) }}</th>
+                                            <th class="text-right p-1">{{ __( 'Amount' ) }}</th>
+                                        </tr>
+                                    </thead>
                                     <tbody>
                                         <tr v-for="payment of selectedOrder.payments" :key="payment.id" class="border-b text-fontcolor">
                                             <td class="p-1">{{ getPaymentLabel( payment ) }}</td>
+                                            <td class="p-1">{{ getPaymentAccountLabel( payment ) }}</td>
                                             <td class="p-1 text-right"><ns-pos-amount :value="payment.value" /></td>
                                         </tr>
                                         <tr v-if="! selectedOrder.payments || selectedOrder.payments.length === 0">
-                                            <td colspan="2" class="p-1 text-center text-font">{{ __( 'No Payment added.' ) }}</td>
+                                            <td colspan="3" class="p-1 text-center text-font">{{ __( 'No Payment added.' ) }}</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -176,6 +184,7 @@
                                     <span class="font-bold text-fontcolor">{{ __( 'Total' ) }}: <ns-pos-amount :value="selectedOrder.total" /></span>
                                     <span>{{ __( 'Tendered' ) }}: <ns-pos-amount :value="selectedOrder.tendered" /></span>
                                     <span>{{ __( 'Change' ) }}: <ns-pos-amount :value="selectedOrder.change" /> ({{ changeMethodLabel }})</span>
+                                    <span class="col-span-2">{{ __( 'Payment Account' ) }}: {{ paymentAccountsLabel }}</span>
                                 </div>
                             </div>
                             <div id="history-order-refunds" v-if="isHistoryTab && selectedOrder.refunds && selectedOrder.refunds.length > 0" class="border p-2 mb-2 elevation-surface">
@@ -327,6 +336,19 @@ export default {
             }
 
             return this.getPaymentMethodLabel( 'cash-payment' );
+        },
+        paymentAccountsLabel() {
+            const accounts = [];
+
+            ( this.selectedOrder?.payments || [] ).forEach( payment => {
+                const account = this.getPaymentAccountLabel( payment );
+
+                if ( account && ! accounts.includes( account ) ) {
+                    accounts.push( account );
+                }
+            });
+
+            return accounts.length > 0 ? accounts.join( '、' ) : __( 'N/A' );
         }
     },
     methods: {
@@ -386,6 +408,12 @@ export default {
 
         getPaymentLabel( payment ) {
             return this.getPaymentMethodLabel( payment.identifier || payment.label ) || __( 'Payment' );
+        },
+
+        getPaymentAccountLabel( payment ) {
+            return payment?.type?.accounting_account?.name
+                || payment?.type?.label
+                || this.getPaymentLabel( payment );
         },
 
         async openRefundPopup( order ) {
