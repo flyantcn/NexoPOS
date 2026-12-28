@@ -618,6 +618,9 @@ class PosRegisterSessionHistoryTest extends TestCase
         $this->assertEquals( 300, $byAccount[ $alipay->id ][ 'on_hand' ] );
         $this->assertEquals( 757.5, collect( $history[ 'summary' ] )->firstWhere( 'label', __( 'On Hand' ) )[ 'value' ] );
         $this->assertEquals( 757.5, collect( $history[ 'account_summary' ] )->sum( 'on_hand' ) );
+        $this->assertEquals( 7.5, $history[ 'sales_amount' ] );
+        $this->assertEquals( 1, $history[ 'order_count' ] );
+        $this->assertEquals( 42.5, $history[ 'total_out' ] );
 
         $details = $service->getRegisterDetails( $register->fresh() );
         $this->assertEquals( 757.5, (float) $details->balance );
@@ -635,6 +638,13 @@ class PosRegisterSessionHistoryTest extends TestCase
         $this->assertEquals( 757.5, $handover[ 'expected_total' ] );
         $this->assertEquals( 757.5, $handover[ 'counted_total' ] );
         $this->assertEquals( 0, $handover[ 'difference_total' ] );
+
+        $closedHistory = app( CashRegistersController::class )->getSessionHistory( $register->fresh() );
+        $this->assertTrue( $closedHistory[ 'is_read_only' ] );
+        $this->assertEquals( 7.5, $closedHistory[ 'sales_amount' ] );
+        $this->assertEquals( 1, $closedHistory[ 'order_count' ] );
+        $this->assertEquals( 42.5, $closedHistory[ 'total_out' ] );
+        $this->assertEquals( 757.5, collect( $closedHistory[ 'account_summary' ] )->sum( 'on_hand' ) );
     }
 
     public function test_same_account_and_combined_payments_change_consistency(): void

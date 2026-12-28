@@ -10,14 +10,18 @@
             </div>
         </div>
         <div class="flex-1 min-h-0 overflow-y-auto">
-        <div class="flex w-full ns-box-body">
-            <div class="w-full md:w-1/2 bg-success-secondary text-white font-bold p-3">
-                <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Income' ) }}</div>
-                <div class="text-3xl"><ns-pos-amount :value="totalIn" /></div>
+        <div id="session-metrics" class="grid grid-cols-1 sm:grid-cols-3 w-full ns-box-body">
+            <div class="bg-success-secondary text-white font-bold p-3">
+                <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Income' ) }}<span v-if="sessionOrderCount > 0" class="ml-1 opacity-90">({{ sessionOrderCount }})</span></div>
+                <div class="text-2xl"><ns-pos-amount :value="salesAmount" compact /></div>
             </div>
-            <div class="w-full md:w-1/2 bg-error-secondary text-white font-bold p-3">
+            <div class="bg-info-secondary text-white font-bold p-3">
+                <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Account Total Balance' ) }}</div>
+                <div class="text-2xl"><ns-pos-amount :value="totalOnHand" compact /></div>
+            </div>
+            <div class="bg-error-secondary text-white font-bold p-3">
                 <div class="text-xs font-semibold uppercase opacity-90">{{ __( 'Session Expense' ) }}</div>
-                <div class="text-3xl"><ns-pos-amount :value="totalOut" /></div>
+                <div class="text-2xl"><ns-pos-amount :value="totalOut" compact /></div>
             </div>
         </div>
         <div id="current-account-balances" v-if="currentAccountBalances.length > 0" class="border-b border-box-edge px-3 py-2 elevation-surface">
@@ -194,6 +198,8 @@ export default {
         return {
             totalIn: 0,
             totalOut: 0,
+            salesAmount: 0,
+            sessionOrderCount: 0,
             totalOnHand: 0,
             settings: null,
             settingsSubscription: null,
@@ -307,10 +313,12 @@ export default {
                                 .filter( history => [ 'register-opening', 'register-order-payment', 'register-cash-in' ].includes( history.action ) )
                                 .map( history => parseFloat( history.value ) )
                                 .reduce( ( before, after ) => before + after, 0 );
+                        this.salesAmount     =   Number( this.cashRegisterReport.sales_amount ?? 0 );
+                        this.sessionOrderCount = Number( this.cashRegisterReport.order_count ?? 0 );
                         this.totalOut        =   this.cashRegisterReport.total_out !== undefined
                             ? Number( this.cashRegisterReport.total_out )
                             : this.historyRows
-                                .filter( history => [ 'register-order-change', 'register-closing', 'register-refund', 'register-cash-out' ].includes( history.action ) )
+                                .filter( history => [ 'register-order-change', 'register-refund', 'register-cash-out' ].includes( history.action ) )
                                 .map( history => parseFloat( history.value ) )
                                 .reduce( ( before, after ) => before + after, 0 );
                         this.totalOnHand     =   this.accountSummary.reduce( ( total, entry ) => total + ( Number( entry.on_hand ) || 0 ), 0 );

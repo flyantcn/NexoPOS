@@ -185,6 +185,8 @@ class CashRegistersController extends DashboardController
             'current_account_balances' => [],
             'total_in' => 0,
             'total_out' => 0,
+            'sales_amount' => 0,
+            'order_count' => 0,
             'is_read_only' => $register->status !== Register::STATUS_OPENED,
         ];
 
@@ -198,11 +200,13 @@ class CashRegistersController extends DashboardController
             ->orderBy( Hook::filter( 'ns-table-name', 'nexopos_registers_history' ) . '.id', 'desc' )
             ->first();
 
-        $sessionOrderIds = Order::where( 'register_id', $register->id )
+        $sessionOrders = Order::where( 'register_id', $register->id )
             ->where( 'created_at', '>=', $lastOpening->created_at )
             ->when( $lastClosing instanceof RegisterHistory, fn( $query ) => $query->where( 'created_at', '<=', $lastClosing->created_at ) )
-            ->pluck( 'id' )
-            ->all();
+            ->get( [ 'id', 'total', 'payment_status' ] );
+
+        $sessionOrderIds = $sessionOrders->pluck( 'id' )->all();
+        $salesAmount = round( (float) $sessionOrders->where( 'payment_status', Order::PAYMENT_PAID )->sum( 'total' ), 2 );
 
         /**
          * @var Builder
@@ -412,7 +416,6 @@ class CashRegistersController extends DashboardController
 
         $totalOut = (float) $history->whereIn( 'action', [
             RegisterHistory::ACTION_ORDER_CHANGE,
-            RegisterHistory::ACTION_CLOSING,
             RegisterHistory::ACTION_REFUND,
             RegisterHistory::ACTION_CASHOUT,
             RegisterHistory::ACTION_DELETE,
@@ -464,6 +467,8 @@ class CashRegistersController extends DashboardController
             'current_account_balances' => $currentAccountBalances,
             'total_in' => round( $totalIn, 2 ),
             'total_out' => round( $totalOut, 2 ),
+            'sales_amount' => $salesAmount,
+            'order_count' => $sessionOrders->count(),
             'is_read_only' => $register->status !== Register::STATUS_OPENED,
         ];
     }

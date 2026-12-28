@@ -723,8 +723,12 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.match( historySource, /id="current-account-balances"/ );
     assert.match( historySource, /id="account-summary"/ );
     assert.match( historySource, /id="history-details"/ );
+    assert.match( historySource, /id="session-metrics"/ );
     assert.match( historySource, /Session Income/ );
+    assert.match( historySource, /Session Account Total Balance/ );
     assert.match( historySource, /Session Expense/ );
+    assert.match( historySource, /:value="salesAmount"/ );
+    assert.match( historySource, /:value="totalOnHand" compact \/>/ );
     assert.match( historySource, /Total On Hand/ );
     assert.match( historySource, /Read Only/ );
     assert.match( historySource, /history\.action_label/ );
@@ -763,12 +767,15 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.equal( zhLang[ 'Account Summary' ], '账户汇总' );
     assert.equal( zhLang[ 'Overpayment Adjustment' ], '超收补记' );
     assert.equal( zhLang[ 'Total On Hand' ], '在手合计' );
-    assert.equal( zhLang[ 'Session Income' ], '本班次收入' );
+    assert.equal( zhLang[ 'Session Income' ], '本班次销售额' );
+    assert.equal( zhLang[ 'Session Account Total Balance' ], '本班次账户总余额' );
     assert.equal( zhLang[ 'Session Expense' ], '本班次支出' );
 
     const report = {
         total_in: 812,
         total_out: 15.5,
+        sales_amount: 7.5,
+        order_count: 1,
         is_read_only: false,
         current_account_balances: [
             { id: 4, name: '现金', balance: 252 },
@@ -828,6 +835,8 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     instance.mounted();
     assert.equal( instance.totalIn, 812 );
     assert.equal( instance.totalOut, 15.5 );
+    assert.equal( instance.salesAmount, 7.5 );
+    assert.equal( instance.sessionOrderCount, 1 );
     assert.equal( instance.totalOnHand, 796.5 );
     assert.equal( instance.currentAccountBalances.length, 3 );
     assert.equal( instance.isReadOnly, false );
