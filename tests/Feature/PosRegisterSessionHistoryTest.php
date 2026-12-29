@@ -690,4 +690,22 @@ class PosRegisterSessionHistoryTest extends TestCase
         $this->assertEquals( 765, collect( $history[ 'account_summary' ] )->sum( 'on_hand' ) );
         $this->assertEquals( 765, collect( $history[ 'summary' ] )->firstWhere( 'label', __( 'On Hand' ) )[ 'value' ] );
     }
+
+    public function test_get_register_returns_cashier_username_for_used_by(): void
+    {
+        $register = new Register;
+        $register->name = 'Cashier Display Register';
+        $register->status = Register::STATUS_CLOSED;
+        $register->author_id = auth()->id();
+        $register->used_by = auth()->id();
+        $register->balance = 0;
+        $register->save();
+
+        $response = $this->withHeader( 'Accept', 'application/json' )
+            ->get( '/api/cash-registers/' . $register->id )
+            ->assertOk();
+
+        $this->assertEquals( auth()->id(), $response->json( 'used_by' ) );
+        $this->assertEquals( auth()->user()->username, $response->json( 'cashier.username' ) );
+    }
 }

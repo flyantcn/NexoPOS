@@ -49,7 +49,7 @@ test( 'shift options popup shows the register name, status and opening balance',
     assert.match( optionsPopup, /id="shift-register-summary"/ );
     assert.match( optionsPopup, /\{\{ register\.name \|\| __\( 'Cash Register' \) \}\}/ );
     assert.match( optionsPopup, /\{\{ shiftStatusLabel \}\}/ );
-    assert.match( optionsPopup, /register\.used_by/ );
+    assert.match( optionsPopup, /register\.cashier\?\.username \|\| '#' \+ register\.used_by/ );
     assert.match( optionsPopup, /register\.opening_balance/ );
     assert.match( optionsPopup, /__\( 'Session not opened\. Click to open a register\.' \)/ );
     assert.match( optionsPopup, /@click="switchRegister\(\)">\{\{ __\( 'Session not opened\. Click to open a register\.' \) \}\}/ );

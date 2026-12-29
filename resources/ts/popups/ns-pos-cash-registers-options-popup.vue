@@ -209,7 +209,7 @@ export default {
             <div class="flex flex-wrap items-center gap-2">
                 <strong class="text-base">{{ register.name || __( 'Cash Register' ) }}</strong>
                 <span class="rounded-full border border-pos-button-edge px-2 py-0.5" :class="isRegisterOpened ? 'text-success-secondary' : 'text-font'">{{ shiftStatusLabel }}</span>
-                <span v-if="register.used_by" class="text-font">{{ __( 'Cashier' ) }} #{{ register.used_by }}</span>
+                <span v-if="register.used_by" class="text-font">{{ __( 'Cashier' ) }}: {{ register.cashier?.username || '#' + register.used_by }}</span>
             </div>
             <div class="text-font" v-if="isRegisterOpened && register.opening_balance !== undefined">
                 {{ __( 'Opening Balance' ) }}: <ns-pos-amount :value="register.opening_balance" />

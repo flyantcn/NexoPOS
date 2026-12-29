@@ -29,14 +29,14 @@
             </div>
         </div>
         <div id="switch-mode" class="flex">
-            <button v-if="! popup.params.reference.disable_flat" @click="setPercentageType('flat')" :class="mode === 'flat' ? 'bg-tab-active' : 'bg-tab-inactive text-secondary'" class="outline-hidden w-1/2 py-2 flex items-center justify-center">{{ __( 'Flat' ) }}</button>
+            <button v-if="! popup.params.reference.disable_flat" @click="setPercentageType('flat')" :class="mode === 'flat' ? 'bg-tab-active brightness-75 font-bold text-fontcolor' : 'bg-tab-inactive text-fontcolor-soft'" class="outline-hidden w-1/2 py-2 flex items-center justify-center">{{ __( 'Flat' ) }}</button>
             <hr v-if="! popup.params.reference.disable_flat" class="border-r border-box-edge">
-            <button v-if="! popup.params.reference.disable_percentage" @click="setPercentageType('percentage')" :class="( mode === 'percentage' ? 'bg-tab-active' : 'bg-tab-inactive text-secondary' ) + ' ' + ( ! popup.params.reference.disable_flat ? 'w-1/2' : 'w-full' )" class="outline-hidden py-2 flex items-center justify-center">{{ __( 'Percentage' ) }}</button>
+            <button v-if="! popup.params.reference.disable_percentage" @click="setPercentageType('percentage')" :class="( mode === 'percentage' ? 'bg-tab-active brightness-75 font-bold text-fontcolor' : 'bg-tab-inactive text-fontcolor-soft' ) + ' ' + ( ! popup.params.reference.disable_flat ? 'w-1/2' : 'w-full' )" class="outline-hidden py-2 flex items-center justify-center">{{ __( 'Percentage' ) }}</button>
         </div>
         <div v-if="canRoundOff" id="round-off" class="flex px-3 py-2 border-b border-box-edge">
-            <button @click="roundOff()" :disabled="! hasFraction" class="outline-hidden w-full py-1.5 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover font-semibold text-fontcolor disabled:opacity-50 flex items-center justify-center gap-1.5">
-                <i class="las la-coins text-primary"></i>{{ __( 'Round Off' ) }}
-                <span v-if="hasFraction" class="text-sm text-font">-<ns-pos-amount :value="roundOffAmount" compact /></span>
+            <button @click="roundOff()" :disabled="! hasFraction" :class="roundOffApplied ? 'bg-info-secondary text-white' : 'bg-input-button hover:bg-input-button-hover text-fontcolor'" class="outline-hidden w-full py-1.5 rounded border border-solid border-info-secondary font-semibold disabled:opacity-50 flex items-center justify-center gap-1.5">
+                <i v-if="! roundOffApplied" class="las la-coins text-primary"></i><i v-else class="las la-undo-alt"></i><span v-if="! roundOffApplied">{{ __( 'Round Off' ) }}</span><span v-else>{{ __( 'Cancel Round Off' ) }}</span>
+                <span v-if="hasFraction" class="text-sm" :class="roundOffApplied ? 'text-white' : 'text-font'">-<ns-pos-amount :value="roundOffAmount" compact /></span>
             </button>
         </div>
         <ns-numpad :key="mode" :floating="false" :decimal="true" @next="submitValue()" @changed="inputValue( $event )" :value="finalValue" :limit="100"></ns-numpad>
@@ -58,6 +58,9 @@ export default {
             popupSubscription: null,
             mode: '',
             type: '',
+            roundOffApplied: false,
+            roundOffPreviousMode: '',
+            roundOffPreviousValue: 0,
             allSelected: true,
             isLoading: false,
             keys: [
@@ -137,15 +140,20 @@ export default {
                 return;
             }
 
+            if ( this.roundOffApplied ) {
+                this.roundOffApplied = false;
+                this.mode = this.roundOffPreviousMode;
+                this.finalValue = this.roundOffPreviousValue;
+                return;
+            }
+
             const existingDiscount = Number( this.reference.discount ) || 0;
 
-            this.popup.params.onSubmit({
-                discount_type           :   'flat',
-                discount_percentage     :   undefined,
-                discount                :   Math.max( 0, existingDiscount + this.roundOffAmount )
-            });
-
-            this.popup.close();
+            this.roundOffPreviousMode    =   this.mode;
+            this.roundOffPreviousValue   =   this.finalValue;
+            this.roundOffApplied         =   true;
+            this.mode                    =   'flat';
+            this.finalValue              =   Math.max( 0, existingDiscount + this.roundOffAmount );
         },
 
         submitValue() {
@@ -165,6 +173,7 @@ export default {
                 return;
             }
 
+            this.roundOffApplied = false;
             this.mode = mode;
             this.finalValue = 0;
         },
@@ -174,6 +183,8 @@ export default {
 
         inputValue( key ) {
             let value = key;
+
+            this.roundOffApplied = false;
 
             if ( this.mode === 'percentage' ) {
                 value = parseFloat( value );

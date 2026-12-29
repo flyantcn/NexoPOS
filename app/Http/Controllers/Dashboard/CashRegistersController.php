@@ -60,6 +60,7 @@ class CashRegistersController extends DashboardController
     {
         if ( $register_id !== null ) {
             $register = Register::findOrFail( $register_id );
+            $register->load( 'cashier' );
             $this->registersService->getRegisterDetails( $register );
 
             return $register;

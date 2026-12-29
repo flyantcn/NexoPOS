@@ -322,10 +322,14 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.match( discountSource, /\{\{ __\( 'After Discount' \) \}\}/ );
     assert.match( discountSource, /v-if="canRoundOff" id="round-off"/ );
     assert.match( discountSource, /\{\{ __\( 'Round Off' \) \}\}/ );
+    assert.match( discountSource, /\{\{ __\( 'Cancel Round Off' \) \}\}/ );
+    assert.match( discountSource, /bg-tab-active brightness-75 font-bold text-fontcolor/ );
+    assert.match( discountSource, /bg-tab-inactive text-fontcolor-soft/ );
     assert.equal( zhLang[ 'Original Amount' ], '原金额' );
     assert.equal( zhLang[ 'Applied Discount' ], '本次折扣' );
     assert.equal( zhLang[ 'After Discount' ], '折后金额' );
     assert.equal( zhLang[ 'Round Off' ], '抹零' );
+    assert.equal( zhLang[ 'Cancel Round Off' ], '取消抹零' );
 
     const submitted = [];
     let closed = 0;
@@ -358,11 +362,46 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.equal( instance.roundOffAmount, 0.5 );
     assert.equal( instance.hasFraction, true );
     instance.roundOff();
+    assert.equal( instance.roundOffApplied, true );
+    assert.equal( instance.mode, 'flat' );
+    assert.equal( instance.finalValue, 0.5 );
+    assert.equal( instance.appliedDiscount, 0.5 );
+    assert.equal( instance.afterDiscountAmount, 15 );
+    assert.equal( submitted.length, 0 );
+    assert.equal( closed, 0 );
+
+    instance.submitValue();
     assert.equal( submitted.length, 1 );
     assert.equal( submitted[ 0 ].discount_type, 'flat' );
     assert.equal( submitted[ 0 ].discount, 0.5 );
     assert.equal( submitted[ 0 ].discount_percentage, undefined );
     assert.equal( closed, 1 );
+
+    const toggle = createInstance( component, {
+        popup: {
+            params: {
+                type: 'cart',
+                reference: { subtotal: 15.5, total: 15.5, discount: 0, total_coupons: 0 },
+                onSubmit: () => { throw new Error( 'should not submit before confirm' ); },
+            },
+            close: () => { throw new Error( 'should not close on round off' ); },
+        },
+    } );
+    toggle.mounted();
+    toggle.inputValue( '3' );
+    toggle.roundOff();
+    assert.equal( toggle.roundOffApplied, true );
+    assert.equal( toggle.finalValue, 0.5 );
+    toggle.roundOff();
+    assert.equal( toggle.roundOffApplied, false );
+    assert.equal( toggle.mode, 'flat' );
+    assert.equal( Number( toggle.finalValue ), 3 );
+    assert.equal( toggle.appliedDiscount, 3 );
+
+    toggle.roundOff();
+    toggle.inputValue( '2' );
+    assert.equal( toggle.roundOffApplied, false );
+    assert.equal( Number( toggle.finalValue ), 2 );
 
     const whole = createInstance( component, {
         popup: {
@@ -378,6 +417,7 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.equal( whole.canRoundOff, true );
     assert.equal( whole.hasFraction, false );
     whole.roundOff();
+    assert.equal( whole.roundOffApplied, false );
 
     const product = createInstance( component, {
         popup: {
@@ -410,6 +450,7 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.equal( existingDiscount.roundOffAmount, 0.5 );
 
     const roundOffSubmitted = [];
+    let roundOffClosed = 0;
     const roundOffInstance = createInstance( component, {
         popup: {
             params: {
@@ -417,13 +458,18 @@ test( 'discount popup shows original, discount and after-discount amounts with r
                 reference: { subtotal: 20, total: 15.5, discount: 4.5, total_coupons: 0 },
                 onSubmit: ( response ) => roundOffSubmitted.push( response ),
             },
-            close: () => {},
+            close: () => { roundOffClosed++; },
         },
     } );
     roundOffInstance.mounted();
     roundOffInstance.roundOff();
+    assert.equal( roundOffSubmitted.length, 0 );
+    assert.equal( roundOffInstance.finalValue, 5 );
+    assert.equal( roundOffInstance.afterDiscountAmount, 15 );
+    roundOffInstance.submitValue();
     assert.equal( roundOffSubmitted.length, 1 );
     assert.equal( roundOffSubmitted[ 0 ].discount, 5 );
+    assert.equal( roundOffClosed, 1 );
 } );
 
 test( 'pending order list normalizes CurrencyCast comma decimals before nsCurrency', () => {
