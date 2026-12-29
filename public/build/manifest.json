@@ -92,8 +92,8 @@
       "_runtime-dom.esm-bundler-Cy0JkbXB.js"
     ]
   },
-  "_ns-pos-cash-registers-options-popup-kcQYB-Ea.js": {
-    "file": "assets/ns-pos-cash-registers-options-popup-kcQYB-Ea.js",
+  "_ns-pos-cash-registers-options-popup-dgKzmZux.js": {
+    "file": "assets/ns-pos-cash-registers-options-popup-dgKzmZux.js",
     "name": "ns-pos-cash-registers-options-popup",
     "imports": [
       "resources/ts/bootstrap.ts",
@@ -229,7 +229,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-yG5wMp3-.css",
+    "file": "assets/app-a2o3Fdg9.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -238,7 +238,7 @@
     ]
   },
   "resources/css/dark.css": {
-    "file": "assets/dark-DLkNNDi8.css",
+    "file": "assets/dark-CBB5rS9E.css",
     "src": "resources/css/dark.css",
     "isEntry": true,
     "name": "dark",
@@ -256,7 +256,7 @@
     ]
   },
   "resources/css/grid.css": {
-    "file": "assets/grid-CiQHUVHQ.css",
+    "file": "assets/grid-PiJTGNFg.css",
     "src": "resources/css/grid.css",
     "isEntry": true,
     "name": "grid",
@@ -265,7 +265,7 @@
     ]
   },
   "resources/css/light.css": {
-    "file": "assets/light-C8xVRJUU.css",
+    "file": "assets/light-BmVTkEHz.css",
     "src": "resources/css/light.css",
     "isEntry": true,
     "name": "light",
@@ -274,7 +274,7 @@
     ]
   },
   "resources/css/phosphor.css": {
-    "file": "assets/phosphor-B_S0RWbm.css",
+    "file": "assets/phosphor-DsW-iNtg.css",
     "src": "resources/css/phosphor.css",
     "isEntry": true,
     "name": "phosphor",
@@ -772,7 +772,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue": {
-    "file": "assets/ns-pos-pending-orders-button-DnwsrQQ3.js",
+    "file": "assets/ns-pos-pending-orders-button-BQmbZgGW.js",
     "name": "ns-pos-pending-orders-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-pending-orders-button.vue",
     "isDynamicEntry": true,
@@ -789,13 +789,13 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue": {
-    "file": "assets/ns-pos-registers-button-BgC5Dtgf.js",
+    "file": "assets/ns-pos-registers-button-DpZPKBBW.js",
     "name": "ns-pos-registers-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/pos-init.ts",
-      "_ns-pos-cash-registers-options-popup-kcQYB-Ea.js",
+      "_ns-pos-cash-registers-options-popup-dgKzmZux.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -827,13 +827,13 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue": {
-    "file": "assets/ns-pos-shift-button-d6Y1is2y.js",
+    "file": "assets/ns-pos-shift-button-CL1xXPqM.js",
     "name": "ns-pos-shift-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/pos-init.ts",
-      "_ns-pos-cash-registers-options-popup-kcQYB-Ea.js",
+      "_ns-pos-cash-registers-options-popup-dgKzmZux.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
@@ -849,7 +849,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-cart.vue": {
-    "file": "assets/ns-pos-cart-BLQ4C_In.js",
+    "file": "assets/ns-pos-cart-D2TH5ZZx.js",
     "name": "ns-pos-cart",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-cart.vue",
     "isDynamicEntry": true,
@@ -894,7 +894,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos.vue": {
-    "file": "assets/ns-pos-ZnW-ZBRs.js",
+    "file": "assets/ns-pos--3WpD0FL.js",
     "name": "ns-pos",
     "src": "resources/ts/pages/dashboard/pos/ns-pos.vue",
     "isDynamicEntry": true,
@@ -1349,7 +1349,7 @@
     ]
   },
   "resources/ts/pos-init.ts": {
-    "file": "assets/pos-init-Du35MTbj.js",
+    "file": "assets/pos-init-K12eRW2C.js",
     "name": "pos-init",
     "src": "resources/ts/pos-init.ts",
     "isEntry": true,
@@ -1378,7 +1378,7 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-rJhsYfpz.js",
+    "file": "assets/pos-CbkxTbu1.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
