@@ -98,6 +98,11 @@ test( 'history detail renders cashier, localized payment/change methods and refu
     assert.match( popupSource, /id="pending-order-info"/ );
     assert.match( popupSource, /selectedOrder\.user\?\.username\s*\|\|\s*this\.selectedOrder\.author_username/ );
     assert.match( popupSource, /id="history-order-summary" v-if="isHistoryTab"/ );
+    assert.match( popupSource, /<th class="text-left p-1">\{\{ __\( 'Product Types' \) \}\}<\/th>/ );
+    assert.match( popupSource, /<th class="text-right p-1">\{\{ __\( 'Piece Count' \) \}\}<\/th>/ );
+    assert.match( popupSource, /<th class="text-right p-1">\{\{ __\( 'Total' \) \}\}<\/th>/ );
+    assert.doesNotMatch( popupSource, /\{\{ __\( 'Total Pieces' \) \}\}/ );
+    assert.doesNotMatch( popupSource, /\{\{ __\( 'Payable' \) \}\}/ );
     assert.match( popupSource, /id="history-order-details" v-if="isHistoryTab"/ );
     assert.match( popupSource, /\{\{ __\( 'Payment Information' \) \}\}/ );
     assert.match( popupSource, /changeMethodLabel/ );
@@ -117,6 +122,7 @@ test( 'history detail renders cashier, localized payment/change methods and refu
     assert.equal( zhLang[ 'Total Pieces' ], '商品件数' );
     assert.equal( zhLang[ 'Payable' ], '应付' );
     assert.equal( zhLang[ 'Payment Information' ], '支付信息' );
+    assert.equal( zhLang[ 'Piece Count' ], '件数' );
 
     let unsubscribed = false;
     const paymentTypes = [

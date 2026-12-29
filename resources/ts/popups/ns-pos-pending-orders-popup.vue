@@ -153,13 +153,22 @@
                             </div>
                             <div id="history-order-summary" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
                                 <strong class="text-fontcolor text-sm">{{ __( 'Summary' ) }}</strong>
-                                <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-font mt-1">
-                                    <span>{{ __( 'Product Types' ) }}: {{ selectedOrder.products?.length || 0 }}{{ __( 'Types' ) }}</span>
-                                    <span>{{ __( 'Total Pieces' ) }}: {{ orderProductQuantity }}{{ __( 'Pieces' ) }}</span>
-                                    <span>{{ __( 'Subtotal' ) }}: <ns-pos-amount :value="selectedOrder.subtotal" /></span>
-                                    <span>{{ __( 'Discount' ) }}: <ns-pos-amount :value="selectedOrder.discount" /></span>
-                                    <span class="col-span-2 font-bold text-fontcolor">{{ __( 'Payable' ) }}: <ns-pos-amount :value="selectedOrder.total" /></span>
-                                </div>
+                                <table class="w-full text-xs mt-1">
+                                    <thead>
+                                        <tr class="border-b text-font">
+                                            <th class="text-left p-1">{{ __( 'Product Types' ) }}</th>
+                                            <th class="text-right p-1">{{ __( 'Piece Count' ) }}</th>
+                                            <th class="text-right p-1">{{ __( 'Total' ) }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr class="text-fontcolor">
+                                            <td class="p-1">{{ selectedOrder.products?.length || 0 }}{{ __( 'Types' ) }}</td>
+                                            <td class="p-1 text-right">{{ orderProductQuantity }}{{ __( 'Pieces' ) }}</td>
+                                            <td class="p-1 text-right font-bold"><ns-pos-amount :value="selectedOrder.total" /></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                             <div id="history-order-details" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
                                 <strong class="text-fontcolor text-sm">{{ __( 'Payment Information' ) }}</strong>
