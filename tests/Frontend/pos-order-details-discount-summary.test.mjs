@@ -472,6 +472,143 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.equal( roundOffClosed, 1 );
 } );
 
+test( 'round off state persists across popup reopen and restores previous discount', () => {
+    const { component } = loadOptions( discountSource, {} );
+    const applySubmit = ( reference, response ) => {
+        Object.keys( response ).forEach( key => {
+            if ( response[ key ] !== undefined ) {
+                reference[ key ] = response[ key ];
+            }
+        } );
+        if ( reference.discount_type === 'percentage' ) {
+            reference.discount = ( Number( reference.discount_percentage ) || 0 ) * ( Number( reference.subtotal ) || 0 ) / 100;
+        }
+        reference.total = Math.max( 0, ( Number( reference.subtotal ) || 0 ) + ( Number( reference.shipping ) || 0 ) - ( Number( reference.discount ) || 0 ) );
+        return reference;
+    };
+    const openPopup = ( reference ) => {
+        let submitted = null;
+        let closed = 0;
+        const instance = createInstance( component, {
+            popup: {
+                params: {
+                    type: 'cart',
+                    reference,
+                    onSubmit: ( response ) => { submitted = response; },
+                },
+                close: () => { closed++; },
+            },
+        } );
+        instance.mounted();
+        return { instance, getSubmitted: () => submitted, getClosed: () => closed };
+    };
+
+    // 1. Plain 15.5 order: round off -> confirm -> reopen recognizes round off -> cancel -> confirm restores 15.5
+    const simple = { subtotal: 15.5, total: 15.5, discount: 0, discount_type: null, discount_percentage: 0 };
+    const first = openPopup( simple );
+    assert.equal( first.instance.roundOffApplied, false );
+    first.instance.roundOff();
+    assert.equal( first.instance.roundOffApplied, true );
+    assert.equal( first.instance.roundOffAmount, 0.5 );
+    assert.equal( first.instance.afterDiscountAmount, 15 );
+    first.instance.submitValue();
+    assert.equal( first.instance.mode, 'flat' );
+    assert.equal( first.getSubmitted().discount, 0.5 );
+    assert.equal( first.getSubmitted().round_off_applied, true );
+    assert.equal( first.getSubmitted().round_off_amount, 0.5 );
+    assert.equal( first.getSubmitted().round_off_base_total, 15.5 );
+    assert.equal( JSON.stringify( first.getSubmitted().round_off_previous_discount ), JSON.stringify( {
+        discount_type: 'flat',
+        discount: 0,
+        discount_percentage: 0,
+    } ) );
+    applySubmit( simple, first.getSubmitted() );
+    assert.equal( simple.total, 15 );
+    assert.equal( simple.discount, 0.5 );
+
+    const reopened = openPopup( simple );
+    assert.equal( reopened.instance.roundOffApplied, true );
+    assert.equal( reopened.instance.mode, 'flat' );
+    assert.equal( Number( reopened.instance.finalValue ), 0.5 );
+    assert.equal( reopened.instance.roundOffAmount, 0.5 );
+    assert.equal( reopened.instance.hasFraction, true );
+    assert.equal( reopened.instance.afterDiscountAmount, 15 );
+    reopened.instance.roundOff();
+    assert.equal( reopened.instance.roundOffApplied, false );
+    assert.equal( reopened.instance.afterDiscountAmount, 15.5 );
+    reopened.instance.submitValue();
+    assert.equal( reopened.getSubmitted().discount, 0 );
+    assert.equal( reopened.getSubmitted().round_off_applied, false );
+    assert.equal( reopened.getSubmitted().round_off_previous_discount, null );
+    applySubmit( simple, reopened.getSubmitted() );
+    assert.equal( simple.total, 15.5 );
+
+    // 2. Existing flat discount 4.5 on 20 -> round off 0.5 -> reopen -> cancel keeps 4.5
+    const flat = { subtotal: 20, total: 15.5, discount: 4.5, discount_type: 'flat', discount_percentage: 0 };
+    const flatFirst = openPopup( flat );
+    flatFirst.instance.roundOff();
+    assert.equal( flatFirst.instance.finalValue, 5 );
+    flatFirst.instance.submitValue();
+    assert.equal( flatFirst.getSubmitted().discount, 5 );
+    assert.equal( flatFirst.getSubmitted().round_off_previous_discount.discount, 4.5 );
+    applySubmit( flat, flatFirst.getSubmitted() );
+    assert.equal( flat.total, 15 );
+
+    const flatReopen = openPopup( flat );
+    assert.equal( flatReopen.instance.roundOffApplied, true );
+    assert.equal( flatReopen.instance.afterDiscountAmount, 15 );
+    flatReopen.instance.roundOff();
+    assert.equal( flatReopen.instance.mode, 'flat' );
+    assert.equal( Number( flatReopen.instance.finalValue ), 4.5 );
+    assert.equal( flatReopen.instance.afterDiscountAmount, 15.5 );
+    flatReopen.instance.submitValue();
+    assert.equal( flatReopen.getSubmitted().discount, 4.5 );
+    assert.equal( flatReopen.getSubmitted().round_off_applied, false );
+    applySubmit( flat, flatReopen.getSubmitted() );
+    assert.equal( flat.total, 15.5 );
+
+    // 3. Percentage 10% on 15.5 -> total 13.95 -> round off 0.95 -> reopen -> cancel restores percentage 10%
+    const pct = { subtotal: 15.5, total: 13.95, discount: 1.55, discount_type: 'percentage', discount_percentage: 10 };
+    const pctFirst = openPopup( pct );
+    assert.equal( pctFirst.instance.mode, 'percentage' );
+    assert.equal( pctFirst.instance.roundOffAmount, 0.95 );
+    pctFirst.instance.roundOff();
+    assert.equal( pctFirst.instance.mode, 'flat' );
+    assert.equal( pctFirst.instance.finalValue, 2.5 );
+    assert.equal( pctFirst.instance.afterDiscountAmount, 13 );
+    pctFirst.instance.submitValue();
+    assert.equal( pctFirst.getSubmitted().discount_type, 'flat' );
+    assert.equal( pctFirst.getSubmitted().discount, 2.5 );
+    assert.equal( JSON.stringify( pctFirst.getSubmitted().round_off_previous_discount ), JSON.stringify( {
+        discount_type: 'percentage',
+        discount: 1.55,
+        discount_percentage: 10,
+    } ) );
+    applySubmit( pct, pctFirst.getSubmitted() );
+    assert.equal( pct.total, 13 );
+
+    const pctReopen = openPopup( pct );
+    assert.equal( pctReopen.instance.roundOffApplied, true );
+    assert.equal( pctReopen.instance.roundOffAmount, 0.95 );
+    assert.equal( pctReopen.instance.afterDiscountAmount, 13 );
+    pctReopen.instance.roundOff();
+    assert.equal( pctReopen.instance.mode, 'percentage' );
+    assert.equal( Number( pctReopen.instance.finalValue ), 10 );
+    assert.equal( Number( pctReopen.instance.afterDiscountAmount.toFixed( 2 ) ), 13.95 );
+    pctReopen.instance.submitValue();
+    assert.equal( pctReopen.getSubmitted().discount_type, 'percentage' );
+    assert.equal( pctReopen.getSubmitted().discount_percentage, 10 );
+    assert.equal( pctReopen.getSubmitted().round_off_applied, false );
+    applySubmit( pct, pctReopen.getSubmitted() );
+    assert.equal( Number( pct.total.toFixed( 2 ) ), 13.95 );
+
+    // 4. Stale marker (cart changed after round off) degrades to plain button
+    const stale = { subtotal: 25, total: 20, discount: 7, discount_type: 'flat', round_off_applied: true, round_off_amount: 0.5, round_off_previous_discount: { discount_type: 'flat', discount: 4.5 } };
+    const stalePopup = openPopup( stale );
+    assert.equal( stalePopup.instance.roundOffApplied, false );
+    assert.equal( stalePopup.instance.hasFraction, false );
+} );
+
 test( 'pending order list normalizes CurrencyCast comma decimals before nsCurrency', () => {
     assert.match( listSource, /formatOrderAmount\( order\.total \)/ );
     assert.match( listSource, /formatOrderAmount\( order\.tendered \)/ );

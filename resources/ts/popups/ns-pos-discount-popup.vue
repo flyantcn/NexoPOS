@@ -59,6 +59,7 @@ export default {
             mode: '',
             type: '',
             roundOffApplied: false,
+            roundOffAmountSnapshot: 0,
             roundOffPreviousMode: '',
             roundOffPreviousValue: 0,
             allSelected: true,
@@ -92,6 +93,18 @@ export default {
             ? Math.min( 100, Math.max( 0, parseFloat( reference.discount_percentage || 0 ) || 0 ) )
             : Math.max( 0, parseFloat( reference.discount || 0 ) || 0 );
 
+        const roundOffState = this.resolveRoundOffState( reference );
+        if ( roundOffState ) {
+            this.roundOffApplied         =   true;
+            this.roundOffAmountSnapshot  =   roundOffState.amount;
+            this.roundOffPreviousMode    =   roundOffState.previous.discount_type || 'flat';
+            this.roundOffPreviousValue   =   this.roundOffPreviousMode === 'percentage'
+                ? Math.min( 100, Math.max( 0, parseFloat( roundOffState.previous.discount_percentage || 0 ) || 0 ) )
+                : Math.max( 0, parseFloat( roundOffState.previous.discount || 0 ) || 0 );
+            this.mode                    =   'flat';
+            this.finalValue              =   Math.max( 0, parseFloat( reference.discount ) || 0 );
+        }
+
         this.popupCloser();
     },
     computed: {
@@ -119,8 +132,12 @@ export default {
             return Math.max( 0, this.baseAmount - this.appliedDiscount );
         },
         roundOffAmount() {
+            if ( this.roundOffApplied ) {
+                return Math.max( 0, Number( this.roundOffAmountSnapshot ) || 0 );
+            }
+
             const total = Number( this.reference.total ) || 0;
-            return total > 0 ? Math.max( 0, total - Math.floor( total ) ) : 0;
+            return total > 0 ? Math.max( 0, Number( ( total - Math.floor( total ) ).toFixed( 6 ) ) ) : 0;
         },
         canRoundOff() {
             return this.type === 'cart' && ! this.reference.disable_flat && Number( this.reference.total ) > 0;
@@ -135,6 +152,28 @@ export default {
         popupResolver,
         popupCloser,
 
+        resolveRoundOffState( reference ) {
+            if ( this.type !== 'cart' || reference.disable_flat || reference.round_off_applied !== true ) {
+                return null;
+            }
+
+            const amount = Number( reference.round_off_amount ) || 0;
+            const previous = reference.round_off_previous_discount || {};
+            const total = Number( reference.total ) || 0;
+            const discount = Number( reference.discount ) || 0;
+            const expectedDiscount = Math.max( 0, ( Number( previous.discount ) || 0 ) + amount );
+
+            if ( amount <= 0.000001 || Math.abs( total - Math.floor( total ) ) > 0.000001 ) {
+                return null;
+            }
+
+            if ( Math.abs( discount - expectedDiscount ) > 0.01 ) {
+                return null;
+            }
+
+            return { amount, previous };
+        },
+
         roundOff() {
             if ( ! this.canRoundOff || ! this.hasFraction ) {
                 return;
@@ -142,6 +181,7 @@ export default {
 
             if ( this.roundOffApplied ) {
                 this.roundOffApplied = false;
+                this.roundOffAmountSnapshot = 0;
                 this.mode = this.roundOffPreviousMode;
                 this.finalValue = this.roundOffPreviousValue;
                 return;
@@ -151,19 +191,40 @@ export default {
 
             this.roundOffPreviousMode    =   this.mode;
             this.roundOffPreviousValue   =   this.finalValue;
+            this.roundOffAmountSnapshot  =   this.roundOffAmount;
             this.roundOffApplied         =   true;
             this.mode                    =   'flat';
-            this.finalValue              =   Math.max( 0, existingDiscount + this.roundOffAmount );
+            this.finalValue              =   Math.max( 0, existingDiscount + this.roundOffAmountSnapshot );
         },
 
         submitValue() {
             const value = parseFloat( this.finalValue ) || 0;
+            const response = {
+                discount_type               :   this.mode,
+                discount_percentage         :   this.mode === 'percentage' ? Math.min( 100, Math.max( 0, value ) ) : undefined,
+                discount                    :   this.mode === 'flat' ? Math.max( 0, value ) : undefined,
+                round_off_applied           :   false,
+                round_off_amount            :   0,
+                round_off_previous_discount :   null,
+                round_off_base_total        :   null,
+            };
 
-            this.popup.params.onSubmit({
-                discount_type           :   this.mode,
-                discount_percentage     :   this.mode === 'percentage' ? Math.min( 100, Math.max( 0, value ) ) : undefined,
-                discount                :   this.mode === 'flat' ? Math.max( 0, value ) : undefined
-            });
+            if ( this.canRoundOff && this.roundOffApplied && this.hasFraction ) {
+                const previousDiscountAmount = Math.max( 0, Number( ( value - this.roundOffAmount ).toFixed( 6 ) ) );
+
+                response.round_off_applied           =   true;
+                response.round_off_amount            =   this.roundOffAmount;
+                response.round_off_base_total        =   Number( this.reference.total ) || 0;
+                response.round_off_previous_discount =   {
+                    discount_type           :   this.roundOffPreviousMode || 'flat',
+                    discount                :   previousDiscountAmount,
+                    discount_percentage     :   this.roundOffPreviousMode === 'percentage'
+                        ? ( parseFloat( this.roundOffPreviousValue ) || 0 )
+                        : 0,
+                };
+            }
+
+            this.popup.params.onSubmit( response );
 
             this.popup.close();
         },
@@ -174,6 +235,7 @@ export default {
             }
 
             this.roundOffApplied = false;
+            this.roundOffAmountSnapshot = 0;
             this.mode = mode;
             this.finalValue = 0;
         },
@@ -185,6 +247,7 @@ export default {
             let value = key;
 
             this.roundOffApplied = false;
+            this.roundOffAmountSnapshot = 0;
 
             if ( this.mode === 'percentage' ) {
                 value = parseFloat( value );
