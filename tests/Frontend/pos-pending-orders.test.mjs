@@ -113,7 +113,7 @@ test( 'popup renders a split list and detail layout with three tabs', () => {
     assert.equal( ( popupSource.match( /ns-tabs-item identifier=/g ) || [] ).length, 4 );
     assert.match( popupSource, /identifier="ns\.orders" :label="__\( 'History Orders' \)"/ );
     assert.match( popupSource, /:readonly="true"/ );
-    assert.match( popupSource, /id="history-order-payments" v-if="isHistoryTab"/ );
+    assert.match( popupSource, /id="history-order-summary" v-if="isHistoryTab"/ );
     assert.match( popupSource, /id="pending-order-totals"/ );
 } );
 

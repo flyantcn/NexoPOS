@@ -97,21 +97,26 @@ function createInstance( options, extra = {} ) {
 test( 'history detail renders cashier, localized payment/change methods and refund records', () => {
     assert.match( popupSource, /id="pending-order-info"/ );
     assert.match( popupSource, /selectedOrder\.user\?\.username\s*\|\|\s*this\.selectedOrder\.author_username/ );
+    assert.match( popupSource, /id="history-order-summary" v-if="isHistoryTab"/ );
     assert.match( popupSource, /id="history-order-details" v-if="isHistoryTab"/ );
+    assert.match( popupSource, /\{\{ __\( 'Payment Information' \) \}\}/ );
     assert.match( popupSource, /changeMethodLabel/ );
     assert.match( popupSource, /id="history-order-refunds" v-if="isHistoryTab && selectedOrder\.refunds/ );
     assert.match( popupSource, /v-if="selectedOrder\.register"/ );
     assert.match( popupSource, /getPaymentMethodLabel\( refund\.payment_method \)/ );
     assert.match( popupSource, /id="pending-order-totals" v-if="! isHistoryTab"/ );
-    assert.match( popupSource, /getPaymentAccountLabel\( payment \)/ );
-    assert.match( popupSource, /\{\{ paymentAccountsLabel \}\}/ );
+    assert.match( popupSource, /\{\{ __\( 'Tendered' \) \}\}: <ns-pos-amount :value="selectedOrder\.tendered" \/> \({{ paymentAccountsLabel }}\)/ );
+    assert.doesNotMatch( popupSource, /id="history-order-payments"/ );
+    assert.doesNotMatch( popupSource, /\{\{ __\( 'Payment Account' \) \}\}:/ );
     assert.doesNotMatch( popupSource, /selectedOrder\.user_username/ );
 
-    assert.equal( zhLang[ 'Order Details' ], '订单详情' );
     assert.equal( zhLang[ 'Refund Records' ], '退款记录' );
     assert.equal( zhLang[ 'Subtotal' ], '小计' );
     assert.equal( zhLang[ 'Takeaway' ], '自取' );
-    assert.equal( zhLang[ 'Payment Account' ], '收款账户' );
+    assert.equal( zhLang[ 'Product Types' ], '商品种类' );
+    assert.equal( zhLang[ 'Total Pieces' ], '商品件数' );
+    assert.equal( zhLang[ 'Payable' ], '应付' );
+    assert.equal( zhLang[ 'Payment Information' ], '支付信息' );
 
     let unsubscribed = false;
     const paymentTypes = [
@@ -144,6 +149,10 @@ test( 'history detail renders cashier, localized payment/change methods and refu
             customer: { first_name: 'Walk-in', last_name: '客户' },
             register: { name: '安卓收银机' },
             note: '少辣',
+            products: [
+                { id: 1, name: 'Product A', quantity: 2, unit_price: 5, total_price: 10 },
+                { id: 2, name: 'Product B', quantity: 1, unit_price: 5.5, total_price: 5.5 },
+            ],
             discount_type: 'percentage',
             discount_percentage: 10,
             discount: 1.55,
@@ -189,6 +198,7 @@ test( 'history detail renders cashier, localized payment/change methods and refu
     assert.equal( instance.getPaymentAccountLabel( instance.selectedOrder.payments[ 2 ] ), '现金' );
     assert.equal( instance.getPaymentAccountLabel( { identifier: 'alipay-payment' } ), '支付宝' );
     assert.equal( instance.paymentAccountsLabel, '现金、微信' );
+    assert.equal( instance.orderProductQuantity, 3 );
     assert.equal( instance.getPaymentMethodLabel( 'alipay-payment' ), '支付宝' );
     assert.equal( instance.getPaymentMethodLabel( 'unknown-method' ), 'unknown-method' );
 

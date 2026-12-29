@@ -151,30 +151,18 @@
                                     </div>
                                 </div>
                             </div>
-                            <div id="history-order-payments" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
-                                <strong class="text-fontcolor text-sm">{{ __( 'Payments' ) }}</strong>
-                                <table class="w-full text-sm mt-1">
-                                    <thead>
-                                        <tr class="border-b text-font">
-                                            <th class="text-left p-1">{{ __( 'Payment Method' ) }}</th>
-                                            <th class="text-left p-1">{{ __( 'Payment Account' ) }}</th>
-                                            <th class="text-right p-1">{{ __( 'Amount' ) }}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr v-for="payment of selectedOrder.payments" :key="payment.id" class="border-b text-fontcolor">
-                                            <td class="p-1">{{ getPaymentLabel( payment ) }}</td>
-                                            <td class="p-1">{{ getPaymentAccountLabel( payment ) }}</td>
-                                            <td class="p-1 text-right"><ns-pos-amount :value="payment.value" /></td>
-                                        </tr>
-                                        <tr v-if="! selectedOrder.payments || selectedOrder.payments.length === 0">
-                                            <td colspan="3" class="p-1 text-center text-font">{{ __( 'No Payment added.' ) }}</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                            <div id="history-order-summary" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
+                                <strong class="text-fontcolor text-sm">{{ __( 'Summary' ) }}</strong>
+                                <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-font mt-1">
+                                    <span>{{ __( 'Product Types' ) }}: {{ selectedOrder.products?.length || 0 }}{{ __( 'Types' ) }}</span>
+                                    <span>{{ __( 'Total Pieces' ) }}: {{ orderProductQuantity }}{{ __( 'Pieces' ) }}</span>
+                                    <span>{{ __( 'Subtotal' ) }}: <ns-pos-amount :value="selectedOrder.subtotal" /></span>
+                                    <span>{{ __( 'Discount' ) }}: <ns-pos-amount :value="selectedOrder.discount" /></span>
+                                    <span class="col-span-2 font-bold text-fontcolor">{{ __( 'Payable' ) }}: <ns-pos-amount :value="selectedOrder.total" /></span>
+                                </div>
                             </div>
                             <div id="history-order-details" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
-                                <strong class="text-fontcolor text-sm">{{ __( 'Order Details' ) }}</strong>
+                                <strong class="text-fontcolor text-sm">{{ __( 'Payment Information' ) }}</strong>
                                 <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-font mt-1">
                                     <span>{{ __( 'Discount' ) }} ({{ discountTypeLabel }}): <ns-pos-amount :value="selectedOrder.discount" /></span>
                                     <span>{{ __( 'Coupons' ) }}: <ns-pos-amount :value="selectedOrder.total_coupons || 0" /></span>
@@ -182,9 +170,8 @@
                                     <span>{{ __( 'Shipping' ) }}: <ns-pos-amount :value="selectedOrder.shipping" /></span>
                                     <span>{{ __( 'Subtotal' ) }}: <ns-pos-amount :value="selectedOrder.subtotal" /></span>
                                     <span class="font-bold text-fontcolor">{{ __( 'Total' ) }}: <ns-pos-amount :value="selectedOrder.total" /></span>
-                                    <span>{{ __( 'Tendered' ) }}: <ns-pos-amount :value="selectedOrder.tendered" /></span>
+                                    <span>{{ __( 'Tendered' ) }}: <ns-pos-amount :value="selectedOrder.tendered" /> ({{ paymentAccountsLabel }})</span>
                                     <span>{{ __( 'Change' ) }}: <ns-pos-amount :value="selectedOrder.change" /> ({{ changeMethodLabel }})</span>
-                                    <span class="col-span-2">{{ __( 'Payment Account' ) }}: {{ paymentAccountsLabel }}</span>
                                 </div>
                             </div>
                             <div id="history-order-refunds" v-if="isHistoryTab && selectedOrder.refunds && selectedOrder.refunds.length > 0" class="border p-2 mb-2 elevation-surface">
@@ -336,6 +323,9 @@ export default {
             }
 
             return this.getPaymentMethodLabel( 'cash-payment' );
+        },
+        orderProductQuantity() {
+            return ( this.selectedOrder?.products || [] ).reduce( ( total, product ) => total + ( Number( product.quantity ) || 0 ), 0 );
         },
         paymentAccountsLabel() {
             const accounts = [];
