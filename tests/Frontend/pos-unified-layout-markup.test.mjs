@@ -133,7 +133,8 @@ test( 'summary amounts use local nsPosAmount with trailing zeros stripped and bo
     const summary = cart.slice( cart.indexOf( 'id="cart-products-summary"' ), cart.indexOf( 'id="cart-bottom-buttons"' ) );
     assert.equal( ( summary.match( /<ns-pos-amount /g ) || [] ).length, 7 );
     assert.doesNotMatch( summary, /nsCurrency\(/ );
-    assert.match( summary, /class="shrink-0 text-xl font-bold text-success-secondary ml-auto"/ );
+    assert.match( summary, /id="cart-items-count" class="text-base font-semibold text-fontcolor px-1\.5 py-0\.5 rounded border border-solid border-info-secondary bg-input-button shrink-0 ml-auto"/ );
+    assert.match( summary, /id="cart-total" class="shrink-0 text-xl font-bold text-success-secondary"/ );
     assert.equal( ( summary.match( /font-semibold text-fontcolor/g ) || [] ).length, 7 );
 
     const start = cart.indexOf( 'nsPosAmount( value ) {' );

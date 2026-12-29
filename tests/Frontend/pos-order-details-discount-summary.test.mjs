@@ -292,7 +292,8 @@ test( 'cart summary shows item kinds and total quantity and hides duplicate Sub'
 } );
 
 test( 'cart items capsule is larger and customer button is narrowed', () => {
-    assert.match( cartSource, /id="cart-items-count" class="text-base font-semibold text-fontcolor px-1\.5 py-0\.5 rounded border border-solid border-info-secondary bg-input-button shrink-0"/ );
+    assert.match( cartSource, /id="cart-items-count" class="text-base font-semibold text-fontcolor px-1\.5 py-0\.5 rounded border border-solid border-info-secondary bg-input-button shrink-0 ml-auto"/ );
+    assert.match( cartSource, /id="cart-items-count"[\s\S]*id="cart-total"/ );
     assert.match( cartSource, /max-w-32 truncate shrink-0/ );
     assert.doesNotMatch( cartSource, /id="cart-items-count" class="text-xs/ );
 } );

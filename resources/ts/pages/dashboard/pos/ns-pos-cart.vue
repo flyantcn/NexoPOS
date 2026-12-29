@@ -131,9 +131,6 @@
                     <a @click="selectCustomer()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover max-w-32 truncate shrink-0" :title="__( 'Customer' ) + ': ' + customerName">
                         <i class="las la-user-circle mr-1 text-primary"></i>{{ customerName }}
                     </a>
-                    <span id="cart-items-count" class="text-base font-semibold text-fontcolor px-1.5 py-0.5 rounded border border-solid border-info-secondary bg-input-button shrink-0" :title="__( 'Items' )">
-                        <i class="las la-shopping-basket mr-0.5 text-primary"></i>{{ products.length }}{{ __( 'Types' ) }}/{{ totalQuantity }}{{ __( 'Pieces' ) }}
-                    </span>
                     <a @click="openOrderType()" class="cursor-pointer outline-hidden font-semibold text-lg px-2 py-1 rounded border border-solid border-info-secondary bg-input-button hover:bg-input-button-hover shrink-0" :title="__( 'Type' )">
                         <i class="las la-truck mr-1 text-primary"></i>{{ selectedType }}
                     </a>
@@ -153,7 +150,10 @@
                     <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
                         {{ __( 'Ship' ) }}: <ns-pos-amount :value="order.shipping" compact />
                     </a>
-                    <span class="shrink-0 text-xl font-bold text-success-secondary ml-auto">{{ __( 'Total' ) }}: <ns-pos-amount :value="order.total" compact /></span>
+                    <span id="cart-items-count" class="text-base font-semibold text-fontcolor px-1.5 py-0.5 rounded border border-solid border-info-secondary bg-input-button shrink-0 ml-auto" :title="__( 'Items' )">
+                        <i class="las la-shopping-basket mr-0.5 text-primary"></i>{{ products.length }}{{ __( 'Types' ) }}/{{ totalQuantity }}{{ __( 'Pieces' ) }}
+                    </span>
+                    <span id="cart-total" class="shrink-0 text-xl font-bold text-success-secondary">{{ __( 'Total' ) }}: <ns-pos-amount :value="order.total" compact /></span>
                 </div>
                 <div class="h-12 flex flex-shrink-0 border-t border-box-edge" id="cart-bottom-buttons">
                     <template v-for="button of (new Array(4)).fill()" v-if="Object.keys( cartButtons ).length === 0"> 
