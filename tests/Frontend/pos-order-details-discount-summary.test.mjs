@@ -246,31 +246,35 @@ test( 'discount popup defaults to flat amount and percentage accepts direct valu
 
     instance.setPercentageType( 'percentage' );
     assert.equal( instance.mode, 'percentage' );
-    assert.equal( instance.finalValue, 0 );
+    assert.equal( instance.finalValue, 10 );
 
     instance.inputValue( '5' );
     assert.equal( instance.finalValue, 5 );
     instance.inputValue( '12.5' );
-    assert.equal( instance.finalValue, 12.5 );
+    assert.equal( instance.finalValue, 10 );
     instance.inputValue( '150' );
-    assert.equal( instance.finalValue, 100 );
+    assert.equal( instance.finalValue, 10 );
     instance.inputValue( '-3' );
-    assert.equal( instance.finalValue, 0 );
-    instance.inputValue( '8' );
+    assert.equal( instance.finalValue, 0.1 );
+    instance.inputValue( '0' );
+    assert.equal( instance.finalValue, 0.1 );
+    instance.inputValue( '8.5' );
+    assert.equal( instance.finalValue, 8.5 );
     instance.submitValue();
     assert.equal( submitted[ 1 ].discount_type, 'percentage' );
-    assert.equal( submitted[ 1 ].discount_percentage, 8 );
+    assert.equal( submitted[ 1 ].discount_percentage, 15 );
     assert.equal( submitted[ 1 ].discount, undefined );
+    assert.equal( submitted[ 1 ].round_off_applied, false );
 
     const existing = createInstance( component, {
         popup: {
-            params: { type: 'cart', reference: { discount_type: 'percentage', discount_percentage: 12 }, onSubmit: () => {} },
+            params: { type: 'cart', reference: { discount_type: 'percentage', discount_percentage: 15 }, onSubmit: () => {} },
             close: () => {},
         },
     } );
     existing.mounted();
     assert.equal( existing.mode, 'percentage' );
-    assert.equal( existing.finalValue, 12 );
+    assert.equal( existing.finalValue, 8.5 );
 
     const product = createInstance( component, {
         popup: {
@@ -280,7 +284,7 @@ test( 'discount popup defaults to flat amount and percentage accepts direct valu
     } );
     product.mounted();
     assert.equal( product.mode, 'percentage' );
-    assert.equal( product.finalValue, 0 );
+    assert.equal( product.finalValue, 10 );
 } );
 
 test( 'cart summary shows item kinds and total quantity and hides duplicate Sub', () => {
@@ -319,6 +323,7 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.match( discountSource, /id="screen" class="ns-box-body/ );
     assert.match( discountSource, /\{\{ __\( 'Original Amount' \) \}\}/ );
     assert.match( discountSource, /\{\{ __\( 'Applied Discount' \) \}\}/ );
+    assert.match( discountSource, /\{\{ __\( 'Discount Saved' \) \}\}/ );
     assert.match( discountSource, /\{\{ __\( 'After Discount' \) \}\}/ );
     assert.match( discountSource, /v-if="canRoundOff" id="round-off"/ );
     assert.match( discountSource, /\{\{ __\( 'Round Off' \) \}\}/ );
@@ -327,6 +332,7 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.match( discountSource, /bg-tab-inactive text-fontcolor-soft/ );
     assert.equal( zhLang[ 'Original Amount' ], '原金额' );
     assert.equal( zhLang[ 'Applied Discount' ], '本次折扣' );
+    assert.equal( zhLang[ 'Discount Saved' ], '优惠金额' );
     assert.equal( zhLang[ 'After Discount' ], '折后金额' );
     assert.equal( zhLang[ 'Round Off' ], '抹零' );
     assert.equal( zhLang[ 'Cancel Round Off' ], '取消抹零' );
@@ -354,26 +360,27 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     assert.equal( instance.afterDiscountAmount, 15 );
 
     instance.setPercentageType( 'percentage' );
-    instance.inputValue( '10' );
-    assert.equal( instance.appliedDiscount, 1.55 );
+    assert.equal( instance.finalValue, 10 );
+    instance.inputValue( '9' );
+    assert.equal( Number( instance.appliedDiscount.toFixed( 2 ) ), 1.55 );
     assert.equal( Number( instance.afterDiscountAmount.toFixed( 2 ) ), 13.95 );
 
     assert.equal( instance.canRoundOff, true );
-    assert.equal( instance.roundOffAmount, 0.5 );
+    assert.equal( instance.roundOffAmount, 0.95 );
     assert.equal( instance.hasFraction, true );
     instance.roundOff();
     assert.equal( instance.roundOffApplied, true );
     assert.equal( instance.mode, 'flat' );
-    assert.equal( instance.finalValue, 0.5 );
-    assert.equal( instance.appliedDiscount, 0.5 );
-    assert.equal( instance.afterDiscountAmount, 15 );
+    assert.equal( instance.finalValue, 2.5 );
+    assert.equal( Number( instance.appliedDiscount.toFixed( 2 ) ), 2.5 );
+    assert.equal( Number( instance.afterDiscountAmount.toFixed( 2 ) ), 13 );
     assert.equal( submitted.length, 0 );
     assert.equal( closed, 0 );
 
     instance.submitValue();
     assert.equal( submitted.length, 1 );
     assert.equal( submitted[ 0 ].discount_type, 'flat' );
-    assert.equal( submitted[ 0 ].discount, 0.5 );
+    assert.equal( submitted[ 0 ].discount, 2.5 );
     assert.equal( submitted[ 0 ].discount_percentage, undefined );
     assert.equal( closed, 1 );
 
@@ -391,7 +398,8 @@ test( 'discount popup shows original, discount and after-discount amounts with r
     toggle.inputValue( '3' );
     toggle.roundOff();
     assert.equal( toggle.roundOffApplied, true );
-    assert.equal( toggle.finalValue, 0.5 );
+    assert.equal( toggle.finalValue, 3.5 );
+    assert.equal( toggle.afterDiscountAmount, 12 );
     toggle.roundOff();
     assert.equal( toggle.roundOffApplied, false );
     assert.equal( toggle.mode, 'flat' );
@@ -571,6 +579,8 @@ test( 'round off state persists across popup reopen and restores previous discou
     const pct = { subtotal: 15.5, total: 13.95, discount: 1.55, discount_type: 'percentage', discount_percentage: 10 };
     const pctFirst = openPopup( pct );
     assert.equal( pctFirst.instance.mode, 'percentage' );
+    assert.equal( pctFirst.instance.finalValue, 9 );
+    assert.equal( Number( pctFirst.instance.afterDiscountAmount.toFixed( 2 ) ), 13.95 );
     assert.equal( pctFirst.instance.roundOffAmount, 0.95 );
     pctFirst.instance.roundOff();
     assert.equal( pctFirst.instance.mode, 'flat' );
@@ -593,7 +603,7 @@ test( 'round off state persists across popup reopen and restores previous discou
     assert.equal( pctReopen.instance.afterDiscountAmount, 13 );
     pctReopen.instance.roundOff();
     assert.equal( pctReopen.instance.mode, 'percentage' );
-    assert.equal( Number( pctReopen.instance.finalValue ), 10 );
+    assert.equal( Number( pctReopen.instance.finalValue ), 9 );
     assert.equal( Number( pctReopen.instance.afterDiscountAmount.toFixed( 2 ) ), 13.95 );
     pctReopen.instance.submitValue();
     assert.equal( pctReopen.getSubmitted().discount_type, 'percentage' );
@@ -607,6 +617,105 @@ test( 'round off state persists across popup reopen and restores previous discou
     const stalePopup = openPopup( stale );
     assert.equal( stalePopup.instance.roundOffApplied, false );
     assert.equal( stalePopup.instance.hasFraction, false );
+} );
+
+test( 'percentage discount uses fold rate (9折 pays 90%, 8.5折 pays 85%) for cart and product', () => {
+    const { component } = loadOptions( discountSource, {} );
+    const submitted = [];
+    const popup = {
+        params: {
+            type: 'cart',
+            reference: { subtotal: 20, total: 20, discount: 0, discount_type: null, discount_percentage: 0 },
+            onSubmit: ( response ) => submitted.push( response ),
+        },
+        close: () => {},
+    };
+    const instance = createInstance( component, { popup } );
+    instance.mounted();
+    instance.setPercentageType( 'percentage' );
+    assert.equal( instance.finalValue, 10 );
+    assert.equal( instance.appliedDiscount, 0 );
+    assert.equal( instance.afterDiscountAmount, 20 );
+
+    instance.inputValue( '9' );
+    assert.equal( instance.appliedDiscount, 2 );
+    assert.equal( instance.afterDiscountAmount, 18 );
+    instance.submitValue();
+    assert.equal( submitted[ 0 ].discount_type, 'percentage' );
+    assert.equal( submitted[ 0 ].discount_percentage, 10 );
+    assert.equal( submitted[ 0 ].discount, undefined );
+
+    const reopen9 = createInstance( component, {
+        popup: {
+            params: { type: 'cart', reference: { subtotal: 20, total: 18, discount: 2, discount_type: 'percentage', discount_percentage: 10 }, onSubmit: () => {} },
+            close: () => {},
+        },
+    } );
+    reopen9.mounted();
+    assert.equal( reopen9.finalValue, 9 );
+    assert.equal( reopen9.appliedDiscount, 2 );
+    assert.equal( reopen9.afterDiscountAmount, 18 );
+
+    const reopen85 = createInstance( component, {
+        popup: {
+            params: { type: 'cart', reference: { subtotal: 20, total: 17, discount: 3, discount_type: 'percentage', discount_percentage: 15 }, onSubmit: () => {} },
+            close: () => {},
+        },
+    } );
+    reopen85.mounted();
+    assert.equal( reopen85.finalValue, 8.5 );
+    assert.equal( reopen85.appliedDiscount, 3 );
+    assert.equal( reopen85.afterDiscountAmount, 17 );
+
+    const productSubmitted = [];
+    const product = createInstance( component, {
+        popup: {
+            params: {
+                type: 'product',
+                reference: { total_price: 20, discount: 0, disable_flat: true, discount_type: 'percentage', discount_percentage: 0 },
+                onSubmit: ( response ) => productSubmitted.push( response ),
+            },
+            close: () => {},
+        },
+    } );
+    product.mounted();
+    assert.equal( product.finalValue, 10 );
+    product.inputValue( '8.5' );
+    assert.equal( product.appliedDiscount, 3 );
+    assert.equal( product.afterDiscountAmount, 17 );
+    product.submitValue();
+    assert.equal( productSubmitted[ 0 ].discount_type, 'percentage' );
+    assert.equal( productSubmitted[ 0 ].discount_percentage, 15 );
+
+    const lowerSubmitted = [];
+    const lower = createInstance( component, {
+        popup: {
+            params: { type: 'cart', reference: { subtotal: 20, total: 20, discount: 0 }, onSubmit: ( response ) => lowerSubmitted.push( response ) },
+            close: () => {},
+        },
+    } );
+    lower.mounted();
+    lower.setPercentageType( 'percentage' );
+    lower.inputValue( '0' );
+    assert.equal( lower.finalValue, 0.1 );
+    lower.inputValue( '-5' );
+    assert.equal( lower.finalValue, 0.1 );
+    lower.submitValue();
+    assert.equal( lowerSubmitted[ 0 ].discount_percentage, 99 );
+} );
+
+test( 'cart summary Disc and product Discount show fold rate instead of discount percentage', () => {
+    assert.match( cartSource, /formatDiscountRate\( order\.discount_percentage \)/ );
+    assert.match( cartSource, /formatDiscountRate\( product\.discount_percentage \)/ );
+    assert.doesNotMatch( cartSource, /\{\{ order\.discount_percentage \}\}%/ );
+    assert.doesNotMatch( cartSource, /\{\{ product\.discount_percentage \}\}%/ );
+
+    const { component } = loadOptions( cartSource, {} );
+    const instance = createInstance( component, {} );
+    assert.equal( instance.formatDiscountRate( 0 ), '' );
+    assert.equal( instance.formatDiscountRate( 10 ), '9折' );
+    assert.equal( instance.formatDiscountRate( 15 ), '8.5折' );
+    assert.equal( instance.formatDiscountRate( 99 ), '0.1折' );
 } );
 
 test( 'pending order list normalizes CurrencyCast comma decimals before nsCurrency', () => {

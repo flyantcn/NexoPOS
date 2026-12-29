@@ -88,7 +88,7 @@
                                         >{{ __( 'Price' ) }} : <ns-pos-amount :value="product.unit_price" /></a>
                                     </div>
                                     <div class="px-1 w-1/2 md:w-auto mb-1"> 
-                                        <a v-if="allowQuantityModification( product )" @click="openDiscountPopup( product, 'product', index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Discount' ) }} <span v-if="product.discount_type === 'percentage'">{{ product.discount_percentage }}%</span> : <ns-pos-amount :value="product.discount" /></a>
+                                        <a v-if="allowQuantityModification( product )" @click="openDiscountPopup( product, 'product', index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Discount' ) }} <span v-if="product.discount_type === 'percentage' && formatDiscountRate( product.discount_percentage )">{{ formatDiscountRate( product.discount_percentage ) }}</span> : <ns-pos-amount :value="product.discount" /></a>
                                     </div>
                                     <div class="px-1 w-1/2 md:w-auto mb-1 lg:hidden"> 
                                         <a v-if="allowQuantityModification( product )" @click="changeQuantity( product, index )" class="cursor-pointer outline-hidden border-dashed py-1 border-b border-secondary text-sm">{{ __( 'Quantity' ) }}: {{ displayProductQuantity( product ) }}</a>
@@ -143,9 +143,9 @@
                     <span v-if="options.ns_pos_vat !== 'disabled'" class="font-semibold text-fontcolor shrink-0">
                         <a @click="openTaxSummary()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary">{{ __( 'Tax' ) }}: <ns-pos-amount :value="order.tax_value" compact /></a>
                     </span>
-                    <span v-if="hasCartAdjustments" class="shrink-0 font-semibold text-fontcolor text-base">{{ __( 'Sub' ) }}: <ns-pos-amount :value="order.subtotal" compact /></span>
-                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor text-base shrink-0">
-                        {{ __( 'Disc' ) }}<span v-if="order.discount_type === 'percentage'">{{ order.discount_percentage }}%</span>: <ns-pos-amount :value="order.discount" compact />
+                    <span v-if="hasCartAdjustments" class="shrink-0 font-semibold text-fontcolor text-sm">{{ __( 'Sub' ) }}: <ns-pos-amount :value="order.subtotal" compact /></span>
+                    <a @click="openDiscountPopup( order, 'cart' )" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor text-sm shrink-0">
+                        {{ order.discount_type === 'percentage' && formatDiscountRate( order.discount_percentage ) ? formatDiscountRate( order.discount_percentage ) : __( 'Disc' ) }}: <ns-pos-amount :value="order.discount" compact />
                     </a>
                     <a v-if="order.type && order.type.identifier === 'delivery'" @click="openShippingPopup()" class="cursor-pointer outline-hidden border-dashed py-0.5 border-b border-secondary font-semibold text-fontcolor shrink-0">
                         {{ __( 'Ship' ) }}: <ns-pos-amount :value="order.shipping" compact />
@@ -680,6 +680,15 @@ export default {
 
         selectCustomer() {
             Popup.show( nsPosCustomerPopupVue );
+        },
+
+        formatDiscountRate( discountPercentage ) {
+            const pct = Number( discountPercentage ) || 0;
+            if ( pct <= 0 ) {
+                return '';
+            }
+            const rate = Math.round( ( 10 - pct / 10 ) * 10 ) / 10;
+            return `${rate}折`;
         },
 
         async openDiscountPopup( reference, type, index = null ) {
