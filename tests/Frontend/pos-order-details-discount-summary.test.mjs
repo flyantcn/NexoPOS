@@ -372,8 +372,40 @@ test( 'discount popup shows original, discount and after-discount amounts with r
         },
     } );
     product.mounted();
-    assert.equal( product.baseAmount, 14 );
+    assert.equal( product.baseAmount, 17 );
     assert.equal( product.canRoundOff, false );
+
+    const existingDiscount = createInstance( component, {
+        popup: {
+            params: {
+                type: 'cart',
+                reference: { subtotal: 20, total: 15.5, discount: 4.5, total_coupons: 0 },
+                onSubmit: () => {},
+            },
+            close: () => {},
+        },
+    } );
+    existingDiscount.mounted();
+    assert.equal( existingDiscount.baseAmount, 20 );
+    assert.equal( existingDiscount.appliedDiscount, 4.5 );
+    assert.equal( existingDiscount.afterDiscountAmount, 15.5 );
+    assert.equal( existingDiscount.roundOffAmount, 0.5 );
+
+    const roundOffSubmitted = [];
+    const roundOffInstance = createInstance( component, {
+        popup: {
+            params: {
+                type: 'cart',
+                reference: { subtotal: 20, total: 15.5, discount: 4.5, total_coupons: 0 },
+                onSubmit: ( response ) => roundOffSubmitted.push( response ),
+            },
+            close: () => {},
+        },
+    } );
+    roundOffInstance.mounted();
+    roundOffInstance.roundOff();
+    assert.equal( roundOffSubmitted.length, 1 );
+    assert.equal( roundOffSubmitted[ 0 ].discount, 5 );
 } );
 
 test( 'pending order list normalizes CurrencyCast comma decimals before nsCurrency', () => {

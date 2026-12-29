@@ -18,11 +18,8 @@
                 <div class="flex items-center justify-between text-sm text-font">
                     <span>{{ __( 'Applied Discount' ) }}</span>
                     <div class="flex items-center gap-2">
+                        <span v-if="mode === 'percentage'" class="text-xs text-font">{{ finalValue }}%</span>
                         <span class="font-semibold text-error-secondary"><ns-pos-amount :value="appliedDiscount" /></span>
-                        <h1 class="font-bold text-xl text-fontcolor">
-                            <span v-if="mode === 'flat'"><ns-pos-amount :value="finalValue" compact /></span>
-                            <span v-if="mode === 'percentage'">{{ finalValue }}%</span>
-                        </h1>
                     </div>
                 </div>
                 <div class="flex items-center justify-between pt-1.5 border-t border-box-edge">
@@ -102,10 +99,10 @@ export default {
             const reference = this.reference;
 
             if ( this.type === 'product' ) {
-                return Math.max( 0, ( Number( reference.total_price ) || 0 ) - ( Number( reference.discount ) || 0 ) );
+                return Math.max( 0, ( Number( reference.total_price ) || 0 ) + ( Number( reference.discount ) || 0 ) );
             }
 
-            return Math.max( 0, ( Number( reference.subtotal ) || 0 ) + ( Number( reference.discount ) || 0 ) - ( Number( reference.total_coupons ) || 0 ) );
+            return Math.max( 0, ( Number( reference.total ) || 0 ) + ( Number( reference.discount ) || 0 ) );
         },
         appliedDiscount() {
             const value = parseFloat( this.finalValue ) || 0;
@@ -140,10 +137,12 @@ export default {
                 return;
             }
 
+            const existingDiscount = Number( this.reference.discount ) || 0;
+
             this.popup.params.onSubmit({
                 discount_type           :   'flat',
                 discount_percentage     :   undefined,
-                discount                :   this.roundOffAmount
+                discount                :   Math.max( 0, existingDiscount + this.roundOffAmount )
             });
 
             this.popup.close();
