@@ -849,7 +849,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-cart.vue": {
-    "file": "assets/ns-pos-cart-CN7bJOmX.js",
+    "file": "assets/ns-pos-cart-DeRD5Q62.js",
     "name": "ns-pos-cart",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-cart.vue",
     "isDynamicEntry": true,
@@ -894,7 +894,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos.vue": {
-    "file": "assets/ns-pos-CIXM0L6G.js",
+    "file": "assets/ns-pos-DwrcLeyY.js",
     "name": "ns-pos",
     "src": "resources/ts/pages/dashboard/pos/ns-pos.vue",
     "isDynamicEntry": true,
@@ -1378,7 +1378,7 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-f6S71ntt.js",
+    "file": "assets/pos--4KoEQRf.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
