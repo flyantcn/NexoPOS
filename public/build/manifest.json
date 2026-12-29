@@ -92,8 +92,8 @@
       "_runtime-dom.esm-bundler-Cy0JkbXB.js"
     ]
   },
-  "_ns-pos-cash-registers-options-popup-BAqe2OLr.js": {
-    "file": "assets/ns-pos-cash-registers-options-popup-BAqe2OLr.js",
+  "_ns-pos-cash-registers-options-popup-Cy1jtRs9.js": {
+    "file": "assets/ns-pos-cash-registers-options-popup-Cy1jtRs9.js",
     "name": "ns-pos-cash-registers-options-popup",
     "imports": [
       "resources/ts/bootstrap.ts",
@@ -148,8 +148,8 @@
       "assets/ns-reorder-popup-Cw8VKxfF.css"
     ]
   },
-  "_pos-layout-state-QfJpZHCy.js": {
-    "file": "assets/pos-layout-state-QfJpZHCy.js",
+  "_pos-layout-state-CCNpf56n.js": {
+    "file": "assets/pos-layout-state-CCNpf56n.js",
     "name": "pos-layout-state",
     "imports": [
       "resources/ts/bootstrap.ts",
@@ -723,14 +723,14 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-customers-button.vue": {
-    "file": "assets/ns-pos-customers-button-BShz8l0V.js",
+    "file": "assets/ns-pos-customers-button-CBiub5hC.js",
     "name": "ns-pos-customers-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-customers-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-9_JMcypB.js",
       "_currency-D3_TCvZd.js",
@@ -752,13 +752,13 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-order-type-button.vue": {
-    "file": "assets/ns-pos-order-type-button-BSyhcx_i.js",
+    "file": "assets/ns-pos-order-type-button-zEgX2JnS.js",
     "name": "ns-pos-order-type-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-order-type-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/bootstrap.ts",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "_lang-BINodpp-.js",
       "_action-permissions-CcDBZks1.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
@@ -789,19 +789,19 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue": {
-    "file": "assets/ns-pos-registers-button-BGzSIg-V.js",
+    "file": "assets/ns-pos-registers-button-BBdcx-5P.js",
     "name": "ns-pos-registers-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-registers-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/pos-init.ts",
-      "_ns-pos-cash-registers-options-popup-BAqe2OLr.js",
+      "_ns-pos-cash-registers-options-popup-Cy1jtRs9.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-9_JMcypB.js",
       "_preload-helper-PPVm8Dsz.js",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-p9UoVhfA.js",
       "_currency-D3_TCvZd.js",
       "_vue.esm-bundler-CR_f4-AG.js",
@@ -827,20 +827,20 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue": {
-    "file": "assets/ns-pos-shift-button-CJavA2_T.js",
+    "file": "assets/ns-pos-shift-button-D5cgG79z.js",
     "name": "ns-pos-shift-button",
     "src": "resources/ts/pages/dashboard/pos/header-buttons/ns-pos-shift-button.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/pos-init.ts",
-      "_ns-pos-cash-registers-options-popup-BAqe2OLr.js",
+      "_ns-pos-cash-registers-options-popup-Cy1jtRs9.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
       "_currency-D3_TCvZd.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-9_JMcypB.js",
       "_preload-helper-PPVm8Dsz.js",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "_ns-reorder-popup.vue_vue_type_style_index_0_scoped_2f7fa47e_lang-p9UoVhfA.js",
       "_vue.esm-bundler-CR_f4-AG.js",
       "_runtime-dom.esm-bundler-Cy0JkbXB.js",
@@ -849,7 +849,7 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos-cart.vue": {
-    "file": "assets/ns-pos-cart-9Yvbgpm0.js",
+    "file": "assets/ns-pos-cart-CUmxM5ag.js",
     "name": "ns-pos-cart",
     "src": "resources/ts/pages/dashboard/pos/ns-pos-cart.vue",
     "isDynamicEntry": true,
@@ -858,7 +858,7 @@
       "_currency-D3_TCvZd.js",
       "_lang-BINodpp-.js",
       "_ns-pos-grid-wireless-barcode-CrgWCz9L.js",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-9_JMcypB.js",
       "_action-permissions-CcDBZks1.js",
@@ -894,14 +894,14 @@
     ]
   },
   "resources/ts/pages/dashboard/pos/ns-pos.vue": {
-    "file": "assets/ns-pos-Qs3A2OM2.js",
+    "file": "assets/ns-pos-BDzmrPUw.js",
     "name": "ns-pos",
     "src": "resources/ts/pages/dashboard/pos/ns-pos.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/ts/pages/dashboard/pos/ns-pos-cart.vue",
       "resources/ts/pages/dashboard/pos/ns-pos-grid.vue",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "__plugin-vue_export-helper-DlAUqK2U.js",
       "_runtime-core.esm-bundler-9_JMcypB.js",
       "resources/ts/bootstrap.ts",
@@ -1349,13 +1349,13 @@
     ]
   },
   "resources/ts/pos-init.ts": {
-    "file": "assets/pos-init-w3UqcM5V.js",
+    "file": "assets/pos-init-oXtD0DkC.js",
     "name": "pos-init",
     "src": "resources/ts/pos-init.ts",
     "isEntry": true,
     "imports": [
       "_preload-helper-PPVm8Dsz.js",
-      "_pos-layout-state-QfJpZHCy.js",
+      "_pos-layout-state-CCNpf56n.js",
       "_product-unit-BMwF1ywf.js",
       "resources/ts/bootstrap.ts",
       "_lang-BINodpp-.js",
@@ -1378,7 +1378,7 @@
     ]
   },
   "resources/ts/pos.ts": {
-    "file": "assets/pos-DM4F2DTp.js",
+    "file": "assets/pos-CR8XZt-G.js",
     "name": "pos",
     "src": "resources/ts/pos.ts",
     "isEntry": true,
