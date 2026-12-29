@@ -24,18 +24,6 @@
                 <div class="text-2xl"><ns-pos-amount :value="totalOut" compact /></div>
             </div>
         </div>
-        <div id="current-account-balances" v-if="currentAccountBalances.length > 0" class="border-b border-box-edge px-3 py-2 elevation-surface">
-            <div class="text-sm font-bold mb-2 flex items-center gap-1.5">
-                <i class="las la-wallet"></i>
-                <span>{{ isReadOnly ? __( 'Final Account Balances' ) : __( 'Current Account Balances' ) }}</span>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div v-for="account of currentAccountBalances" :key="account.id" class="rounded-lg border border-pos-button-edge px-3 py-2 flex justify-between items-center gap-2">
-                    <span class="font-semibold">{{ account.name }}</span>
-                    <span class="font-bold"><ns-pos-amount :value="account.balance" compact /></span>
-                </div>
-            </div>
-        </div>
         <div id="history-details" class="flex flex-col overflow-y-auto h-72">
             <div v-for="history of historyRows" :key="history.id"
                 :id="'history-row-' + history.action"
@@ -205,7 +193,6 @@ export default {
             settingsSubscription: null,
             cashRegisterReport: {},
             accountSummary: [],
-            currentAccountBalances: [],
             handovers: [],
             expandedHandoverId: null,
         }
@@ -305,8 +292,6 @@ export default {
                         this.cashRegisterReport      =   cashRegisterReport || {};
                         this.accountSummary          =   Array.isArray( this.cashRegisterReport.account_summary )
                             ? this.cashRegisterReport.account_summary : [];
-                        this.currentAccountBalances  =   Array.isArray( this.cashRegisterReport.current_account_balances )
-                            ? this.cashRegisterReport.current_account_balances : [];
                         this.totalIn        =   this.cashRegisterReport.total_in !== undefined
                             ? Number( this.cashRegisterReport.total_in )
                             : this.historyRows

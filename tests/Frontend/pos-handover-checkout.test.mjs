@@ -720,7 +720,7 @@ test( 'closing register prefills account balances and submits per-account counte
 
 test( 'register history popup shows per-account balances, summaries, labelled totals and handover metadata', () => {
     const historySource = readSource( '../../resources/ts/popups/ns-pos-cash-registers-history-popup.vue' );
-    assert.match( historySource, /id="current-account-balances"/ );
+    assert.doesNotMatch( historySource, /id="current-account-balances"/ );
     assert.match( historySource, /id="account-summary"/ );
     assert.match( historySource, /id="history-details"/ );
     assert.match( historySource, /id="session-metrics"/ );
@@ -838,7 +838,6 @@ test( 'register history popup shows per-account balances, summaries, labelled to
     assert.equal( instance.salesAmount, 7.5 );
     assert.equal( instance.sessionOrderCount, 1 );
     assert.equal( instance.totalOnHand, 796.5 );
-    assert.equal( instance.currentAccountBalances.length, 3 );
     assert.equal( instance.isReadOnly, false );
     assert.equal( instance.historyRows.length, 3 );
     assert.equal( instance.historyRows[ 2 ].account_name, '现金' );
