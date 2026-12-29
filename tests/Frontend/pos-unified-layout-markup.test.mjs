@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import test from 'node:test';
 
 const read = ( path ) => readFileSync( new URL( '../../' + path, import.meta.url ), 'utf8' );
@@ -143,13 +144,17 @@ test( 'summary amounts use local nsPosAmount with trailing zeros stripped and bo
     assert.notEqual( end, -1 );
     const body = cart.slice( start + 'nsPosAmount( value ) {'.length, end ).trim().replace( /\n        \},?$/, '' );
     const ns = { currency: { ns_currency_decimal_separator: '.' } };
-    const nsPosAmount = new Function( 'value', 'nsCurrency', 'ns', body );
     const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
-    assert.equal( nsPosAmount( 12, format, ns ), 'CNY12' );
-    assert.equal( nsPosAmount( 12.5, format, ns ), 'CNY12.5' );
-    assert.equal( nsPosAmount( 12.50, format, ns ), 'CNY12.5' );
-    assert.equal( nsPosAmount( 12.55, format, ns ), 'CNY12.55' );
-    assert.equal( nsPosAmount( 1000, format, ns ), 'CNY1,000' );
+    const runNsPosAmount = ( value ) => {
+        const context = { nsCurrency: format, ns, value, result: undefined };
+        vm.runInNewContext( 'result = (function( value ) {' + body + '})( value );', context );
+        return context.result;
+    };
+    assert.equal( runNsPosAmount( 12 ), 'CNY12' );
+    assert.equal( runNsPosAmount( 12.5 ), 'CNY12.5' );
+    assert.equal( runNsPosAmount( 12.50 ), 'CNY12.5' );
+    assert.equal( runNsPosAmount( 12.55 ), 'CNY12.55' );
+    assert.equal( runNsPosAmount( 1000 ), 'CNY1,000' );
     assert.doesNotMatch( cart, /nsCurrency\s*=\s*\( value/ );
     assert.match( cart, /import \{ nsCurrency \} from '~\/filters\/currency'/ );
 } );
@@ -199,13 +204,17 @@ test( 'POS currency uses a responsive gap component without touching global nsCu
     const ns = { currency: { ns_currency_decimal_separator: '.' } };
     const format = ( value ) => `CNY${ value.toLocaleString( 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 } ) }`;
     assert.match( component, /raw:\s*\{\s*default:\s*null,\s*\}/ );
-    const formatted = new Function( 'value', 'raw', 'nsCurrency', 'ns', `return (function() { ${formattedBody} }).call({ value, raw });` );
-    assert.equal( formatted( 10, null, format, ns ), 'CNY10' );
-    assert.equal( formatted( 10.5, null, format, ns ), 'CNY10.5' );
-    assert.equal( formatted( 10.50, null, format, ns ), 'CNY10.5' );
-    assert.equal( formatted( 10.56, null, format, ns ), 'CNY10.56' );
-    assert.equal( formatted( 12, '12.', format, ns ), 'CNY12.' );
-    assert.equal( formatted( 12.5, '12.5', format, ns ), 'CNY12.5' );
+    const runFormatted = ( value, raw ) => {
+        const context = { nsCurrency: format, ns, value, raw, result: undefined };
+        vm.runInNewContext( 'result = (function() {' + formattedBody + '}).call({ value, raw });', context );
+        return context.result;
+    };
+    assert.equal( runFormatted( 10, null ), 'CNY10' );
+    assert.equal( runFormatted( 10.5, null ), 'CNY10.5' );
+    assert.equal( runFormatted( 10.50, null ), 'CNY10.5' );
+    assert.equal( runFormatted( 10.56, null ), 'CNY10.56' );
+    assert.equal( runFormatted( 12, '12.' ), 'CNY12.' );
+    assert.equal( runFormatted( 12.5, '12.5' ), 'CNY12.5' );
 
     for ( const path of [
         'resources/ts/pages/dashboard/pos/ns-pos-cart.vue',

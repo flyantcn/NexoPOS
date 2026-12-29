@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 
 const source = readFileSync( new URL( '../../resources/ts/components/ns-search-select.vue', import.meta.url ), 'utf8' );
 
@@ -18,7 +19,7 @@ function extractMethod( startMarker, endMarker, params = '' ) {
 
     const body = source.slice( start + startMarker.length, end );
 
-    return new Function( `return function( ${ params } ) {${ body }\n};` )();
+    return vm.runInThisContext( `(function( ${ params } ) {${ body }\n})` );
 }
 
 const treeGroups = extractMethod(

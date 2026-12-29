@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 
 const source = readFileSync(
     new URL( '../../resources/ts/pages/dashboard/pos/ns-pos-product-entry-toolbar.vue', import.meta.url ),
@@ -51,10 +52,10 @@ function makeContext( { popupOpen = false, submitted = [] } = {} ) {
         submitted,
 
         isEditableTarget( target ) {
-            return new Function( 'target', isEditableTargetBody )( target );
+            return vm.runInThisContext( `(function( target ) {${ isEditableTargetBody }})` )( target );
         },
         resetScanBuffer() {
-            new Function( resetScanBufferBody ).call( this );
+            vm.runInThisContext( `(function() {${ resetScanBufferBody }})` ).call( this );
         },
         submitSearch( code ) {
             this.submitted.push( code );
@@ -65,9 +66,8 @@ function makeContext( { popupOpen = false, submitted = [] } = {} ) {
     };
 
     ctx.onGlobalKeydown = function ( event ) {
-        const handler = new Function( 'event', 'Date', 'document', 'clearTimeout', 'setTimeout',
-            onGlobalKeydownBody
-                .replace( /Date\.now\(\)/g, 'Date.now()' )
+        const handler = vm.runInThisContext(
+            `(function( event, Date, document, clearTimeout, setTimeout ) {${ onGlobalKeydownBody.replace( /Date\.now\(\)/g, 'Date.now()' ) }})`
         );
         return handler.call(
             this,
