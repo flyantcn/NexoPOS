@@ -152,8 +152,7 @@
                                 </div>
                             </div>
                             <div id="history-order-summary" v-if="isHistoryTab" class="border p-2 mb-2 elevation-surface">
-                                <strong class="text-fontcolor text-sm">{{ __( 'Summary' ) }}</strong>
-                                <table class="w-full text-xs mt-1">
+                                <table class="w-full text-xs">
                                     <thead>
                                         <tr class="border-b text-font">
                                             <th class="text-left p-1">{{ __( 'Product Types' ) }}</th>

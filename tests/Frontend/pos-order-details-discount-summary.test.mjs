@@ -97,7 +97,8 @@ function createInstance( options, extra = {} ) {
 test( 'history detail renders cashier, localized payment/change methods and refund records', () => {
     assert.match( popupSource, /id="pending-order-info"/ );
     assert.match( popupSource, /selectedOrder\.user\?\.username\s*\|\|\s*this\.selectedOrder\.author_username/ );
-    assert.match( popupSource, /id="history-order-summary" v-if="isHistoryTab"/ );
+    assert.match( popupSource, /id="history-order-summary" v-if="isHistoryTab"[^>]*>\s*<table/ );
+    assert.doesNotMatch( popupSource, /\{\{ __\( 'Summary' \) \}\}/ );
     assert.match( popupSource, /<th class="text-left p-1">\{\{ __\( 'Product Types' \) \}\}<\/th>/ );
     assert.match( popupSource, /<th class="text-right p-1">\{\{ __\( 'Piece Count' \) \}\}<\/th>/ );
     assert.match( popupSource, /<th class="text-right p-1">\{\{ __\( 'Total' \) \}\}<\/th>/ );
