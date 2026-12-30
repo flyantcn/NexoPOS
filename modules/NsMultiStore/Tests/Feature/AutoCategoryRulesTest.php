@@ -2,14 +2,23 @@
 
 namespace Modules\NsMultiStore\Tests\Feature;
 
+use App\Exceptions\NotEnoughPermissionException;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\TaxGroup;
 use App\Models\Unit;
 use App\Models\UnitGroup;
+use App\Models\User;
+use App\Models\UserAttribute;
+use App\Models\UserRoleRelation;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreOption;
@@ -27,6 +36,10 @@ class AutoCategoryRulesTest extends TestCase
     protected array $createdCategoryIds = [];
 
     protected array $createdProductIds = [];
+
+    protected array $createdRoleIds = [];
+
+    protected array $createdUserIds = [];
 
     protected function setUp(): void
     {
@@ -62,6 +75,22 @@ class AutoCategoryRulesTest extends TestCase
         ProductCategory::withoutGlobalScopes()->whereIn( 'id', $this->createdCategoryIds )->delete();
         $this->createdProductIds = [];
         $this->createdCategoryIds = [];
+
+        if ( ! empty( $this->createdUserIds ) ) {
+            UserRoleRelation::whereIn( 'user_id', $this->createdUserIds )->delete();
+            UserAttribute::whereIn( 'user_id', $this->createdUserIds )->delete();
+            User::whereIn( 'id', $this->createdUserIds )->delete();
+            foreach ( $this->createdUserIds as $userId ) {
+                Cache::forget( 'ns-all-permissions-' . $userId );
+            }
+            $this->createdUserIds = [];
+        }
+
+        if ( ! empty( $this->createdRoleIds ) ) {
+            RolePermission::whereIn( 'role_id', $this->createdRoleIds )->delete();
+            Role::whereIn( 'id', $this->createdRoleIds )->delete();
+            $this->createdRoleIds = [];
+        }
 
         // Leave no store or user-store binding that could leak into POS tests.
         $this->cleanMultiStoreData();
@@ -112,6 +141,37 @@ class AutoCategoryRulesTest extends TestCase
         $this->createdProductIds[] = $product->id;
 
         return $product;
+    }
+
+    /**
+     * Create a user bound to $store with a role having exactly $permissions.
+     */
+    protected function makeEmployeeWithPermissions( Store $store, array $permissions ): User
+    {
+        foreach ( $permissions as $namespace ) {
+            Permission::firstOrCreate(
+                [ 'namespace' => $namespace ],
+                [ 'name' => $namespace, 'description' => $namespace ]
+            );
+        }
+
+        ns()->registerGatePermissions();
+
+        $suffix = Str::lower( Str::random( 12 ) );
+        $role = Role::create( [
+            'namespace' => 'nexopos.test.auto-rules.' . $suffix,
+            'name' => 'Auto Rules Test Role ' . $suffix,
+            'description' => 'Temporary role for permission regression tests.',
+        ] );
+        $role->addPermissions( $permissions );
+
+        $this->createdRoleIds[] = $role->id;
+
+        $user = $this->createEmployee( [ $store ], $role->namespace );
+        $this->createdUserIds[] = $user->id;
+        Cache::forget( 'ns-all-permissions-' . $user->id );
+
+        return $user;
     }
 
     public function test_rule_is_persisted_at_store_level_and_whitelisted(): void
@@ -363,5 +423,149 @@ class AutoCategoryRulesTest extends TestCase
             ->assertStatus( 200 )
             ->assertJsonPath( 'status', 'success' )
             ->assertJsonPath( 'data.success', 1 );
+    }
+
+    public function test_write_endpoints_return_403_when_permissions_are_missing(): void
+    {
+        $store = $this->makeStore();
+        $source = $this->makeCategory( $store->id, 'Source' );
+        $target = $this->makeCategory( $store->id, 'Target' );
+        $this->makeProduct( 'store', $store->id, $source->id );
+
+        $payload = [
+            'mode' => 'include',
+            'category_ids' => [ $source->id ],
+            'include_children' => true,
+            'target_category_id' => $target->id,
+        ];
+
+        $scenarios = [
+            [ 'nexopos.update.categories' ],
+            [ 'nexopos.read.categories' ],
+        ];
+
+        foreach ( $scenarios as $permissions ) {
+            $user = $this->makeEmployeeWithPermissions( $store, $permissions );
+            $this->actingAs( $user );
+            $this->bindStore( $store );
+
+            $this->withoutExceptionHandling();
+            try {
+                $this->assertThrows(
+                    fn () => $this->postJson( '/api/products/category-auto-rules/preview', $payload ),
+                    NotEnoughPermissionException::class
+                );
+            } finally {
+                $this->withExceptionHandling();
+            }
+
+            $this->postJson( '/api/products/category-auto-rules/preview', $payload )
+                ->assertStatus( 403 );
+            $this->postJson( '/api/products/category-auto-rules/execute', $payload )
+                ->assertStatus( 403 );
+            $this->putJson( '/api/products/category-auto-rules', $payload )
+                ->assertStatus( 403 );
+        }
+    }
+
+    public function test_execute_crosses_multiple_chunks_and_is_idempotent(): void
+    {
+        $store = $this->makeStore();
+        $source = $this->makeCategory( $store->id, 'Batch Source' );
+        $target = $this->makeCategory( $store->id, 'Batch Target' );
+        $pAlready = $this->makeProduct( 'store', $store->id, $target->id );
+
+        $template = Product::factory()->raw( [
+            'scope' => 'store',
+            'store_id' => $store->id,
+            'category_id' => $source->id,
+            'status' => 'available',
+        ] );
+        $now = now();
+        $rows = [];
+        for ( $i = 0; $i < 620; $i++ ) {
+            $row = $template;
+            $row[ 'name' ] = 'Batch Product ' . $i;
+            $row[ 'barcode' ] = 'BATCH-' . $store->id . '-' . $i;
+            $row[ 'created_at' ] = $now;
+            $row[ 'updated_at' ] = $now;
+            $rows[] = $row;
+        }
+
+        $maxIdBefore = (int) Product::withoutGlobalScopes()->max( 'id' );
+        DB::table( 'nexopos_products' )->insert( $rows );
+
+        $batchIds = Product::withoutGlobalScopes()
+            ->where( 'category_id', $source->id )
+            ->where( 'store_id', $store->id )
+            ->where( 'scope', 'store' )
+            ->where( 'id', '>', $maxIdBefore )
+            ->orderBy( 'id' )
+            ->pluck( 'id' )
+            ->map( fn ( $id ) => (int) $id )
+            ->all();
+        $this->createdProductIds = array_merge( $this->createdProductIds, $batchIds );
+        $this->assertCount( 620, $batchIds );
+
+        $this->bindStore( $store );
+        $admin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->createdUserIds[] = $admin->id;
+        $this->actingAs( $admin );
+
+        $rule = [
+            'mode' => 'include',
+            'category_ids' => [ $source->id ],
+            'include_children' => true,
+            'target_category_id' => $target->id,
+        ];
+
+        $service = app( AutoCategoryRulesService::class );
+        $this->assertSame( 620, $service->preview( $rule )[ 'total' ] );
+
+        $chunkCursors = [];
+        $capturing = true;
+        DB::listen( function ( $query ) use ( &$chunkCursors, &$capturing ): void {
+            if ( ! $capturing ) {
+                return;
+            }
+            if ( str_contains( $query->sql, 'nexopos_products' )
+                && str_contains( $query->sql, 'limit 500' )
+                && str_contains( $query->sql, '"id" > ?' ) ) {
+                $chunkCursors[] = $query->bindings;
+            }
+        } );
+
+        $logs = [];
+        Log::listen( function ( $entry ) use ( &$logs ): void {
+            if ( $entry->message === 'category_auto_rules_execute' ) {
+                $logs[] = $entry->context;
+            }
+        } );
+
+        $result = $service->execute( $rule, $admin->id );
+        $capturing = false;
+
+        $this->assertSame( 620, $result[ 'success' ] );
+        $this->assertSame( 0, $result[ 'failed' ] );
+        $this->assertSame( 620, $result[ 'total' ] );
+        $this->assertCount( 3, $chunkCursors );
+        $this->assertSame( 0, (int) end( $chunkCursors[ 0 ] ) );
+        $this->assertSame( max( array_slice( $batchIds, 0, 500 ) ), (int) end( $chunkCursors[ 1 ] ) );
+        $this->assertSame( max( $batchIds ), (int) end( $chunkCursors[ 2 ] ) );
+        $this->assertCount( 1, $logs );
+        $this->assertSame( 2, $logs[ 0 ][ 'updated_chunks' ] );
+
+        $this->assertSame( 0, Product::withoutGlobalScopes()
+            ->whereIn( 'id', $batchIds )
+            ->where( 'category_id', '!=', $target->id )
+            ->count() );
+        $this->assertSame( $target->id, (int) Product::withoutGlobalScopes()->find( $pAlready->id )->category_id );
+        $this->assertSame( 0, (int) ProductCategory::find( $source->id )->total_items );
+        $this->assertSame( 621, (int) ProductCategory::find( $target->id )->total_items );
+
+        $again = $service->execute( $rule, $admin->id );
+        $this->assertSame( 0, $again[ 'success' ] );
+        $this->assertSame( 0, $again[ 'failed' ] );
+        $this->assertSame( 0, $again[ 'total' ] );
     }
 }
