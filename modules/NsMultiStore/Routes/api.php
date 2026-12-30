@@ -65,6 +65,8 @@ Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCach
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
         Route::post( 'products/category-auto-rules/execute', [ AutoCategoryRulesController::class, 'execute' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
+        Route::get( 'products/category-auto-rules/progress/{token}', [ AutoCategoryRulesController::class, 'progress' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
         Route::get( 'products/category-auto-rules/suggestion-config', [ AutoCategoryRulesController::class, 'getSuggestionConfig' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.read.categories' ) );
         Route::post( 'products/category-auto-rules/gap-categories', [ AutoCategoryRulesController::class, 'createGapCategories' ] )

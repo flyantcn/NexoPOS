@@ -8,8 +8,10 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Services\ProductCategoryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -30,6 +32,8 @@ class AutoCategoryRulesService
     const TARGET_SUGGESTED = 'suggested';
 
     const CHUNK_SIZE = 500;
+
+    const PROGRESS_TTL_SECONDS = 3600;
 
     public function __construct(
         protected StoreOptionService $storeOptions,
@@ -296,15 +300,96 @@ class AutoCategoryRulesService
     }
 
     /**
-     * Execute the reclassification using chunked direct updates.
+     * Cache key holding progress for a queued reclassification token.
      */
-    public function execute( array $rule, int $operatorId ): array
+    public static function progressCacheKey( string $token ): string
+    {
+        return 'category-auto-rules-progress:' . $token;
+    }
+
+    /**
+     * Validate the rule and snapshot its total so the controller can dispatch
+     * a queued job and return a progress token immediately.
+     */
+    public function prepareExecution( array $rule, int $operatorId ): array
     {
         $rule = $this->normalizeRule( $rule );
         $this->validateRule( $rule );
 
         if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_SUGGESTED ) {
-            return $this->executeSuggested( $rule, $operatorId );
+            $total = count( $this->suggestionRows( $rule ) );
+        } else {
+            $total = $this->affectedProductsQuery( $rule )->count();
+        }
+
+        $token = Str::random( 24 );
+
+        Cache::put( self::progressCacheKey( $token ), [
+            'token' => $token,
+            'status' => 'queued',
+            'total' => $total,
+            'processed' => 0,
+            'success' => 0,
+            'failed' => 0,
+            'updated_chunks' => 0,
+            'started_at' => null,
+            'updated_at' => now()->toIso8601String(),
+        ], now()->addSeconds( self::PROGRESS_TTL_SECONDS ) );
+
+        return [
+            'token' => $token,
+            'total' => $total,
+            'rule' => $rule,
+            'store_id' => $this->currentStoreId(),
+            'operator_id' => $operatorId,
+        ];
+    }
+
+    /**
+     * Return the progress state for a token, or null when it does not exist.
+     */
+    public function getProgress( string $token ): ?array
+    {
+        $state = Cache::get( self::progressCacheKey( $token ) );
+
+        return is_array( $state ) ? $state : null;
+    }
+
+    /**
+     * Merge the latest chunk counters into the progress cache.
+     */
+    public function updateProgress( string $token, string $status, int $processed, int $success, int $failed, int $updatedChunks, array $extra = [] ): void
+    {
+        $key = self::progressCacheKey( $token );
+        $state = Cache::get( $key );
+        $payload = is_array( $state ) ? $state : [ 'token' => $token ];
+
+        Cache::put( $key, array_merge( $payload, [
+            'status' => $status,
+            'processed' => $processed,
+            'success' => $success,
+            'failed' => $failed,
+            'updated_chunks' => $updatedChunks,
+            'started_at' => $payload[ 'started_at' ] ?? ( $status === 'running' ? now()->toIso8601String() : null ),
+            'updated_at' => now()->toIso8601String(),
+        ], $extra ), now()->addSeconds( self::PROGRESS_TTL_SECONDS ) );
+    }
+
+    /**
+     * Execute the reclassification using chunked direct updates.
+     * When a progress token is supplied, each chunk updates the progress cache.
+     */
+    public function execute( array $rule, int $operatorId, ?string $progressToken = null ): array
+    {
+        $rule = $this->normalizeRule( $rule );
+        $this->validateRule( $rule );
+
+        if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_SUGGESTED ) {
+            return $this->executeSuggested( $rule, $operatorId, $progressToken );
+        }
+
+        if ( $progressToken !== null ) {
+            $this->updateProgress( $progressToken, 'running', 0, 0, 0, 0 );
         }
 
         $storeId = $this->currentStoreId();
@@ -317,6 +402,8 @@ class AutoCategoryRulesService
         $success = 0;
         $failed = 0;
         $updatedChunks = 0;
+        $processed = 0;
+        $chunkError = null;
 
         $lastId = 0;
 
@@ -343,14 +430,27 @@ class AutoCategoryRulesService
 
                 $success += count( $ids );
                 $updatedChunks++;
+                $processed += count( $ids );
+
+                if ( $progressToken !== null ) {
+                    $this->updateProgress( $progressToken, 'running', $processed, $success, $failed, $updatedChunks );
+                }
             } catch ( \Throwable $exception ) {
                 $failed += count( $ids );
+                $processed += count( $ids );
+                $chunkError = $exception->getMessage();
 
                 Log::error( 'category_auto_rules_execute_chunk_failed', [
                     'store_id' => $this->currentStoreId(),
                     'product_ids' => $ids,
                     'error' => $exception->getMessage(),
                 ] );
+
+                if ( $progressToken !== null ) {
+                    $this->updateProgress( $progressToken, 'failed', $processed, $success, $failed, $updatedChunks, [
+                        'error' => $exception->getMessage(),
+                    ] );
+                }
 
                 // Stop further chunks; previously committed chunks remain (partial success, idempotent retry).
                 break;
@@ -379,6 +479,27 @@ class AutoCategoryRulesService
             'updated_chunks' => $updatedChunks,
             'affected_categories' => $affectedCategories,
         ] );
+
+        if ( $progressToken !== null ) {
+            $extra = [
+                'affected_categories' => $affectedCategories,
+                'target_mode' => self::TARGET_MANUAL,
+            ];
+
+            if ( $chunkError !== null ) {
+                $extra[ 'error' ] = $chunkError;
+            }
+
+            $this->updateProgress(
+                $progressToken,
+                $chunkError !== null ? 'failed' : 'completed',
+                $processed,
+                $success,
+                $failed,
+                $updatedChunks,
+                $extra
+            );
+        }
 
         return [
             'success' => $success,
@@ -495,8 +616,12 @@ class AutoCategoryRulesService
     /**
      * Suggested-mode execution: apply snapshot/suggestions in 500-row chunks, skip unmatched.
      */
-    protected function executeSuggested( array $rule, int $operatorId ): array
+    protected function executeSuggested( array $rule, int $operatorId, ?string $progressToken = null ): array
     {
+        if ( $progressToken !== null ) {
+            $this->updateProgress( $progressToken, 'running', 0, 0, 0, 0 );
+        }
+
         $storeId = $this->currentStoreId();
         $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
         $rows = $this->suggestionRows( $rule );
@@ -506,6 +631,8 @@ class AutoCategoryRulesService
         $success = 0;
         $failed = 0;
         $updatedChunks = 0;
+        $processed = 0;
+        $chunkError = null;
         $newCategoryIds = [];
 
         foreach ( array_chunk( $rows, self::CHUNK_SIZE ) as $chunk ) {
@@ -525,7 +652,13 @@ class AutoCategoryRulesService
                 $updates[ $targetId ][] = (int) $row[ 'id' ];
             }
 
+            $processed += count( $chunk );
+
             if ( $updates === [] ) {
+                if ( $progressToken !== null ) {
+                    $this->updateProgress( $progressToken, 'running', $processed, $success, $failed, $updatedChunks );
+                }
+
                 continue;
             }
 
@@ -545,14 +678,25 @@ class AutoCategoryRulesService
                 }
 
                 $updatedChunks++;
+
+                if ( $progressToken !== null ) {
+                    $this->updateProgress( $progressToken, 'running', $processed, $success, $failed, $updatedChunks );
+                }
             } catch ( \Throwable $exception ) {
                 $failed += array_sum( array_map( 'count', $updates ) );
+                $chunkError = $exception->getMessage();
 
                 Log::error( 'category_auto_rules_execute_chunk_failed', [
                     'store_id' => $storeId,
                     'product_ids' => array_merge( ...array_values( $updates ) ),
                     'error' => $exception->getMessage(),
                 ] );
+
+                if ( $progressToken !== null ) {
+                    $this->updateProgress( $progressToken, 'failed', $processed, $success, $failed, $updatedChunks, [
+                        'error' => $exception->getMessage(),
+                    ] );
+                }
 
                 // Previously committed chunks remain, so retrying the same snapshot is idempotent.
                 break;
@@ -584,6 +728,28 @@ class AutoCategoryRulesService
             'updated_chunks' => $updatedChunks,
             'affected_categories' => $affectedCategories,
         ] );
+
+        if ( $progressToken !== null ) {
+            $extra = [
+                'affected_categories' => $affectedCategories,
+                'target_mode' => self::TARGET_SUGGESTED,
+                'unmatched' => $stats[ 'unmatched' ],
+            ];
+
+            if ( $chunkError !== null ) {
+                $extra[ 'error' ] = $chunkError;
+            }
+
+            $this->updateProgress(
+                $progressToken,
+                $chunkError !== null ? 'failed' : 'completed',
+                $processed,
+                $success,
+                $failed,
+                $updatedChunks,
+                $extra
+            );
+        }
 
         return [
             'success' => $success,

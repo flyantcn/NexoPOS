@@ -6,6 +6,7 @@ use App\Exceptions\NotAllowedException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use Modules\NsMultiStore\Jobs\ExecuteAutoCategoryRulesJob;
 use Modules\NsMultiStore\Services\AutoCategoryRulesService;
 
 class AutoCategoryRulesController extends Controller
@@ -78,14 +79,21 @@ class AutoCategoryRulesController extends Controller
     }
 
     /**
-     * Execute the reclassification for the current store.
+     * Queue the reclassification for the current store and return a progress token.
      */
     public function execute( Request $request ): array
     {
         ns()->restrict( [ 'nexopos.update.categories', 'nexopos.update.products' ] );
 
         try {
-            $result = $this->rulesService->execute( $request->all(), (int) auth()->id() );
+            $prepared = $this->rulesService->prepareExecution( $request->all(), (int) auth()->id() );
+
+            ExecuteAutoCategoryRulesJob::dispatch(
+                $prepared[ 'rule' ],
+                $prepared[ 'operator_id' ],
+                $prepared[ 'store_id' ],
+                $prepared[ 'token' ]
+            );
         } catch ( InvalidArgumentException|NotAllowedException $exception ) {
             return [
                 'status' => 'error',
@@ -95,8 +103,30 @@ class AutoCategoryRulesController extends Controller
 
         return [
             'status' => 'success',
-            'message' => __( 'Products have been reclassified.' ),
-            'data' => $result,
+            'message' => __( 'The reclassification has been queued.' ),
+            'data' => [
+                'token' => $prepared[ 'token' ],
+                'total' => $prepared[ 'total' ],
+            ],
+        ];
+    }
+
+    /**
+     * Return the progress state of a queued reclassification.
+     */
+    public function progress( string $token ): array
+    {
+        ns()->restrict( [ 'nexopos.update.categories', 'nexopos.update.products' ] );
+
+        $state = $this->rulesService->getProgress( $token );
+
+        if ( $state === null ) {
+            abort( 404 );
+        }
+
+        return [
+            'status' => 'success',
+            'data' => $state,
         ];
     }
 

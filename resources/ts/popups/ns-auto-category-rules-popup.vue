@@ -16,6 +16,28 @@
                 </div>
             </div>
 
+            <div id="rules-error" v-if="error" class="mb-3 p-2 rounded border border-error-secondary text-error-secondary">
+                {{ error }}
+            </div>
+
+            <div id="rules-progress" v-if="progress !== null" class="mb-3 p-2 rounded border border-box-edge bg-input">
+                <div class="flex items-center justify-between text-xs mb-1">
+                    <span class="font-semibold">{{ progressStageLabel() }}</span>
+                    <span>{{ progress.processed || 0 }} / {{ progress.total || 0 }} ({{ progressPercentage() }}%)</span>
+                </div>
+                <div class="h-2 w-full overflow-hidden rounded bg-input-background">
+                    <div id="rules-progress-bar" class="h-full transition-all" :class="progress.status === 'failed' ? 'bg-red-600' : ( progress.status === 'completed' ? 'bg-green-600' : 'bg-blue-600' )" :style="{ width: progressPercentage() + '%' }"></div>
+                </div>
+                <div id="rules-progress-text" class="mt-1 text-xs">
+                    {{ __( 'Success' ) }}: {{ progress.success || 0 }} &nbsp; {{ __( 'Failed' ) }}: {{ progress.failed || 0 }}
+                    <span v-if="isSuggested && progress.unmatched !== undefined"> &nbsp; {{ __( 'Unmatched' ) }}: {{ progress.unmatched }}</span>
+                </div>
+                <div v-if="progressError" id="rules-progress-error" class="mt-1 text-xs text-error-secondary">
+                    {{ progressError }}
+                    <ns-button @click="startProgressPolling()">{{ __( 'Retry' ) }}</ns-button>
+                </div>
+            </div>
+
             <div v-if="isSuggested" class="mb-3 p-2 border border-box-edge rounded bg-input-button">
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                     <label class="font-semibold">{{ __( 'Target Scope' ) }}</label>
@@ -76,10 +98,6 @@
                         </label>
                     </div>
                 </div>
-            </div>
-
-            <div id="rules-error" v-if="error" class="mb-3 p-2 rounded border border-error-secondary text-error-secondary">
-                {{ error }}
             </div>
 
             <div id="rules-preview" v-if="preview !== null" class="mb-3">
@@ -208,6 +226,11 @@ export default {
             preview: null,
             result: null,
             error: null,
+            progressToken: null,
+            progress: null,
+            progressError: null,
+            progressTimer: null,
+            progressAttempts: 0,
             isLoading: true,
             isPreviewing: false,
             isExecuting: false,
@@ -342,6 +365,7 @@ export default {
         __,
         popupCloser,
         close() {
+            this.stopProgressPolling();
             this.popup.close();
         },
         resetPreview() {
@@ -446,10 +470,12 @@ export default {
 
                         this.isLoading = false;
                         this.loadSuggestionConfig();
+                        this.resumeProgress();
                     },
                     error: error => {
                         this.isLoading = false;
                         nsSnackBar.error( error?.message || __( 'Unable to load categories.' ) );
+                        this.resumeProgress();
                     }
                 } );
         },
@@ -680,36 +706,199 @@ export default {
             }
 
             this.error = null;
+            this.progressError = null;
             this.isExecuting = true;
 
             nsHttpClient.post( this.rulesUrl + '/execute', this.rulePayload() )
                 .subscribe( {
                     next: response => {
-                        this.isExecuting = false;
-
                         if ( response?.status === 'error' ) {
+                            this.isExecuting = false;
                             this.error = response.message;
                             return;
                         }
 
-                        this.result = response?.data || null;
-                        nsSnackBar.success( response?.message || __( 'Products have been reclassified.' ) );
+                        const data = response?.data || {};
+                        this.progressToken = data.token || null;
+                        this.progress = {
+                            status: 'queued',
+                            token: this.progressToken,
+                            total: Number( data.total ) || 0,
+                            processed: 0,
+                            success: 0,
+                            failed: 0,
+                        };
 
-                        if ( typeof this.popup.params.onRefresh === 'function' ) {
-                            this.popup.params.onRefresh();
+                        if ( this.progressToken ) {
+                            this.rememberProgressToken( this.progressToken );
+                            this.scrollToProgress();
+                            this.startProgressPolling();
+                        } else {
+                            this.isExecuting = false;
+                            this.error = __( 'Reclassification failed.' );
                         }
-
-                        if ( this.isSuggested ) {
-                            this.loadSuggestionConfig();
-                        }
-
-                        this.doPreview( 1 );
                     },
                     error: error => {
                         this.isExecuting = false;
                         this.error = error?.message || __( 'Unable to execute reclassification.' );
                     }
                 } );
+        },
+        progressStorageKey() {
+            return 'ns_auto_category_rules_progress_token';
+        },
+        rememberProgressToken( token ) {
+            try {
+                if ( typeof window !== 'undefined' && window.localStorage ) {
+                    window.localStorage.setItem( this.progressStorageKey(), token );
+                }
+            } catch ( error ) {}
+        },
+        forgotProgressToken() {
+            try {
+                if ( typeof window !== 'undefined' && window.localStorage ) {
+                    window.localStorage.removeItem( this.progressStorageKey() );
+                }
+            } catch ( error ) {}
+        },
+        storedProgressToken() {
+            try {
+                if ( typeof window !== 'undefined' && window.localStorage ) {
+                    return window.localStorage.getItem( this.progressStorageKey() );
+                }
+            } catch ( error ) {}
+
+            return null;
+        },
+        resumeProgress() {
+            const token = this.storedProgressToken();
+
+            if ( ! token || this.progressToken ) {
+                return;
+            }
+
+            this.progressToken = token;
+            this.isExecuting = true;
+            this.scrollToProgress();
+            this.startProgressPolling();
+        },
+        scrollToProgress() {
+            const scroll = () => {
+                const element = typeof document !== 'undefined' ? document.querySelector( '#rules-progress' ) : null;
+
+                if ( element && typeof element.scrollIntoView === 'function' ) {
+                    element.scrollIntoView( { block: 'nearest' } );
+                }
+            };
+
+            if ( this.$nextTick ) {
+                this.$nextTick( scroll );
+            } else {
+                scroll();
+            }
+        },
+        startProgressPolling() {
+            this.stopProgressPolling();
+            this.progressError = null;
+            this.progressAttempts = 0;
+            this.progressTimer = setInterval( () => this.pollProgress(), 700 );
+            this.pollProgress();
+        },
+        stopProgressPolling() {
+            if ( this.progressTimer ) {
+                clearInterval( this.progressTimer );
+                this.progressTimer = null;
+            }
+        },
+        pollProgress() {
+            if ( ! this.progressToken ) {
+                return;
+            }
+
+            nsHttpClient.get( this.rulesUrl + '/progress/' + encodeURIComponent( this.progressToken ) )
+                .subscribe( {
+                    next: response => {
+                        if ( response?.status === 'error' ) {
+                            this.handleProgressNetworkError();
+                            return;
+                        }
+
+                        const state = response?.data || null;
+
+                        if ( ! state ) {
+                            this.handleProgressNetworkError();
+                            return;
+                        }
+
+                        this.progress = state;
+                        this.progressError = null;
+                        this.progressAttempts = 0;
+
+                        if ( state.status === 'completed' ) {
+                            this.finishProgress( state );
+                        } else if ( state.status === 'failed' ) {
+                            this.failProgress( state );
+                        }
+                    },
+                    error: () => this.handleProgressNetworkError(),
+                } );
+        },
+        handleProgressNetworkError() {
+            this.progressAttempts = ( this.progressAttempts || 0 ) + 1;
+
+            if ( this.progressAttempts >= 10 ) {
+                this.stopProgressPolling();
+                this.isExecuting = false;
+                this.progressError = __( 'Unable to check reclassification progress. Please retry later.' );
+            }
+        },
+        finishProgress( state ) {
+            this.stopProgressPolling();
+            this.isExecuting = false;
+            this.forgotProgressToken();
+            this.result = {
+                success: state.success,
+                failed: state.failed,
+                total: state.total,
+                unmatched: state.unmatched,
+            };
+            nsSnackBar.success( __( 'Products have been reclassified.' ) );
+
+            if ( typeof this.popup.params.onRefresh === 'function' ) {
+                this.popup.params.onRefresh();
+            }
+
+            if ( this.isSuggested ) {
+                this.loadSuggestionConfig();
+            }
+
+            this.doPreview( 1 );
+        },
+        failProgress( state ) {
+            this.stopProgressPolling();
+            this.isExecuting = false;
+            this.forgotProgressToken();
+            this.error = state.error || __( 'Reclassification failed.' );
+        },
+        progressPercentage() {
+            const total = Number( this.progress && this.progress.total ) || 0;
+            const processed = Number( this.progress && this.progress.processed ) || 0;
+
+            if ( total <= 0 ) {
+                return this.progress && this.progress.status === 'completed' ? 100 : 0;
+            }
+
+            return Math.min( 100, Math.max( 0, Math.round( processed * 100 / total ) ) );
+        },
+        progressStageLabel() {
+            const labels = {
+                queued: __( 'Queued' ),
+                running: __( 'Reclassifying' ),
+                completed: __( 'Completed' ),
+                failed: __( 'Failed' ),
+            };
+
+            return labels[ this.progress && this.progress.status ] || __( 'Reclassification progress' );
         },
     }
 }

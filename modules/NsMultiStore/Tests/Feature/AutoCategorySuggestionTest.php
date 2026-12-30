@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Modules\NsMultiStore\Jobs\ExecuteAutoCategoryRulesJob;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreOption;
 use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
@@ -399,9 +401,19 @@ class AutoCategorySuggestionTest extends TestCase
             ->assertJsonPath( 'status', 'success' );
         $this->getJson( '/api/products/category-auto-rules' )
             ->assertJsonPath( 'data', $legacyRule );
-        $this->postJson( '/api/products/category-auto-rules/execute', $legacyRule )
+        Queue::fake();
+
+        $response = $this->postJson( '/api/products/category-auto-rules/execute', $legacyRule )
             ->assertStatus( 200 )
-            ->assertJsonPath( 'data.success', 1 );
+            ->assertJsonStructure( [ 'data' => [ 'token', 'total' ] ] );
+        $token = $response->json( 'data.token' );
+
+        Queue::assertPushed( ExecuteAutoCategoryRulesJob::class, function ( ExecuteAutoCategoryRulesJob $job ) use ( $token ): bool {
+            $job->handle( app( AutoCategoryRulesService::class ) );
+
+            return $job->token === $token;
+        } );
+
         $this->assertSame( $target->id, (int) Product::withoutGlobalScopes()->find( $pManual->id )->category_id );
 
         $this->makeProduct( 'store', $store->id, $source->id, '悠哈软糖50g' );

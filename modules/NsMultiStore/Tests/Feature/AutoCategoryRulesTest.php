@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Modules\NsMultiStore\Jobs\ExecuteAutoCategoryRulesJob;
 use Modules\NsMultiStore\Models\Store;
 use Modules\NsMultiStore\Models\StoreOption;
 use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
@@ -419,9 +421,25 @@ class AutoCategoryRulesTest extends TestCase
             ->assertStatus( 200 )
             ->assertJsonPath( 'data.target_category_id', $target->id );
 
-        $this->postJson( '/api/products/category-auto-rules/execute', $payload )
+        Queue::fake();
+
+        $response = $this->postJson( '/api/products/category-auto-rules/execute', $payload )
             ->assertStatus( 200 )
             ->assertJsonPath( 'status', 'success' )
+            ->assertJsonStructure( [ 'data' => [ 'token', 'total' ] ] )
+            ->assertJsonPath( 'data.total', 1 );
+
+        $token = $response->json( 'data.token' );
+
+        Queue::assertPushed( ExecuteAutoCategoryRulesJob::class, function ( ExecuteAutoCategoryRulesJob $job ) use ( $token ): bool {
+            $job->handle( app( AutoCategoryRulesService::class ) );
+
+            return $job->token === $token;
+        } );
+
+        $this->getJson( '/api/products/category-auto-rules/progress/' . $token )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'data.status', 'completed' )
             ->assertJsonPath( 'data.success', 1 );
     }
 
