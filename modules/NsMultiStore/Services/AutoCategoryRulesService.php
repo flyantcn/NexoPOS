@@ -25,11 +25,16 @@ class AutoCategoryRulesService
 
     const MODE_EXCLUDE = 'exclude';
 
+    const TARGET_MANUAL = 'manual';
+
+    const TARGET_SUGGESTED = 'suggested';
+
     const CHUNK_SIZE = 500;
 
     public function __construct(
         protected StoreOptionService $storeOptions,
-        protected ProductCategoryService $categoryService
+        protected ProductCategoryService $categoryService,
+        protected CategorySuggestionService $suggestions
     ) {}
 
     /**
@@ -87,7 +92,7 @@ class AutoCategoryRulesService
 
         $targetId = (int) ( $input[ 'target_category_id' ] ?? 0 );
 
-        return [
+        $rule = [
             'mode' => $mode,
             'category_ids' => $categoryIds,
             'include_children' => array_key_exists( 'include_children', $input )
@@ -95,6 +100,60 @@ class AutoCategoryRulesService
                 : true,
             'target_category_id' => $targetId > 0 ? $targetId : null,
         ];
+
+        // Suggested-mode fields are only added when used, keeping legacy manual rules byte-identical.
+        if ( ( $input[ 'target_mode' ] ?? null ) === self::TARGET_SUGGESTED ) {
+            $rule[ 'target_mode' ] = self::TARGET_SUGGESTED;
+        }
+
+        if ( isset( $input[ 'target_scope' ] ) && in_array( $input[ 'target_scope' ], [ CategorySuggestionService::SCOPE_STANDARD, CategorySuggestionService::SCOPE_LEGACY ], true ) ) {
+            $rule[ 'target_scope' ] = $input[ 'target_scope' ];
+        }
+
+        if ( isset( $input[ 'keyword_overrides' ] ) && is_array( $input[ 'keyword_overrides' ] ) ) {
+            $overrides = [];
+
+            foreach ( $input[ 'keyword_overrides' ] as $categoryId => $keywords ) {
+                if ( ! is_array( $keywords ) ) {
+                    continue;
+                }
+
+                $clean = array_values( array_unique( array_filter(
+                    array_map( fn( $keyword ) => trim( (string) $keyword ), $keywords ),
+                    fn( $keyword ) => $keyword !== ''
+                ) ) );
+
+                if ( $clean !== [] ) {
+                    $overrides[ (int) $categoryId ] = $clean;
+                }
+            }
+
+            if ( $overrides !== [] ) {
+                $rule[ 'keyword_overrides' ] = $overrides;
+            }
+        }
+
+        if ( isset( $input[ 'suggestion_snapshot' ] ) && is_array( $input[ 'suggestion_snapshot' ] ) ) {
+            $snapshot = [];
+
+            foreach ( $input[ 'suggestion_snapshot' ] as $productId => $targetCategoryId ) {
+                $productId = (int) $productId;
+
+                if ( $productId <= 0 ) {
+                    continue;
+                }
+
+                $snapshot[ $productId ] = $targetCategoryId === null || $targetCategoryId === ''
+                    ? null
+                    : (int) $targetCategoryId;
+            }
+
+            if ( $snapshot !== [] ) {
+                $rule[ 'suggestion_snapshot' ] = $snapshot;
+            }
+        }
+
+        return $rule;
     }
 
     /**
@@ -103,6 +162,12 @@ class AutoCategoryRulesService
     public function validateRule( array $rule ): void
     {
         $storeId = $this->currentStoreId();
+
+        if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_SUGGESTED ) {
+            $this->validateSuggestedRule( $rule, $storeId );
+
+            return;
+        }
 
         if ( empty( $rule[ 'category_ids' ] ) ) {
             throw new InvalidArgumentException( __( 'Please select at least one source category.' ) );
@@ -139,12 +204,70 @@ class AutoCategoryRulesService
     }
 
     /**
+     * Validate a suggested-mode rule: source scope, optional fallback target and snapshot targets.
+     */
+    protected function validateSuggestedRule( array $rule, int $storeId ): void
+    {
+        if ( empty( $rule[ 'category_ids' ] ) ) {
+            throw new InvalidArgumentException( __( 'Please select at least one source category.' ) );
+        }
+
+        $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
+
+        if ( ! in_array( $scope, [ CategorySuggestionService::SCOPE_STANDARD, CategorySuggestionService::SCOPE_LEGACY ], true ) ) {
+            throw new InvalidArgumentException( __( 'Invalid target category scope.' ) );
+        }
+
+        $visibleIds = ProductCategory::visibleToCurrentStore()->pluck( 'id' )->map( fn( $id ) => (int) $id )->all();
+
+        foreach ( $rule[ 'category_ids' ] as $id ) {
+            if ( ! in_array( (int) $id, $visibleIds, true ) ) {
+                throw new NotAllowedException( __( 'One or more selected categories are not visible in this store.' ) );
+            }
+        }
+
+        $selectionIds = $this->resolveSelectionIds( $rule );
+
+        if ( ! empty( $rule[ 'target_category_id' ] ) ) {
+            $fallbackId = (int) $rule[ 'target_category_id' ];
+
+            if ( ! in_array( $fallbackId, $visibleIds, true ) ) {
+                throw new NotAllowedException( __( 'The target category is not visible in this store.' ) );
+            }
+
+            if ( in_array( $fallbackId, $selectionIds, true ) ) {
+                throw new InvalidArgumentException( __( 'The target category cannot be a source category or its descendant.' ) );
+            }
+        }
+
+        $targets = $this->suggestions->availableTargets( $scope, $storeId );
+
+        foreach ( $rule[ 'suggestion_snapshot' ] ?? [] as $targetId ) {
+            if ( $targetId !== null && ! isset( $targets[ (int) $targetId ] ) ) {
+                throw new NotAllowedException( __( 'The target category is not visible in this store.' ) );
+            }
+        }
+
+        Log::debug( 'category_auto_rules_validate', [
+            'store_id' => $storeId,
+            'mode' => $rule[ 'mode' ],
+            'target_mode' => self::TARGET_SUGGESTED,
+            'target_scope' => $scope,
+            'selection_ids' => $selectionIds,
+        ] );
+    }
+
+    /**
      * Preview affected products (read only).
      */
-    public function preview( array $rule, int $page = 1, int $perPage = 15 ): array
+    public function preview( array $rule, int $page = 1, int $perPage = 15, string $confidence = 'all' ): array
     {
         $rule = $this->normalizeRule( $rule );
         $this->validateRule( $rule );
+
+        if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_SUGGESTED ) {
+            return $this->previewSuggested( $rule, $page, $perPage, $confidence );
+        }
 
         $query = $this->affectedProductsQuery( $rule );
         $total = $query->count();
@@ -179,6 +302,10 @@ class AutoCategoryRulesService
     {
         $rule = $this->normalizeRule( $rule );
         $this->validateRule( $rule );
+
+        if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_SUGGESTED ) {
+            return $this->executeSuggested( $rule, $operatorId );
+        }
 
         $storeId = $this->currentStoreId();
         $targetId = (int) $rule[ 'target_category_id' ];
@@ -262,17 +389,226 @@ class AutoCategoryRulesService
     }
 
     /**
+     * Return suggestion configuration: targets, editable dictionary and gap categories.
+     */
+    public function suggestionConfig(): array
+    {
+        $storeId = $this->currentStoreId();
+        $rule = $this->getRule() ?? [];
+        $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
+        $gapCategories = [];
+
+        foreach ( CategorySuggestionService::GAP_DEFINITIONS as $key => $definition ) {
+            $existing = ProductCategory::where( 'store_id', $storeId )
+                ->where( 'parent_id', $definition[ 'parent_id' ] )
+                ->where( 'name', $definition[ 'name' ] )
+                ->first();
+
+            $gapCategories[ $key ] = $existing instanceof ProductCategory ? [
+                'id' => (int) $existing->id,
+                'name' => $existing->name,
+                'parent_id' => (int) $existing->parent_id,
+            ] : null;
+        }
+
+        return [
+            'scope' => $scope,
+            'targets' => array_values( $this->suggestions->availableTargets( $scope, $storeId ) ),
+            'dictionary' => $this->suggestions->dictionaryForDisplay( $rule, $storeId ),
+            'gap_definitions' => $this->suggestions->gapDefinitions(),
+            'gap_categories' => $gapCategories,
+            'confidence_levels' => [
+                CategorySuggestionService::CONFIDENCE_HIGH,
+                CategorySuggestionService::CONFIDENCE_MEDIUM,
+                CategorySuggestionService::CONFIDENCE_LOW,
+            ],
+        ];
+    }
+
+    /**
+     * Create store-private level-2 categories for the standard tree gaps.
+     */
+    public function createGapCategories(): array
+    {
+        return $this->suggestions->ensureGapCategories( $this->currentStoreId(), auth()->id() );
+    }
+
+    /**
+     * Build suggestion rows for every affected product (read only).
+     */
+    protected function suggestionRows( array $rule ): array
+    {
+        $storeId = $this->currentStoreId();
+        $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
+        $targets = $this->suggestions->availableTargets( $scope, $storeId );
+
+        $products = $this->affectedProductsQuery( $rule )
+            ->with( 'category' )
+            ->orderBy( 'id' )
+            ->get();
+
+        return $this->suggestions->suggestCollection( $products, $rule, $storeId, $targets );
+    }
+
+    /**
+     * Suggested-mode preview with pagination, confidence filter and unmatched list.
+     */
+    protected function previewSuggested( array $rule, int $page, int $perPage, string $confidence ): array
+    {
+        $storeId = $this->currentStoreId();
+        $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
+        $rows = $this->suggestionRows( $rule );
+        $stats = $this->suggestions->summarize( $rows );
+
+        $filtered = array_values( array_filter( $rows, function ( array $row ) use ( $confidence ): bool {
+            if ( $confidence === 'unmatched' ) {
+                return ! empty( $row[ 'unmatched' ] );
+            }
+
+            if ( in_array( $confidence, [ CategorySuggestionService::CONFIDENCE_HIGH, CategorySuggestionService::CONFIDENCE_MEDIUM, CategorySuggestionService::CONFIDENCE_LOW ], true ) ) {
+                return empty( $row[ 'unmatched' ] ) && ( $row[ 'confidence' ] ?? null ) === $confidence;
+            }
+
+            return true;
+        } ) );
+
+        $perPage = min( 100, max( 1, $perPage ) );
+        $page = max( 1, $page );
+        $items = array_slice( $filtered, ( $page - 1 ) * $perPage, $perPage );
+        $unmatched = array_values( array_filter( $rows, fn( array $row ) => ! empty( $row[ 'unmatched' ] ) && empty( $row[ 'skipped' ] ) ) );
+
+        return [
+            'rule' => $rule,
+            'total' => count( $filtered ),
+            'page' => $page,
+            'per_page' => $perPage,
+            'items' => $items,
+            'stats' => $stats,
+            'unmatched_total' => count( $unmatched ),
+            'unmatched_items' => array_slice( $unmatched, 0, 50 ),
+            'targets' => array_values( $this->suggestions->availableTargets( $scope, $storeId ) ),
+            'dictionary' => $this->suggestions->dictionaryForDisplay( $rule, $storeId ),
+            'confidence' => $confidence,
+        ];
+    }
+
+    /**
+     * Suggested-mode execution: apply snapshot/suggestions in 500-row chunks, skip unmatched.
+     */
+    protected function executeSuggested( array $rule, int $operatorId ): array
+    {
+        $storeId = $this->currentStoreId();
+        $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
+        $rows = $this->suggestionRows( $rule );
+        $stats = $this->suggestions->summarize( $rows );
+        $oldCategoryIds = array_values( array_unique( array_map( fn( array $row ) => (int) $row[ 'category_id' ], $rows ) ) );
+
+        $success = 0;
+        $failed = 0;
+        $updatedChunks = 0;
+        $newCategoryIds = [];
+
+        foreach ( array_chunk( $rows, self::CHUNK_SIZE ) as $chunk ) {
+            $updates = [];
+
+            foreach ( $chunk as $row ) {
+                if ( ! empty( $row[ 'unmatched' ] ) || empty( $row[ 'suggested_category_id' ] ) ) {
+                    continue;
+                }
+
+                $targetId = (int) $row[ 'suggested_category_id' ];
+
+                if ( (int) $row[ 'category_id' ] === $targetId ) {
+                    continue;
+                }
+
+                $updates[ $targetId ][] = (int) $row[ 'id' ];
+            }
+
+            if ( $updates === [] ) {
+                continue;
+            }
+
+            try {
+                DB::transaction( function () use ( $updates ): void {
+                    foreach ( $updates as $targetId => $ids ) {
+                        Product::withoutGlobalScopes()
+                            ->whereIn( 'id', $ids )
+                            ->where( 'category_id', '!=', $targetId )
+                            ->update( [ 'category_id' => $targetId ] );
+                    }
+                } );
+
+                foreach ( $updates as $targetId => $ids ) {
+                    $newCategoryIds[ (int) $targetId ] = true;
+                    $success += count( $ids );
+                }
+
+                $updatedChunks++;
+            } catch ( \Throwable $exception ) {
+                $failed += array_sum( array_map( 'count', $updates ) );
+
+                Log::error( 'category_auto_rules_execute_chunk_failed', [
+                    'store_id' => $storeId,
+                    'product_ids' => array_merge( ...array_values( $updates ) ),
+                    'error' => $exception->getMessage(),
+                ] );
+
+                // Previously committed chunks remain, so retrying the same snapshot is idempotent.
+                break;
+            }
+        }
+
+        $affectedCategories = array_values( array_unique( array_merge( $oldCategoryIds, array_keys( $newCategoryIds ) ) ) );
+
+        foreach ( $affectedCategories as $categoryId ) {
+            $category = ProductCategory::find( $categoryId );
+
+            if ( $category instanceof ProductCategory ) {
+                ComputeCategoryProductsJob::dispatch( $category );
+            }
+        }
+
+        Log::info( 'category_auto_rules_execute', [
+            'operator_id' => $operatorId,
+            'store_id' => $storeId,
+            'rule' => $rule,
+            'target_mode' => self::TARGET_SUGGESTED,
+            'target_scope' => $scope,
+            'total' => $stats[ 'total' ],
+            'success' => $success,
+            'failed' => $failed,
+            'unmatched' => $stats[ 'unmatched' ],
+            'confidence' => $stats[ 'confidence' ],
+            'suggested_summary' => $stats[ 'by_category' ],
+            'updated_chunks' => $updatedChunks,
+            'affected_categories' => $affectedCategories,
+        ] );
+
+        return [
+            'success' => $success,
+            'failed' => $failed,
+            'total' => $stats[ 'total' ],
+            'unmatched' => $stats[ 'unmatched' ],
+            'affected_categories' => $affectedCategories,
+            'target_mode' => self::TARGET_SUGGESTED,
+        ];
+    }
+
+    /**
      * Build the query selecting products that should be moved.
      */
     protected function affectedProductsQuery( array $rule ): Builder
     {
         $selectionIds = $this->resolveSelectionIds( $rule );
-        $targetId = (int) $rule[ 'target_category_id' ];
 
         $query = Product::withoutGlobalScopes()
             ->where( 'scope', 'store' )
-            ->where( 'store_id', $this->currentStoreId() )
-            ->where( 'category_id', '!=', $targetId );
+            ->where( 'store_id', $this->currentStoreId() );
+
+        if ( ( $rule[ 'target_mode' ] ?? self::TARGET_MANUAL ) === self::TARGET_MANUAL ) {
+            $query->where( 'category_id', '!=', (int) $rule[ 'target_category_id' ] );
+        }
 
         if ( $rule[ 'mode' ] === self::MODE_EXCLUDE ) {
             $query->whereNotIn( 'category_id', $selectionIds );

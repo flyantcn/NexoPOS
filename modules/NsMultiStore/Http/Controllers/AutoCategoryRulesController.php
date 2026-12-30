@@ -61,7 +61,8 @@ class AutoCategoryRulesController extends Controller
             $result = $this->rulesService->preview(
                 $request->all(),
                 (int) $request->input( 'page', 1 ),
-                (int) $request->input( 'per_page', 15 )
+                (int) $request->input( 'per_page', 15 ),
+                (string) $request->input( 'confidence', 'all' )
             );
         } catch ( InvalidArgumentException|NotAllowedException $exception ) {
             return [
@@ -97,5 +98,46 @@ class AutoCategoryRulesController extends Controller
             'message' => __( 'Products have been reclassified.' ),
             'data' => $result,
         ];
+    }
+
+    /**
+     * Return the suggestion dictionary, target scopes and gap categories.
+     */
+    public function getSuggestionConfig(): array
+    {
+        ns()->restrict( [ 'nexopos.read.categories' ] );
+
+        try {
+            return [
+                'status' => 'success',
+                'data' => $this->rulesService->suggestionConfig(),
+            ];
+        } catch ( NotAllowedException $exception ) {
+            return [
+                'status' => 'error',
+                'message' => $exception->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Create store-private level-2 categories for standard tree gaps.
+     */
+    public function createGapCategories(): array
+    {
+        ns()->restrict( [ 'nexopos.update.categories', 'nexopos.update.products' ] );
+
+        try {
+            return [
+                'status' => 'success',
+                'message' => __( 'Missing categories have been created.' ),
+                'data' => $this->rulesService->createGapCategories(),
+            ];
+        } catch ( NotAllowedException $exception ) {
+            return [
+                'status' => 'error',
+                'message' => $exception->getMessage(),
+            ];
+        }
     }
 }

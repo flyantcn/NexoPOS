@@ -9,6 +9,36 @@
 
         <div class="flex-auto overflow-y-auto p-3 text-sm text-fontcolor">
             <div class="mb-3">
+                <label class="block font-semibold mb-1">{{ __( 'Target Mode' ) }}</label>
+                <div id="rules-target-mode" class="flex border border-box-edge rounded overflow-hidden">
+                    <button @click="targetMode = 'manual'" :class="targetMode === 'manual' ? 'bg-tab-active brightness-75 font-bold' : 'bg-tab-inactive'" class="outline-hidden w-1/2 py-1.5">{{ __( 'Manual Target' ) }}</button>
+                    <button @click="targetMode = 'suggested'" :class="targetMode === 'suggested' ? 'bg-tab-active brightness-75 font-bold' : 'bg-tab-inactive'" class="outline-hidden w-1/2 py-1.5 border-l border-box-edge">{{ __( 'System Suggested' ) }}</button>
+                </div>
+            </div>
+
+            <div v-if="isSuggested" class="mb-3 p-2 border border-box-edge rounded bg-input-button">
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <label class="font-semibold">{{ __( 'Target Scope' ) }}</label>
+                    <select id="rules-target-scope" v-model="targetScope" class="px-2 py-1 rounded border border-box-edge bg-input text-fontcolor outline-hidden">
+                        <option value="standard">{{ __( 'Standard Two-Level Tree' ) }}</option>
+                        <option value="legacy">{{ __( 'Legacy Categories' ) }}</option>
+                    </select>
+                    <ns-button @click="createGapCategories()" :disabled="isLoading || isExecuting">{{ __( 'Fill Gap Categories' ) }}</ns-button>
+                    <ns-button @click="showDictionary = ! showDictionary">{{ __( 'Edit Keywords' ) }}</ns-button>
+                </div>
+                <div v-if="showDictionary" id="rules-dictionary" class="max-h-40 overflow-y-auto border border-box-edge rounded p-2 bg-input">
+                    <div v-for="entry of dictionaryEditsList" :key="'dict-' + entry.id" class="mb-2">
+                        <label class="block font-semibold text-xs mb-0.5">{{ entry.name }}</label>
+                        <textarea v-model="dictionaryEdits[ entry.id ]" rows="2" class="w-full px-2 py-1 text-xs rounded border border-box-edge bg-input-button text-fontcolor outline-hidden"></textarea>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <ns-button @click="saveKeywordOverrides()" :disabled="isLoading">{{ __( 'Save Keywords' ) }}</ns-button>
+                        <ns-button @click="resetKeywordOverrides()" :disabled="isLoading">{{ __( 'Reset Keywords' ) }}</ns-button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-3">
                 <label class="block font-semibold mb-1">{{ __( 'Mode' ) }}</label>
                 <div id="rules-mode" class="flex border border-box-edge rounded overflow-hidden">
                     <button @click="mode = 'include'" :class="mode === 'include' ? 'bg-tab-active brightness-75 font-bold' : 'bg-tab-inactive'" class="outline-hidden w-1/2 py-1.5">{{ __( 'Include' ) }}</button>
@@ -36,7 +66,7 @@
                 </div>
             </div>
 
-            <div class="mb-3">
+            <div v-if="! isSuggested" class="mb-3">
                 <label class="block font-semibold mb-1">{{ __( 'Target Category' ) }}</label>
                 <div id="target-category-tree" class="max-h-40 overflow-y-auto border border-box-edge rounded p-1">
                     <div v-for="category of orderedCategories" :key="'tgt-' + category.id" class="flex items-center py-0.5" :style="{ paddingLeft: category.level * 12 + 'px' }">
@@ -59,6 +89,22 @@
                         {{ preview.page }} / {{ Math.ceil( preview.total / preview.per_page ) }}
                     </span>
                 </div>
+                <div v-if="isSuggested && preview.stats" class="flex flex-wrap gap-3 text-xs mb-1">
+                    <span>{{ __( 'Coverage' ) }}: {{ preview.stats.coverage }}%</span>
+                    <span>{{ __( 'Unmatched' ) }}: {{ preview.stats.unmatched }}</span>
+                    <span>{{ __( 'High' ) }}: {{ preview.stats.confidence.high }} / {{ __( 'Medium' ) }}: {{ preview.stats.confidence.medium }} / {{ __( 'Low' ) }}: {{ preview.stats.confidence.low }}</span>
+                </div>
+                <div v-if="isSuggested" class="flex items-center gap-2 mb-1">
+                    <label class="text-xs">{{ __( 'Confidence' ) }}</label>
+                    <select id="rules-confidence-filter" v-model="confidenceFilter" class="px-2 py-1 text-xs rounded border border-box-edge bg-input text-fontcolor outline-hidden">
+                        <option value="all">{{ __( 'All' ) }}</option>
+                        <option value="high">{{ __( 'High' ) }}</option>
+                        <option value="medium">{{ __( 'Medium' ) }}</option>
+                        <option value="low">{{ __( 'Low' ) }}</option>
+                        <option value="unmatched">{{ __( 'Unmatched' ) }}</option>
+                    </select>
+                    <ns-button id="rules-confirm-suggestions" @click="confirmSuggestions()" :disabled="suggestionsConfirmed || isExecuting">{{ __( 'Confirm Suggestions' ) }}</ns-button>
+                </div>
                 <div v-if="preview.items.length === 0" class="p-2 border border-box-edge rounded text-center">
                     {{ __( 'No affected products.' ) }}
                 </div>
@@ -69,6 +115,9 @@
                                 <th class="p-1.5">{{ __( 'Product' ) }}</th>
                                 <th class="p-1.5">{{ __( 'Barcode' ) }}</th>
                                 <th class="p-1.5">{{ __( 'Current Category' ) }}</th>
+                                <th v-if="isSuggested" class="p-1.5">{{ __( 'Suggested Category' ) }}</th>
+                                <th v-if="isSuggested" class="p-1.5">{{ __( 'Match Keyword' ) }}</th>
+                                <th v-if="isSuggested" class="p-1.5">{{ __( 'Confidence' ) }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -76,6 +125,14 @@
                                 <td class="p-1.5">{{ item.name }}</td>
                                 <td class="p-1.5">{{ item.barcode }}</td>
                                 <td class="p-1.5">{{ item.category_name }}</td>
+                                <td v-if="isSuggested" class="p-1.5">
+                                    <select :id="'suggestion-' + item.id" :value="suggestionSnapshot[ item.id ] !== undefined ? suggestionSnapshot[ item.id ] : ( item.suggested_category_id || '' )" @change="updateSuggestion( item.id, $event.target.value )" class="max-w-32 px-1 py-0.5 text-xs rounded border border-box-edge bg-input text-fontcolor outline-hidden">
+                                        <option value="">{{ __( 'Unmatched' ) }}</option>
+                                        <option v-for="target of suggestedTargetOptions" :key="'opt-' + target.id" :value="target.id">{{ target.name }}</option>
+                                    </select>
+                                </td>
+                                <td v-if="isSuggested" class="p-1.5 text-xs">{{ item.matched_keyword || '—' }}</td>
+                                <td v-if="isSuggested" class="p-1.5 text-xs">{{ confidenceLabel( item.confidence ) }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -86,8 +143,29 @@
                 </div>
             </div>
 
+            <div v-if="isSuggested && preview !== null && preview.unmatched_items && preview.unmatched_items.length > 0" id="rules-unmatched" class="mb-3">
+                <div class="font-semibold mb-1">{{ __( 'Unmatched Products' ) }}: {{ preview.unmatched_total }}</div>
+                <div class="border border-box-edge rounded overflow-hidden max-h-32 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                        <tbody>
+                            <tr v-for="item of preview.unmatched_items" :key="'unmatched-' + item.id" class="border-t border-box-edge">
+                                <td class="p-1.5">{{ item.name }}</td>
+                                <td class="p-1.5">{{ item.category_name }}</td>
+                                <td class="p-1.5">
+                                    <select :id="'unmatched-' + item.id" :value="suggestionSnapshot[ item.id ] || ''" @change="updateSuggestion( item.id, $event.target.value )" class="max-w-32 px-1 py-0.5 rounded border border-box-edge bg-input text-fontcolor outline-hidden">
+                                        <option value="">{{ __( 'Unmatched' ) }}</option>
+                                        <option v-for="target of suggestedTargetOptions" :key="'uopt-' + target.id" :value="target.id">{{ target.name }}</option>
+                                    </select>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <div id="rules-result" v-if="result !== null" class="mb-3 p-2 rounded border border-info-secondary bg-input-button">
                 {{ __( 'Success' ) }}: {{ result.success }} &nbsp; {{ __( 'Failed' ) }}: {{ result.failed }}
+                <span v-if="isSuggested && result.unmatched !== undefined"> &nbsp; {{ __( 'Unmatched' ) }}: {{ result.unmatched }}</span>
             </div>
         </div>
 
@@ -117,6 +195,15 @@ export default {
             sourceIds: [],
             includeChildren: true,
             targetId: null,
+            targetMode: 'manual',
+            targetScope: 'standard',
+            suggestionConfig: null,
+            keywordOverrides: {},
+            suggestionSnapshot: {},
+            dictionaryEdits: {},
+            showDictionary: false,
+            confidenceFilter: 'all',
+            suggestionsConfirmed: false,
             search: '',
             preview: null,
             result: null,
@@ -186,10 +273,35 @@ export default {
             const category = this.orderedCategories.find( item => item.id === Number( this.targetId ) );
             return category ? category.name : '';
         },
+        isSuggested() {
+            return this.targetMode === 'suggested';
+        },
+        suggestedTargetOptions() {
+            return ( this.preview && this.preview.targets ) || ( this.suggestionConfig && this.suggestionConfig.targets ) || [];
+        },
+        dictionaryEditsList() {
+            const dictionary = ( this.suggestionConfig && this.suggestionConfig.dictionary ) || [];
+
+            return dictionary.map( entry => ( {
+                id: entry.id,
+                name: entry.name,
+                keywords: this.dictionaryEdits[ entry.id ] !== undefined
+                    ? this.dictionaryEdits[ entry.id ]
+                    : ( entry.keywords || [] ).join( ', ' ),
+            } ) );
+        },
         canPreview() {
+            if ( this.isSuggested ) {
+                return this.sourceIds.length > 0 && ! this.isLoading;
+            }
+
             return this.sourceIds.length > 0 && this.targetId !== null && ! this.isLoading;
         },
         canExecute() {
+            if ( this.isSuggested ) {
+                return this.preview !== null && this.preview.total > 0 && this.suggestionsConfirmed && ! this.isExecuting;
+            }
+
             return this.preview !== null && this.preview.total > 0 && ! this.isExecuting;
         },
     },
@@ -204,6 +316,21 @@ export default {
             this.resetPreview();
         },
         targetId() {
+            this.resetPreview();
+        },
+        targetMode( value ) {
+            if ( value === 'suggested' ) {
+                if ( ! this.sourceIds.length ) {
+                    this.sourceIds = [ 2 ];
+                }
+                this.loadSuggestionConfig();
+            }
+            this.resetPreview();
+        },
+        targetScope() {
+            this.resetPreview();
+        },
+        confidenceFilter() {
             this.resetPreview();
         },
     },
@@ -221,6 +348,7 @@ export default {
             this.preview = null;
             this.result = null;
             this.error = null;
+            this.suggestionsConfirmed = false;
         },
         selectedCategoryIds( forceChildren = false ) {
             const selected = this.sourceIds.map( id => Number( id ) );
@@ -264,6 +392,10 @@ export default {
                 return __( 'Please select at least one source category.' );
             }
 
+            if ( this.isSuggested ) {
+                return null;
+            }
+
             if ( this.targetId === null ) {
                 return __( 'Please select a target category.' );
             }
@@ -302,9 +434,18 @@ export default {
                             this.targetId = rule.target_category_id !== null && rule.target_category_id !== undefined
                                 ? Number( rule.target_category_id )
                                 : null;
+                            this.targetMode = rule.target_mode === 'suggested' ? 'suggested' : 'manual';
+                            this.targetScope = rule.target_scope === 'legacy' ? 'legacy' : 'standard';
+                            this.keywordOverrides = rule.keyword_overrides || {};
+                            this.suggestionSnapshot = rule.suggestion_snapshot || {};
+
+                            if ( this.isSuggested && ! this.sourceIds.length ) {
+                                this.sourceIds = [ 2 ];
+                            }
                         }
 
                         this.isLoading = false;
+                        this.loadSuggestionConfig();
                     },
                     error: error => {
                         this.isLoading = false;
@@ -312,13 +453,137 @@ export default {
                     }
                 } );
         },
+        loadSuggestionConfig() {
+            if ( ! this.isSuggested ) {
+                return;
+            }
+
+            nsHttpClient.get( this.rulesUrl + '/suggestion-config' )
+                .subscribe( {
+                    next: response => {
+                        if ( response?.status === 'error' ) {
+                            return;
+                        }
+
+                        this.suggestionConfig = response?.data || null;
+                        this.dictionaryEdits = {};
+                    },
+                    error: () => {}
+                } );
+        },
+        createGapCategories() {
+            nsHttpClient.post( this.rulesUrl + '/gap-categories', {} )
+                .subscribe( {
+                    next: response => {
+                        if ( response?.status === 'error' ) {
+                            this.error = response.message;
+                            return;
+                        }
+
+                        nsSnackBar.success( response?.message || __( 'Missing categories have been created.' ) );
+                        this.load();
+                    },
+                    error: error => {
+                        this.error = error?.message || __( 'Unable to create gap categories.' );
+                    }
+                } );
+        },
+        saveKeywordOverrides() {
+            const overrides = {};
+
+            Object.entries( this.dictionaryEdits || {} ).forEach( ( [ categoryId, value ] ) => {
+                const keywords = String( value || '' )
+                    .split( /[,，\n]/ )
+                    .map( keyword => keyword.trim() )
+                    .filter( keyword => keyword !== '' );
+
+                if ( keywords.length > 0 ) {
+                    overrides[ categoryId ] = keywords;
+                }
+            } );
+
+            this.keywordOverrides = overrides;
+            this.showDictionary = false;
+            this.suggestionsConfirmed = false;
+            this.resetPreview();
+            nsSnackBar.success( __( 'Keyword dictionary has been saved.' ) );
+        },
+        resetKeywordOverrides() {
+            this.keywordOverrides = {};
+            this.dictionaryEdits = {};
+            this.showDictionary = false;
+            this.suggestionsConfirmed = false;
+            this.resetPreview();
+            this.loadSuggestionConfig();
+            nsSnackBar.success( __( 'Keyword dictionary has been reset.' ) );
+        },
+        confidenceLabel( confidence ) {
+            if ( confidence === 'high' ) {
+                return __( 'High' );
+            }
+            if ( confidence === 'medium' ) {
+                return __( 'Medium' );
+            }
+            if ( confidence === 'low' ) {
+                return __( 'Low' );
+            }
+
+            return __( 'Unmatched' );
+        },
+        updateSuggestion( productId, value ) {
+            const id = Number( productId );
+            const targetId = value === '' || value === null ? null : Number( value );
+
+            this.suggestionSnapshot = { ...this.suggestionSnapshot, [ id ]: targetId };
+            this.suggestionsConfirmed = false;
+
+            if ( this.preview ) {
+                const target = this.suggestedTargetOptions.find( item => Number( item.id ) === targetId );
+
+                this.preview.items = ( this.preview.items || [] ).map( item => {
+                    if ( Number( item.id ) !== id ) {
+                        return item;
+                    }
+                    return {
+                        ...item,
+                        suggested_category_id: targetId,
+                        suggested_category_name: target ? target.name : null,
+                        matched_keyword: target ? __( 'Manual' ) : null,
+                        confidence: target ? 'high' : null,
+                        unmatched: ! target,
+                        manual_override: true,
+                    };
+                } );
+
+                this.preview.unmatched_items = ( this.preview.unmatched_items || [] ).filter( item => Number( item.id ) !== id );
+            }
+        },
+        confirmSuggestions() {
+            this.suggestionsConfirmed = true;
+            nsSnackBar.success( __( 'Suggestions confirmed.' ) );
+        },
         rulePayload() {
-            return {
+            const payload = {
                 mode: this.mode,
                 category_ids: this.sourceIds.map( id => Number( id ) ),
                 include_children: this.includeChildren,
                 target_category_id: this.targetId === null ? null : Number( this.targetId ),
             };
+
+            if ( this.isSuggested ) {
+                payload.target_mode = 'suggested';
+                payload.target_scope = this.targetScope;
+
+                if ( Object.keys( this.keywordOverrides || {} ).length > 0 ) {
+                    payload.keyword_overrides = this.keywordOverrides;
+                }
+
+                if ( Object.keys( this.suggestionSnapshot || {} ).length > 0 ) {
+                    payload.suggestion_snapshot = this.suggestionSnapshot;
+                }
+            }
+
+            return payload;
         },
         saveRule() {
             const validationError = this.validateLocal();
@@ -355,12 +620,14 @@ export default {
             }
 
             this.error = null;
+            this.suggestionsConfirmed = false;
             this.isPreviewing = true;
 
             nsHttpClient.post( this.rulesUrl + '/preview', {
                 ...this.rulePayload(),
                 page,
                 per_page: 15,
+                ...( this.isSuggested ? { confidence: this.confidenceFilter } : {} ),
             } ).subscribe( {
                 next: response => {
                     this.isPreviewing = false;
@@ -372,6 +639,7 @@ export default {
                     }
 
                     this.preview = response?.data || null;
+                    this.suggestionsConfirmed = false;
                 },
                 error: error => {
                     this.isPreviewing = false;
@@ -384,9 +652,12 @@ export default {
                 return;
             }
 
-            const message = __( 'This will move {count} products to "{category}". Continue?' )
-                .replace( '{count}', this.preview.total )
-                .replace( '{category}', this.targetName );
+            const message = this.isSuggested
+                ? __( 'This will move {count} products by suggested categories. Continue?' )
+                    .replace( '{count}', this.preview.total )
+                : __( 'This will move {count} products to "{category}". Continue?' )
+                    .replace( '{count}', this.preview.total )
+                    .replace( '{category}', this.targetName );
 
             Popup.show( nsConfirmPopup, {
                 title: __( 'Reclassification Confirmation' ),
@@ -426,6 +697,10 @@ export default {
 
                         if ( typeof this.popup.params.onRefresh === 'function' ) {
                             this.popup.params.onRefresh();
+                        }
+
+                        if ( this.isSuggested ) {
+                            this.loadSuggestionConfig();
                         }
 
                         this.doPreview( 1 );
