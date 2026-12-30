@@ -4,6 +4,7 @@ use App\Http\Middleware\ClearRequestCacheMiddleware;
 use App\Http\Middleware\NsRestrictMiddleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Modules\NsMultiStore\Http\Controllers\AutoCategoryRulesController;
 use Modules\NsMultiStore\Http\Controllers\CategoryTemplateController;
 use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\ProductIsolationController;
@@ -55,4 +56,13 @@ Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCach
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.category-templates' ) );
         Route::post( 'products/category-templates/apply', [ CategoryTemplateController::class, 'apply' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.import.category-templates' ) );
+
+        Route::get( 'products/category-auto-rules', [ AutoCategoryRulesController::class, 'getRule' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.read.categories' ) );
+        Route::put( 'products/category-auto-rules', [ AutoCategoryRulesController::class, 'saveRule' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
+        Route::post( 'products/category-auto-rules/preview', [ AutoCategoryRulesController::class, 'preview' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
+        Route::post( 'products/category-auto-rules/execute', [ AutoCategoryRulesController::class, 'execute' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
     } );

@@ -155,7 +155,20 @@ class NsMultiStoreServiceProvider extends ServiceProvider
                 $config[ 'categoryTemplatesApplyUrl' ] = ns()->url( '/api/products/category-templates/apply' );
             }
 
+            $config[ 'autoCategoryRulesUrl' ] = ns()->url( '/api/products/category-auto-rules' );
+
             return $config;
+        }, 10 );
+
+        /**
+         * The categories CRUD gets a button for rule-based automatic reclassification.
+         */
+        Hook::addFilter( ProductCategoryCrud::class . '@getHeaderButtons', function ( array $buttons ): array {
+            if ( ns()->allowedTo( 'nexopos.update.categories' ) && ns()->allowedTo( 'nexopos.update.products' ) ) {
+                $buttons[] = 'nsAutoCategoryRulesButton';
+            }
+
+            return $buttons;
         }, 10 );
 
         /**

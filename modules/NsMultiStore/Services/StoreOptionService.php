@@ -22,6 +22,8 @@ class StoreOptionService
 
     const KEY_ALLOW_NEGATIVE_STOCK = 'ns_pos_allow_negative_stock';
 
+    const KEY_AUTO_CATEGORY_RULES = 'ns_auto_category_rules';
+
     /**
      * Only these keys may be stored per store. This is the single source of
      * truth for both the service write guard and the settings page fields.
@@ -32,6 +34,7 @@ class StoreOptionService
         self::KEY_HIDE_EMPTY_CATEGORIES,
         self::KEY_HIDE_EXHAUSTED_PRODUCTS,
         self::KEY_ALLOW_NEGATIVE_STOCK,
+        self::KEY_AUTO_CATEGORY_RULES,
     ];
 
     /**
