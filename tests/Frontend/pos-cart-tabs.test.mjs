@@ -128,6 +128,7 @@ test( 'active tab count and total update live on product add, edit and delete', 
 
     host.products.next( [ makeLine( 101, 1 ), makeLine( 202, 3 ) ] );
     host.order.next( { ...host.order.getValue(), total: 25 } );
+    assert.equal( manager.tabKinds( tab ), 2 );
     assert.equal( manager.tabItemCount( tab ), 4 );
     assert.equal( manager.tabTotal( tab ), 25 );
 
@@ -327,7 +328,9 @@ test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses 
     assert.match( tabs, /id="pos-cart-tabs"/ );
     assert.match( cart, /<div id="cart-toolbox"[\s\S]*?<\/div>\s*<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs>/ );
     assert.match( tabs, /w-14 h-full flex flex-col items-center gap-1\.5/ );
-    assert.match( tabs, /pos-cart-tab-count/ );
+    assert.match( tabs, /pos-cart-tab-count[\s\S]*?\{\{ tabKinds\( tab \) \}\}-\{\{ tabItemCount\( tab \) \}\}/ );
+    assert.match( tabs, /pos-cart-tab-amount[\s\S]*?\{\{ formatAmount\( tabTotal\( tab \) \) \}\}/ );
+    assert.match( tabs, /return `\$\{ grouped \}\$\{ cleanFraction \? decimal \+ cleanFraction : '' \}元`;/ );
     assert.match( tabs, /writing-mode: vertical-rl/ );
     assert.match( tabs, /nsHotPress\s*\.create\( `ns_pos_cart_tab_\$\{ index \}` \)/ );
     assert.match( tabs, /\.whenNotVisible\( \[ '\.is-popup' \] \)/ );

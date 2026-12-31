@@ -13,7 +13,7 @@
                 v-if="editingId !== tab.id"
                 @click.stop="startRename( tab )"
                 class="pos-cart-tab-label font-semibold tracking-wide"
-                :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
+                :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tab.name }}</span>
             <input
                 v-else
                 v-model="editName"
@@ -22,14 +22,18 @@
                 @keyup.esc.prevent="cancelRename()"
                 @blur="saveRename( tab.id )"
                 class="w-full min-w-0 px-1 text-[11px] text-center rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
-            <span class="pos-cart-tab-count px-1.5 py-0.5 rounded-full bg-primary/10 text-[10px] font-semibold leading-none">{{ tabItemCount( tab ) }}</span>
-            <ns-pos-amount :value="tabTotal( tab )" compact />
+            <span
+                class="pos-cart-tab-count px-1.5 py-0.5 rounded-full bg-primary/10 text-[10px] font-semibold leading-none"
+                :title="__( 'Items' )">{{ tabKinds( tab ) }}-{{ tabItemCount( tab ) }}</span>
+            <span
+                class="pos-cart-tab-amount text-[10px] font-semibold whitespace-nowrap"
+                :title="__( 'Total' )">{{ formatAmount( tabTotal( tab ) ) }}</span>
             <button
                 type="button"
                 @click.stop="closeTab( tab.id )"
                 :disabled="state.tabs.length <= 1"
                 :title="__( 'Close Cart Tab' )"
-                class="shrink-0 w-5 h-5 flex items-center justify-center rounded hover:bg-error-primary/10 hover:text-error-secondary disabled:opacity-25">
+                class="shrink-0 w-4 h-4 flex items-center justify-center rounded opacity-50 hover:opacity-100 hover:bg-error-primary/10 hover:text-error-secondary disabled:opacity-20">
                 <i class="las la-times"></i>
             </button>
         </div>
@@ -61,19 +65,15 @@
     white-space: nowrap;
 }
 
-.pos-cart-tab-item :deep(.ns-pos-amount) {
-    flex-direction: column;
-    gap: 0;
-    font-size: 10px;
-    line-height: 1.2;
-    text-align: center;
+.pos-cart-tab-amount {
+    color: var(--success-primary, inherit);
 }
 </style>
 
 <script lang="ts">
 import { __ } from '~/libraries/lang';
 
-declare const POS, nsHotPress;
+declare const POS, nsHotPress, ns;
 
 export default {
     name: 'ns-pos-cart-tabs',
@@ -119,11 +119,22 @@ export default {
         tabDisplayName( tab ) {
             return POS.cartTabs.tabDisplayName( tab );
         },
+        tabKinds( tab ) {
+            return POS.cartTabs.tabKinds( tab );
+        },
         tabItemCount( tab ) {
             return POS.cartTabs.tabItemCount( tab );
         },
         tabTotal( tab ) {
             return POS.cartTabs.tabTotal( tab );
+        },
+        formatAmount( value ) {
+            const amount = Number( value ) || 0;
+            const decimal = ( typeof ns !== 'undefined' ? ns.currency?.ns_currency_decimal_separator : '.' ) || '.';
+            const [ integer, fraction ] = amount.toFixed( 2 ).split( '.' );
+            const cleanFraction = fraction.replace( /0+$/, '' );
+            const grouped = integer.replace( /\B(?=(\d{3})+(?!\d))/g, ',' );
+            return `${ grouped }${ cleanFraction ? decimal + cleanFraction : '' }元`;
         },
     },
     mounted() {

@@ -370,6 +370,10 @@ export class PosCartTabs {
         this.state.next( { tabs: [ first ], activeTabId: first.id } );
     }
 
+    tabKinds( tab: PosCartTab ): number {
+        return ( tab.snapshot.products || [] ).length;
+    }
+
     tabItemCount( tab: PosCartTab ): number {
         return ( tab.snapshot.products || [] ).reduce( ( sum, line ) => sum + ( Number( line.quantity ) || 0 ), 0 );
     }
