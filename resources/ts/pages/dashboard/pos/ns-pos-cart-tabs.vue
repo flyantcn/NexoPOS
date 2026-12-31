@@ -1,37 +1,41 @@
 <template>
     <div
         id="pos-cart-tabs"
-        class="w-full h-9 flex items-center gap-1 px-1 border-b border-box-edge shrink-0 overflow-x-auto">
+        class="w-20 h-full flex flex-col items-center gap-1 px-1 py-1 border-r border-box-edge shrink-0 overflow-y-auto overflow-x-hidden">
         <div
             v-for="( tab, index ) of state.tabs"
             :key="tab.id"
             :id="'pos-cart-tab-' + ( index + 1 )"
             @click="selectTab( tab.id )"
             :class="tab.id === state.activeTabId ? 'bg-input-button border-primary' : 'bg-input border-box-edge'"
-            class="flex items-center gap-1 px-2 py-0.5 rounded border cursor-pointer shrink-0 max-w-48 h-7 text-xs text-fontcolor">
-            <span
-                v-if="editingId !== tab.id"
-                @click.stop="startRename( tab )"
-                class="truncate"
-                :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
-            <input
-                v-else
-                v-model="editName"
-                @click.stop
-                @keyup.enter.prevent="saveRename( tab.id )"
-                @keyup.esc.prevent="cancelRename()"
-                @blur="saveRename( tab.id )"
-                class="w-20 px-1 text-xs rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
-            <span class="text-xs opacity-70 shrink-0">{{ tabItemCount( tab ) }}</span>
-            <ns-pos-amount :value="tabTotal( tab )" compact />
-            <button
-                type="button"
-                @click.stop="closeTab( tab.id )"
-                :disabled="state.tabs.length <= 1"
-                :title="__( 'Close Cart Tab' )"
-                class="shrink-0 px-1 hover:text-error-secondary disabled:opacity-30">
-                <i class="las la-times"></i>
-            </button>
+            class="w-full flex flex-col gap-0.5 px-1 py-1 rounded border cursor-pointer shrink-0 text-xs text-fontcolor">
+            <div class="w-full flex items-center justify-between gap-0.5">
+                <span
+                    v-if="editingId !== tab.id"
+                    @click.stop="startRename( tab )"
+                    class="truncate"
+                    :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
+                <input
+                    v-else
+                    v-model="editName"
+                    @click.stop
+                    @keyup.enter.prevent="saveRename( tab.id )"
+                    @keyup.esc.prevent="cancelRename()"
+                    @blur="saveRename( tab.id )"
+                    class="w-full min-w-0 px-1 text-xs rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
+                <button
+                    type="button"
+                    @click.stop="closeTab( tab.id )"
+                    :disabled="state.tabs.length <= 1"
+                    :title="__( 'Close Cart Tab' )"
+                    class="shrink-0 px-0.5 hover:text-error-secondary disabled:opacity-30">
+                    <i class="las la-times"></i>
+                </button>
+            </div>
+            <div class="w-full flex items-center justify-between gap-0.5 text-[11px] opacity-80">
+                <span>{{ tabItemCount( tab ) }}</span>
+                <ns-pos-amount :value="tabTotal( tab )" compact />
+            </div>
         </div>
         <button
             id="pos-cart-tab-add"
@@ -39,7 +43,7 @@
             @click="createTab()"
             :disabled="! canCreateTab"
             :title="__( 'New Cart Tab' )"
-            class="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-box-edge bg-input hover:bg-input-button disabled:opacity-40">
+            class="shrink-0 w-full h-7 flex items-center justify-center rounded border border-box-edge bg-input hover:bg-input-button disabled:opacity-40">
             <i class="las la-plus"></i>
         </button>
     </div>

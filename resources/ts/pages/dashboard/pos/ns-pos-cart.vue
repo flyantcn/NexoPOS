@@ -9,6 +9,7 @@
                 {{ __( 'Products' ) }}
             </div>
         </div>
+        <div class="flex flex-auto overflow-hidden">
         <ns-pos-cart-tabs></ns-pos-cart-tabs>
         <div class="rounded shadow ns-tab-item flex-auto flex overflow-hidden">
             <div class="cart-table flex flex-auto flex-col overflow-hidden">
@@ -170,6 +171,7 @@
                     </template>
                 </div>
             </div>
+        </div>
         </div>
     </div>
 </template>

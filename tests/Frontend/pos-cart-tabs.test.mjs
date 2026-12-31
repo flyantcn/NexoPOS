@@ -282,7 +282,7 @@ test( 'blocks switching while a popup, submit, add queue or payment is active', 
     assert.equal( await manager.switchTo( manager.tabs[ 0 ].id ), false );
 } );
 
-test( 'UI positions tab strip below #tools, registers Alt+1..9 and uses Chinese keys', () => {
+test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses Chinese keys', () => {
     const cart = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
     const tabs = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart-tabs.vue' );
     const init = read( 'resources/ts/pos-init.ts' );
@@ -290,9 +290,9 @@ test( 'UI positions tab strip below #tools, registers Alt+1..9 and uses Chinese 
     const resetButton = read( 'resources/ts/pages/dashboard/pos/header-buttons/ns-pos-reset-button.vue' );
     const paymentPopup = read( 'resources/ts/popups/ns-pos-payment-popup.vue' );
 
-    assert.match( cart, /<\/div>\s*<ns-pos-cart-tabs><\/ns-pos-cart-tabs>/ );
+    assert.match( cart, /<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs><\/ns-pos-cart-tabs>/ );
     assert.match( tabs, /id="pos-cart-tabs"/ );
-    assert.match( tabs, /h-9 flex items-center gap-1/ );
+    assert.match( tabs, /w-20 h-full flex flex-col items-center gap-1/ );
     assert.match( tabs, /nsHotPress\s*\.create\( `ns_pos_cart_tab_\$\{ index \}` \)/ );
     assert.match( tabs, /\.whenNotVisible\( \[ '\.is-popup' \] \)/ );
     assert.match( tabs, /\.whenPressed\( `alt\+\$\{ index \}`/ );
