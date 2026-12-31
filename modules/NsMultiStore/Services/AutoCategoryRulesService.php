@@ -519,7 +519,13 @@ class AutoCategoryRulesService
         $scope = $rule[ 'target_scope' ] ?? CategorySuggestionService::SCOPE_STANDARD;
         $gapCategories = [];
 
-        foreach ( CategorySuggestionService::GAP_DEFINITIONS as $key => $definition ) {
+        foreach ( $this->suggestions->gapDefinitions() as $key => $definition ) {
+            if ( (int) $definition[ 'parent_id' ] === 0 ) {
+                $gapCategories[ $key ] = null;
+
+                continue;
+            }
+
             $existing = ProductCategory::where( 'store_id', $storeId )
                 ->where( 'parent_id', $definition[ 'parent_id' ] )
                 ->where( 'name', $definition[ 'name' ] )
@@ -534,6 +540,7 @@ class AutoCategoryRulesService
 
         return [
             'scope' => $scope,
+            'standard_roots' => $this->suggestions->standardRootIds(),
             'targets' => array_values( $this->suggestions->availableTargets( $scope, $storeId ) ),
             'dictionary' => $this->suggestions->dictionaryForDisplay( $rule, $storeId ),
             'gap_definitions' => $this->suggestions->gapDefinitions(),

@@ -25,6 +25,7 @@ use Modules\NsMultiStore\Models\StoreOption;
 use Modules\NsMultiStore\Providers\NsMultiStoreServiceProvider;
 use Modules\NsMultiStore\Services\AutoCategoryRulesService;
 use Modules\NsMultiStore\Services\CategorySuggestionService;
+use Modules\NsMultiStore\Services\StoreOptionService;
 use Modules\NsMultiStore\Services\StoreService;
 use Modules\NsMultiStore\Tests\Traits\WithEmployees;
 use ReflectionMethod;
@@ -430,7 +431,8 @@ class AutoCategorySuggestionTest extends TestCase
         ] );
         $this->getJson( '/api/products/category-auto-rules/suggestion-config' )
             ->assertStatus( 200 )
-            ->assertJsonPath( 'status', 'success' );
+            ->assertJsonPath( 'status', 'success' )
+            ->assertJsonPath( 'data.standard_roots', CategorySuggestionService::STANDARD_ROOT_IDS );
         $this->postJson( '/api/products/category-auto-rules/preview', $suggestedRule )
             ->assertStatus( 200 )
             ->assertJsonPath( 'data.stats.total', 1 );
@@ -628,5 +630,217 @@ class AutoCategorySuggestionTest extends TestCase
         $generic = collect( $dictionary )->first( fn( array $entry ) => $entry[ 'cat' ] === 275 && $entry[ 'kw' ] === '零食' );
         $specific = collect( $dictionary )->first( fn( array $entry ) => $entry[ 'cat' ] === 299 && $entry[ 'kw' ] === '点心面' );
         $this->assertLessThan( $specific[ 'score' ], $generic[ 'score' ] );
+    }
+
+    public function test_standard_resolution_is_identical_to_canonical_dev_ids(): void
+    {
+        $store = $this->makeStore();
+        $this->bindStore( $store );
+
+        $suggestions = app( CategorySuggestionService::class );
+        $expectedMap = [];
+
+        foreach ( array_keys( CategorySuggestionService::STANDARD_TREE ) as $canonicalId ) {
+            $expectedMap[ $canonicalId ] = $canonicalId;
+        }
+
+        $this->assertSame( $expectedMap, $suggestions->standardIdMap() );
+        $this->assertSame( CategorySuggestionService::STANDARD_ROOT_IDS, $suggestions->standardRootIds() );
+
+        $gapParents = [];
+        foreach ( $suggestions->gapDefinitions() as $key => $definition ) {
+            $gapParents[ $key ] = $definition[ 'parent_id' ];
+        }
+        $this->assertSame( [
+            'toys' => 310,
+            'frozen' => 304,
+            'grain' => 298,
+            'misc' => 281,
+            'betel' => 286,
+        ], $gapParents );
+
+        $rule = [ 'target_mode' => 'suggested', 'target_scope' => CategorySuggestionService::SCOPE_STANDARD ];
+        $dictionary = $suggestions->buildDictionary( $rule, $store->id );
+        $targets = $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id );
+
+        $this->assertCount( 51, $targets );
+        $this->assertSame( 277, $suggestions->suggestProduct( '奥利奥夹心饼干', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 299, $suggestions->suggestProduct( '白象汤好喝鸡汤面', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 287, $suggestions->suggestProduct( '黄金叶香烟', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 278, $suggestions->suggestProduct( '悠哈软糖50g', $dictionary, $targets )[ 'suggested_category_id' ] );
+    }
+
+    public function test_standard_resolution_adapts_to_prod_style_1_to_53_tree(): void
+    {
+        $store = $this->makeStore();
+        $gapStoreId = $store->id;
+        $this->bindStore( $store );
+
+        // Replace the dev 268-318 tree with a prod-style 1-53 tree (offset -265)
+        // plus the two extra non-standard prod roots: 1 测试分类 and 2 糖果.
+        ProductCategory::withoutGlobalScopes()->whereBetween( 'id', [ 268, 318 ] )->delete();
+        ProductCategory::withoutGlobalScopes()->whereBetween( 'id', [ 1, 53 ] )->delete();
+
+        $now = now();
+        $authorId = (int) ( User::query()->min( 'id' ) ?: 1 );
+        $rows = [];
+
+        foreach ( CategorySuggestionService::STANDARD_TREE as $canonicalId => [ $name, $canonicalParent ] ) {
+            $id = $canonicalId - 265;
+            $rows[] = [
+                'id' => $id,
+                'name' => $name,
+                'parent_id' => $canonicalParent === 0 ? null : $canonicalParent - 265,
+                'store_id' => null,
+                'displays_on_pos' => 1,
+                'total_items' => 0,
+                'author_id' => $authorId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            $this->createdCategoryIds[] = $id;
+        }
+
+        $rows[] = [
+            'id' => 1,
+            'name' => '测试分类',
+            'parent_id' => null,
+            'store_id' => null,
+            'displays_on_pos' => 1,
+            'total_items' => 0,
+            'author_id' => $authorId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+        $rows[] = [
+            'id' => 2,
+            'name' => '糖果',
+            'parent_id' => null,
+            'store_id' => null,
+            'displays_on_pos' => 1,
+            'total_items' => 0,
+            'author_id' => $authorId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+        $this->createdCategoryIds[] = 1;
+        $this->createdCategoryIds[] = 2;
+        ProductCategory::insert( $rows );
+
+        $gapDefinitions = [
+            'toys' => [ '玩具/卡牌', 45 ],
+            'frozen' => [ '冷冻饮品', 39 ],
+            'grain' => [ '粮油调味', 33 ],
+            'misc' => [ '日用杂项', 16 ],
+            'betel' => [ '槟榔', 21 ],
+        ];
+        $gapIds = [];
+
+        foreach ( $gapDefinitions as $key => [ $name, $parentId ] ) {
+            $gap = ProductCategory::create( [
+                'name' => $name,
+                'parent_id' => $parentId,
+                'store_id' => $gapStoreId,
+                'displays_on_pos' => 1,
+                'total_items' => 0,
+                'author_id' => $authorId,
+            ] );
+            $this->createdCategoryIds[] = $gap->id;
+            $gapIds[ $key ] = (int) $gap->id;
+        }
+
+        $suggestions = app( CategorySuggestionService::class );
+        $expectedMap = [];
+        foreach ( array_keys( CategorySuggestionService::STANDARD_TREE ) as $canonicalId ) {
+            $expectedMap[ $canonicalId ] = $canonicalId - 265;
+        }
+        $this->assertSame( $expectedMap, $suggestions->standardIdMap() );
+        $this->assertSame( [ 3, 10, 16, 21, 27, 33, 39, 45, 50 ], $suggestions->standardRootIds() );
+        $this->assertSame( 13, $suggestions->resolveStandardId( 278 ) ); // 零食/糖果, not root 2 糖果
+        $this->assertSame( 12, $suggestions->resolveStandardId( 277 ) ); // 零食/饼干
+
+        $gapParents = [];
+        foreach ( $suggestions->gapDefinitions() as $key => $definition ) {
+            $gapParents[ $key ] = $definition[ 'parent_id' ];
+        }
+        $this->assertSame( [
+            'toys' => 45,
+            'frozen' => 39,
+            'grain' => 33,
+            'misc' => 16,
+            'betel' => 21,
+        ], $gapParents );
+        $this->assertSame( [], $suggestions->ensureGapCategories( $store->id, $authorId )[ 'created' ] );
+
+        $rule = [ 'target_mode' => 'suggested', 'target_scope' => CategorySuggestionService::SCOPE_STANDARD ];
+        $targets = $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id );
+        $dictionary = $suggestions->buildDictionary( $rule, $store->id );
+
+        $this->assertCount( 51 + 5, $targets );
+        $this->assertArrayNotHasKey( 1, $targets );
+        $this->assertArrayNotHasKey( 2, $targets );
+        $this->assertSame( 12, $suggestions->suggestProduct( '奥利奥夹心饼干', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 34, $suggestions->suggestProduct( '白象汤好喝鸡汤面', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 22, $suggestions->suggestProduct( '黄金叶香烟', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( 13, $suggestions->suggestProduct( '悠哈软糖50g', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( $gapIds[ 'betel' ], $suggestions->suggestProduct( '100元口味王', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertSame( $gapIds[ 'frozen' ], $suggestions->suggestProduct( '和路雪可爱多脆筒香草冰淇淋67g', $dictionary, $targets )[ 'suggested_category_id' ] );
+
+        // No legacy products exist in a prod-style tree, so learned terms stay empty.
+        $learned = new ReflectionMethod( $suggestions, 'learnedKeywords' );
+        $this->assertSame( [], $learned->invoke( $suggestions, CategorySuggestionService::SCOPE_STANDARD, $targets ) );
+    }
+
+    public function test_standard_resolution_degrades_safely_when_tree_is_missing(): void
+    {
+        $store = $this->makeStore();
+        $this->bindStore( $store );
+        ProductCategory::whereBetween( 'id', [ 268, 318 ] )->delete();
+
+        $warnings = [];
+        Log::listen( function ( $entry ) use ( &$warnings ): void {
+            if ( $entry->message === 'category_suggestion_standard_resolution_failed' ) {
+                $warnings[] = $entry->context;
+            }
+        } );
+
+        $suggestions = app( CategorySuggestionService::class );
+        $rule = [ 'target_mode' => 'suggested', 'target_scope' => CategorySuggestionService::SCOPE_STANDARD ];
+
+        $this->assertSame( [], $suggestions->standardRootIds() );
+        $this->assertSame( [], $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id ) );
+        $this->assertSame( [], $suggestions->buildDictionary( $rule, $store->id ) );
+        $this->assertSame( [], $suggestions->ensureGapCategories( $store->id, 1 )[ 'created' ] );
+        $this->assertTrue( $suggestions->suggestProduct( '奥利奥夹心饼干', [], [] )[ 'unmatched' ] );
+        $this->assertGreaterThan( 0, count( $warnings ) );
+    }
+
+    public function test_standard_roots_option_overrides_auto_resolution_and_invalid_value_falls_back(): void
+    {
+        $store = $this->makeStore();
+        $this->bindStore( $store );
+
+        app( StoreOptionService::class )->set(
+            StoreOptionService::KEY_AUTO_CATEGORY_STANDARD_ROOTS,
+            json_encode( [ 268, 275 ] )
+        );
+
+        $suggestions = app( CategorySuggestionService::class );
+        $this->assertSame( [ 268, 275 ], $suggestions->standardRootIds() );
+
+        $targets = $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id );
+        $this->assertArrayHasKey( 268, $targets );
+        $this->assertArrayHasKey( 269, $targets );
+        $this->assertArrayHasKey( 278, $targets );
+        $this->assertArrayNotHasKey( 281, $targets );
+        $this->assertArrayNotHasKey( 287, $targets );
+
+        app( StoreOptionService::class )->set(
+            StoreOptionService::KEY_AUTO_CATEGORY_STANDARD_ROOTS,
+            json_encode( [ 99999 ] )
+        );
+
+        $fallback = app( CategorySuggestionService::class );
+        $this->assertSame( CategorySuggestionService::STANDARD_ROOT_IDS, $fallback->standardRootIds() );
     }
 }

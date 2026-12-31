@@ -65,6 +65,8 @@ class AutoCategoryRulesProgressTest extends TestCase
         if ( TaxGroup::count() === 0 ) {
             TaxGroup::factory()->create();
         }
+
+        $this->seedStandardTree();
     }
 
     protected function tearDown(): void
@@ -73,6 +75,8 @@ class AutoCategoryRulesProgressTest extends TestCase
         ProductCategory::withoutGlobalScopes()->whereIn( 'id', $this->createdCategoryIds )->delete();
         $this->createdProductIds = [];
         $this->createdCategoryIds = [];
+
+        ProductCategory::withoutGlobalScopes()->whereBetween( 'id', [ 268, 318 ] )->delete();
 
         if ( ! empty( $this->createdUserIds ) ) {
             UserRoleRelation::whereIn( 'user_id', $this->createdUserIds )->delete();
@@ -100,6 +104,50 @@ class AutoCategoryRulesProgressTest extends TestCase
         NsMultiStoreServiceProvider::resetScopeBeforeUpdate();
 
         parent::tearDown();
+    }
+
+    protected function seedStandardTree(): void
+    {
+        $tree = [
+            268 => [ '饮料', null ], 269 => [ '碳酸饮料', 268 ], 270 => [ '果汁', 268 ],
+            271 => [ '茶饮', 268 ], 272 => [ '水', 268 ], 273 => [ '功能饮料', 268 ], 274 => [ '咖啡', 268 ],
+            275 => [ '零食', null ], 276 => [ '膨化食品', 275 ], 277 => [ '饼干', 275 ],
+            278 => [ '糖果', 275 ], 279 => [ '坚果炒货', 275 ], 280 => [ '肉干肉脯', 275 ],
+            281 => [ '日用', null ], 282 => [ '洗护用品', 281 ], 283 => [ '纸品', 281 ],
+            284 => [ '清洁用品', 281 ], 285 => [ '个人护理', 281 ],
+            286 => [ '烟酒', null ], 287 => [ '香烟', 286 ], 288 => [ '白酒', 286 ],
+            289 => [ '啤酒', 286 ], 290 => [ '葡萄酒', 286 ], 291 => [ '其他酒类', 286 ],
+            292 => [ '熟食', null ], 293 => [ '卤味', 292 ], 294 => [ '面包点心', 292 ],
+            295 => [ '即食餐', 292 ], 296 => [ '烤肠', 292 ], 297 => [ '关东煮', 292 ],
+            298 => [ '速食', null ], 299 => [ '方便面', 298 ], 300 => [ '自热食品', 298 ],
+            301 => [ '速冻水饺', 298 ], 302 => [ '罐头', 298 ], 303 => [ '微波食品', 298 ],
+            304 => [ '乳制品', null ], 305 => [ '纯牛奶', 304 ], 306 => [ '酸奶', 304 ],
+            307 => [ '奶酪', 304 ], 308 => [ '乳饮料', 304 ], 309 => [ '黄油', 304 ],
+            310 => [ '文具', null ], 311 => [ '笔类', 310 ], 312 => [ '本册', 310 ],
+            313 => [ '纸张', 310 ], 314 => [ '办公用品', 310 ],
+            315 => [ '计生用品', null ], 316 => [ '避孕套', 315 ], 317 => [ '润滑液', 315 ],
+            318 => [ '验孕用品', 315 ],
+        ];
+
+        $now = now();
+        $authorId = (int) ( User::query()->min( 'id' ) ?: 1 );
+        $rows = [];
+
+        foreach ( $tree as $id => [ $name, $parentId ] ) {
+            $rows[] = [
+                'id' => $id,
+                'name' => $name,
+                'parent_id' => $parentId,
+                'store_id' => null,
+                'displays_on_pos' => 1,
+                'total_items' => 0,
+                'author_id' => $authorId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        ProductCategory::insert( $rows );
     }
 
     protected function makeStore(): Store

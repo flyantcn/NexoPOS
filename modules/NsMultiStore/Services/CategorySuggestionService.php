@@ -6,6 +6,7 @@ use App\Events\ProductCategoryAfterCreatedEvent;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Keyword-based category suggestion for store-scoped automatic reclassification.
@@ -26,11 +27,75 @@ class CategorySuggestionService
 
     const CONFIDENCE_LOW = 'low';
 
+    /**
+     * Canonical root ids of the dev platform standard tree. Runtime resolution
+     * maps these canonical ids to the actual ids of the current store's database
+     * by root/child path, so stores using a different id sequence (e.g. 1-53)
+     * get the same suggestion dictionary without duplicating the standard tree.
+     */
     const STANDARD_ROOT_IDS = [ 268, 275, 281, 286, 292, 298, 304, 310, 315 ];
 
     /**
+     * Canonical standard tree schema: canonical id => [ name, canonical parent id ].
+     * This is the path template used to resolve the same tree in another database.
+     */
+    const STANDARD_TREE = [
+        268 => [ '饮料', 0 ],
+        269 => [ '碳酸饮料', 268 ],
+        270 => [ '果汁', 268 ],
+        271 => [ '茶饮', 268 ],
+        272 => [ '水', 268 ],
+        273 => [ '功能饮料', 268 ],
+        274 => [ '咖啡', 268 ],
+        275 => [ '零食', 0 ],
+        276 => [ '膨化食品', 275 ],
+        277 => [ '饼干', 275 ],
+        278 => [ '糖果', 275 ],
+        279 => [ '坚果炒货', 275 ],
+        280 => [ '肉干肉脯', 275 ],
+        281 => [ '日用', 0 ],
+        282 => [ '洗护用品', 281 ],
+        283 => [ '纸品', 281 ],
+        284 => [ '清洁用品', 281 ],
+        285 => [ '个人护理', 281 ],
+        286 => [ '烟酒', 0 ],
+        287 => [ '香烟', 286 ],
+        288 => [ '白酒', 286 ],
+        289 => [ '啤酒', 286 ],
+        290 => [ '葡萄酒', 286 ],
+        291 => [ '其他酒类', 286 ],
+        292 => [ '熟食', 0 ],
+        293 => [ '卤味', 292 ],
+        294 => [ '面包点心', 292 ],
+        295 => [ '即食餐', 292 ],
+        296 => [ '烤肠', 292 ],
+        297 => [ '关东煮', 292 ],
+        298 => [ '速食', 0 ],
+        299 => [ '方便面', 298 ],
+        300 => [ '自热食品', 298 ],
+        301 => [ '速冻水饺', 298 ],
+        302 => [ '罐头', 298 ],
+        303 => [ '微波食品', 298 ],
+        304 => [ '乳制品', 0 ],
+        305 => [ '纯牛奶', 304 ],
+        306 => [ '酸奶', 304 ],
+        307 => [ '奶酪', 304 ],
+        308 => [ '乳饮料', 304 ],
+        309 => [ '黄油', 304 ],
+        310 => [ '文具', 0 ],
+        311 => [ '笔类', 310 ],
+        312 => [ '本册', 310 ],
+        313 => [ '纸张', 310 ],
+        314 => [ '办公用品', 310 ],
+        315 => [ '计生用品', 0 ],
+        316 => [ '避孕套', 315 ],
+        317 => [ '润滑液', 315 ],
+        318 => [ '验孕用品', 315 ],
+    ];
+
+    /**
      * Store-private level-2 categories filling the gaps of the platform standard tree.
-     * Parent ids always refer to platform standard roots (store_id = NULL), which are never modified.
+     * Parent ids are canonical standard tree ids resolved at runtime by path.
      */
     const GAP_DEFINITIONS = [
         'toys' => [
@@ -146,14 +211,229 @@ class CategorySuggestionService
         return false;
     }
 
+    protected array $standardResolutionCache = [];
+
+    protected array $standardWarningCache = [];
+
+    protected function resolutionCacheKey(): string
+    {
+        return (string) ( app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : 0 );
+    }
+
     /**
-     * Return the store-private gap category definitions.
+     * Optional store/global override of the resolved standard root ids.
+     * Invalid values are ignored with a warning so resolution degrades safely.
+     *
+     * @return int[]|null
+     */
+    protected function configuredStandardRoots(): ?array
+    {
+        $configured = app( StoreOptionService::class )->get( StoreOptionService::KEY_AUTO_CATEGORY_STANDARD_ROOTS );
+
+        if ( $configured === null || $configured === '' ) {
+            return null;
+        }
+
+        if ( is_string( $configured ) ) {
+            $decoded = json_decode( $configured, true );
+            $configured = is_array( $decoded ) ? $decoded : null;
+        }
+
+        if ( ! is_array( $configured ) || $configured === [] ) {
+            $this->warnUnresolvedStandard( 0, 'option:' . StoreOptionService::KEY_AUTO_CATEGORY_STANDARD_ROOTS, 'invalid format' );
+
+            return null;
+        }
+
+        $ids = array_values( array_unique( array_filter( array_map( 'intval', $configured ) ) ) );
+        $rows = ProductCategory::withoutGlobalScopes()
+            ->whereIn( 'id', $ids )
+            ->get( [ 'id', 'name', 'parent_id', 'store_id', 'displays_on_pos' ] )
+            ->keyBy( 'id' );
+
+        $valid = [];
+
+        foreach ( $ids as $id ) {
+            $row = $rows->get( $id );
+
+            if ( ! $row
+                || $row->store_id !== null
+                || (int) $row->displays_on_pos !== 1
+                || (int) ( $row->parent_id ?? 0 ) !== 0
+                || $this->isNoiseCategory( (string) $row->name ) ) {
+                $this->warnUnresolvedStandard( $id, (string) ( $row->name ?? '' ), 'invalid configured root' );
+
+                continue;
+            }
+
+            $valid[] = $id;
+        }
+
+        return $valid === [] ? null : $valid;
+    }
+
+    protected function warnUnresolvedStandard( int $canonicalId, string $name, string $reason ): void
+    {
+        $key = $canonicalId . ':' . $name . ':' . $reason;
+
+        if ( isset( $this->standardWarningCache[ $key ] ) ) {
+            return;
+        }
+
+        $this->standardWarningCache[ $key ] = true;
+
+        Log::warning( 'category_suggestion_standard_resolution_failed', [
+            'canonical_id' => $canonicalId,
+            'name' => $name,
+            'reason' => $reason,
+            'store_id' => app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null,
+        ] );
+    }
+
+    /**
+     * Map a standard category name to its canonical id (all names are unique
+     * in the canonical tree). Used as fallback when legacy numeric ids differ.
+     */
+    protected function canonicalIdByName( string $name ): ?int
+    {
+        static $byName = null;
+
+        if ( $byName === null ) {
+            $byName = [];
+
+            foreach ( self::STANDARD_TREE as $canonicalId => [ $categoryName ] ) {
+                $byName[ $categoryName ] = $canonicalId;
+            }
+        }
+
+        return $byName[ $name ] ?? null;
+    }
+
+    /**
+     * Resolve the canonical standard tree onto the current database's platform
+     * category ids by root/child path. Results are cached per request.
+     *
+     * @return array<int, int> canonical id => actual id
+     */
+    public function standardIdMap(): array
+    {
+        $cacheKey = $this->resolutionCacheKey();
+
+        if ( isset( $this->standardResolutionCache[ $cacheKey ] ) ) {
+            return $this->standardResolutionCache[ $cacheKey ];
+        }
+
+        $rows = ProductCategory::withoutGlobalScopes()
+            ->whereNull( 'store_id' )
+            ->where( 'displays_on_pos', 1 )
+            ->orderBy( 'id' )
+            ->get( [ 'id', 'name', 'parent_id' ] );
+
+        $byId = [];
+        $byParentName = [];
+
+        foreach ( $rows as $row ) {
+            $id = (int) $row->id;
+            $parentId = (int) ( $row->parent_id ?? 0 );
+            $name = (string) $row->name;
+
+            $byId[ $id ] = [ 'id' => $id, 'name' => $name, 'parent_id' => $parentId ];
+            $byParentName[ $parentId ][ $name ][] = $id;
+        }
+
+        $map = [];
+
+        foreach ( self::STANDARD_TREE as $canonicalId => [ $name, $canonicalParent ] ) {
+            $parentActualId = $canonicalParent === 0
+                ? 0
+                : ( $map[ $canonicalParent ] ?? null );
+
+            if ( $canonicalParent !== 0 && $parentActualId === null ) {
+                $this->warnUnresolvedStandard( $canonicalId, $name, 'parent missing' );
+
+                continue;
+            }
+
+            // Exact canonical id match preserves dev's 268-318 behaviour byte-for-byte.
+            if ( isset( $byId[ $canonicalId ] )
+                && $byId[ $canonicalId ][ 'name' ] === $name
+                && $byId[ $canonicalId ][ 'parent_id' ] === $parentActualId ) {
+                $map[ $canonicalId ] = $canonicalId;
+
+                continue;
+            }
+
+            $candidates = array_values( array_filter(
+                $byParentName[ $parentActualId ][ $name ] ?? [],
+                fn( int $id ): bool => ! $this->isNoiseCategory( $byId[ $id ][ 'name' ] )
+            ) );
+
+            if ( $candidates === [] ) {
+                $this->warnUnresolvedStandard( $canonicalId, $name, 'path not found' );
+
+                continue;
+            }
+
+            sort( $candidates );
+
+            if ( count( $candidates ) > 1 ) {
+                $this->warnUnresolvedStandard( $canonicalId, $name, 'ambiguous path, lowest id chosen' );
+            }
+
+            $map[ $canonicalId ] = $candidates[ 0 ];
+        }
+
+        return $this->standardResolutionCache[ $cacheKey ] = $map;
+    }
+
+    /**
+     * Resolve one canonical standard tree id to the current database's actual id.
+     */
+    public function resolveStandardId( int $canonicalId ): ?int
+    {
+        return $this->standardIdMap()[ $canonicalId ] ?? null;
+    }
+
+    /**
+     * Return the actual root ids of the standard tree in the current database.
+     * An explicit store/global option may override the auto-resolved roots.
+     *
+     * @return int[]
+     */
+    public function standardRootIds(): array
+    {
+        $cacheKey = $this->resolutionCacheKey();
+
+        if ( isset( $this->standardResolutionCache[ 'roots:' . $cacheKey ] ) ) {
+            return $this->standardResolutionCache[ 'roots:' . $cacheKey ];
+        }
+
+        $configured = $this->configuredStandardRoots();
+
+        if ( $configured !== null ) {
+            return $this->standardResolutionCache[ 'roots:' . $cacheKey ] = $configured;
+        }
+
+        $map = $this->standardIdMap();
+        $roots = [];
+
+        foreach ( self::STANDARD_ROOT_IDS as $canonicalId ) {
+            if ( isset( $map[ $canonicalId ] ) ) {
+                $roots[] = $map[ $canonicalId ];
+            }
+        }
+
+        return $this->standardResolutionCache[ 'roots:' . $cacheKey ] = array_values( array_unique( $roots ) );
+    }
+
+    /**
+     * Return the store-private gap category definitions with resolved parent ids.
      */
     public function gapDefinitions(): array
     {
         return array_map( fn( array $definition ) => [
             'name' => $definition[ 'name' ],
-            'parent_id' => $definition[ 'parent_id' ],
+            'parent_id' => (int) ( $this->resolveStandardId( (int) $definition[ 'parent_id' ] ) ?? 0 ),
             'keywords' => $definition[ 'keywords' ],
         ], self::GAP_DEFINITIONS );
     }
@@ -170,15 +450,23 @@ class CategorySuggestionService
         $categories = [];
 
         foreach ( self::GAP_DEFINITIONS as $key => $definition ) {
+            $parentId = $this->resolveStandardId( (int) $definition[ 'parent_id' ] );
+
+            if ( $parentId === null ) {
+                $this->warnUnresolvedStandard( (int) $definition[ 'parent_id' ], $definition[ 'name' ], 'gap parent missing' );
+
+                continue;
+            }
+
             $existing = ProductCategory::where( 'store_id', $storeId )
-                ->where( 'parent_id', $definition[ 'parent_id' ] )
+                ->where( 'parent_id', $parentId )
                 ->where( 'name', $definition[ 'name' ] )
                 ->first();
 
             if ( ! $existing instanceof ProductCategory ) {
                 $existing = ProductCategory::create( [
                     'name' => $definition[ 'name' ],
-                    'parent_id' => $definition[ 'parent_id' ],
+                    'parent_id' => $parentId,
                     'store_id' => $storeId,
                     'displays_on_pos' => 1,
                     'total_items' => 0,
@@ -215,13 +503,18 @@ class CategorySuggestionService
                 ->orderBy( 'id' )
                 ->get();
         } else {
-            // Platform standard tree + store-private children attached to that tree.
-            $rows = ProductCategory::where( function ( $query ): void {
+            // Resolved platform standard tree (roots + their children) + store-private children of those roots.
+            $rootIds = $this->standardRootIds();
+
+            $rows = ProductCategory::where( function ( $query ) use ( $rootIds ): void {
                 $query->whereNull( 'store_id' )
-                    ->whereBetween( 'id', [ 268, 318 ] );
-            } )->orWhere( function ( $query ) use ( $storeId ): void {
+                    ->where( function ( $nested ) use ( $rootIds ): void {
+                        $nested->whereIn( 'id', $rootIds )
+                            ->orWhereIn( 'parent_id', $rootIds );
+                    } );
+            } )->orWhere( function ( $query ) use ( $storeId, $rootIds ): void {
                 $query->where( 'store_id', $storeId )
-                    ->whereIn( 'parent_id', self::STANDARD_ROOT_IDS );
+                    ->whereIn( 'parent_id', $rootIds );
             } )->orderBy( 'id' )->get();
         }
 
@@ -631,15 +924,21 @@ class CategorySuggestionService
             return $legacySeed;
         }
 
+        // The built-in seed dictionary stays keyed by canonical dev ids; map it
+        // onto the actual target ids of the current database at read time.
+        $canonicalByActual = array_flip( $this->standardIdMap() );
         $result = [];
 
         foreach ( $targets as $id => $target ) {
-            $keywords = $seed[ $id ] ?? [];
+            $canonicalId = $canonicalByActual[ (int) $id ] ?? null;
+            $keywords = $canonicalId !== null ? ( $seed[ $canonicalId ] ?? [] ) : [];
 
-            // Map store-private gap categories to their seed keywords by name.
+            // Map store-private gap categories to their seed keywords by path.
             if ( $keywords === [] && $target[ 'store_id' ] !== null ) {
                 foreach ( self::GAP_DEFINITIONS as $definition ) {
-                    if ( $definition[ 'name' ] === $target[ 'name' ] && $definition[ 'parent_id' ] === $target[ 'parent_id' ] ) {
+                    $parentId = $this->resolveStandardId( (int) $definition[ 'parent_id' ] );
+
+                    if ( $definition[ 'name' ] === $target[ 'name' ] && $parentId === $target[ 'parent_id' ] ) {
                         $keywords = $definition[ 'keywords' ];
                         break;
                     }
@@ -661,34 +960,50 @@ class CategorySuggestionService
 
     protected function learnedKeywords( string $scope, array $targets ): array
     {
-        $cacheKey = $scope . ':' . implode( ',', array_keys( $targets ) );
+        $cacheKey = $this->resolutionCacheKey() . ':' . $scope . ':' . implode( ',', array_keys( $targets ) );
 
         if ( isset( $this->learnedCache[ $cacheKey ] ) ) {
             return $this->learnedCache[ $cacheKey ];
         }
 
-        $semanticLegacyIds = ProductCategory::whereBetween( 'id', [ 1, 125 ] )
+        $canonicalByActual = array_flip( $this->standardIdMap() );
+        $legacyRows = ProductCategory::whereBetween( 'id', [ 1, 125 ] )
             ->get()
             ->filter( fn( ProductCategory $category ) => ! $this->isNoiseCategory( (string) $category->name ) )
-            ->pluck( 'id' )
+            ->filter( fn( ProductCategory $category ) => ! isset( $canonicalByActual[ (int) $category->id ] ) );
+
+        $semanticLegacyIds = $legacyRows->pluck( 'id' )
             ->map( fn( $id ) => (int) $id )
             ->all();
 
-        $rows = Product::withoutGlobalScopes()
+        $rows = $semanticLegacyIds === [] ? collect() : Product::withoutGlobalScopes()
             ->where( 'scope', 'store' )
             ->whereIn( 'category_id', $semanticLegacyIds )
             ->select( [ 'category_id', 'name' ] )
             ->get();
 
+        $legacyNamesById = $legacyRows->pluck( 'name', 'id' )
+            ->map( fn( $name ) => (string) $name )
+            ->all();
+
         $counts = [];
 
         foreach ( $rows as $row ) {
             $categoryId = (int) $row->category_id;
-            $targetId = $scope === self::SCOPE_LEGACY
-                ? $categoryId
-                : (int) ( self::LEGACY_TO_STANDARD[ $categoryId ] ?? 0 );
 
-            if ( ! isset( $targets[ $targetId ] ) || $this->isNoiseCategory( (string) $row->name ) ) {
+            if ( $scope === self::SCOPE_LEGACY ) {
+                $targetId = $categoryId;
+            } else {
+                $canonicalId = self::LEGACY_TO_STANDARD[ $categoryId ] ?? null;
+
+                if ( $canonicalId === null ) {
+                    $canonicalId = $this->canonicalIdByName( (string) ( $legacyNamesById[ $categoryId ] ?? '' ) );
+                }
+
+                $targetId = $canonicalId !== null ? (int) ( $this->resolveStandardId( (int) $canonicalId ) ?? 0 ) : 0;
+            }
+
+            if ( $targetId === 0 || ! isset( $targets[ $targetId ] ) || $this->isNoiseCategory( (string) $row->name ) ) {
                 continue;
             }
 
