@@ -248,7 +248,6 @@ export class PosCartTabs {
             ( order.payments || [] ).length > 0 ||
             ( order.coupons || [] ).length > 0 ||
             Number( order.discount ) > 0 ||
-            !! order.customer_id ||
             !! order.note ||
             order.payment_status === 'hold'
         );

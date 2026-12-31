@@ -261,6 +261,23 @@ test( 'closeTab refuses the last tab and asks confirmation for non-empty tabs', 
     assert.equal( manager.activeTabId, tab2.id );
 } );
 
+test( 'closeTab does not warn after clearing a cart even when default customer is applied', async () => {
+    const { manager, host, confirmations } = createManager();
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101, 2 ) ] );
+    host.order.next( { ...host.order.getValue(), customer_id: 1, customer: { id: 1, name: 'Walk-in 客户' }, total: 10 } );
+    await manager.switchTo( tab1.id );
+
+    await manager.resetCurrentTab();
+    host.order.next( { ...host.order.getValue(), customer_id: 1, customer: { id: 1, name: 'Walk-in 客户' }, total: 0 } );
+    const tab2 = await manager.createTab();
+
+    assert.equal( await manager.closeTab( tab1.id ), true );
+    assert.equal( confirmations.length, 0 );
+    assert.equal( manager.tabs.length, 1 );
+    assert.equal( manager.activeTabId, tab2.id );
+} );
+
 test( 'closeTab respects cancellation', async () => {
     const { manager, host } = createManager( createHost(), { confirmAction: false } );
     const tab1 = manager.activeTab;
@@ -343,4 +360,33 @@ test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses 
     assert.match( voidButton, /POS\.resetCurrentCart\(\)/ );
     assert.match( resetButton, /POS\.resetCurrentCart\(\)/ );
     assert.match( paymentPopup, /POS\.cartTabs\?\.setPaying\( true \);/ );
+} );
+
+test( 'UI startRename activates an inactive tab instead of opening rename input', () => {
+    const source = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart-tabs.vue' );
+    const script = source.match( /<script[^>]*>([\s\S]*?)<\/script>/ )[ 1 ];
+    const switched = [];
+    const sandbox = {
+        __: ( key ) => zh[ key ] || key,
+        POS: {
+            cartTabs: {
+                switchTo: ( id ) => { switched.push( id ); return Promise.resolve( true ); },
+                state: { subscribe: () => ( { unsubscribe: () => {} } ) },
+            },
+        },
+        nsHotPress: { create: () => ( { whenNotVisible: () => ( { whenPressed: () => {} } ) } ), destroy: () => {} },
+        console,
+    };
+    vm.runInNewContext(
+        script.replace( /^\s*import .*?;\s*$/gm, '' ).replace( /declare const .*?;/g, '' ).replace( /export default\s*/, 'globalThis.__component = ' ),
+        sandbox
+    );
+    const component = sandbox.__component;
+    const ctx = { state: { activeTabId: 'tab-1' }, editingId: null, editName: '', ...component.methods };
+    ctx.startRename( { id: 'tab-2', name: '订单 2' } );
+    assert.deepEqual( switched, [ 'tab-2' ] );
+    assert.equal( ctx.editingId, null );
+    ctx.startRename( { id: 'tab-1', name: '订单 1' } );
+    assert.equal( ctx.editingId, 'tab-1' );
+    assert.equal( ctx.editName, '订单 1' );
 } );

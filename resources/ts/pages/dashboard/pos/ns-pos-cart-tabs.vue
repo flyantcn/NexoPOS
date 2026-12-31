@@ -104,6 +104,10 @@ export default {
             return POS.cartTabs.closeTab( id );
         },
         startRename( tab ) {
+            if ( tab.id !== this.state.activeTabId ) {
+                this.selectTab( tab.id );
+                return;
+            }
             this.editingId = tab.id;
             this.editName = tab.name;
         },
