@@ -278,6 +278,51 @@ test( 'closeTab does not warn after clearing a cart even when default customer i
     assert.equal( manager.activeTabId, tab2.id );
 } );
 
+test( 'closeCurrentAfterSubmit deletes settled tab and activates adjacent neighbour without confirmation', async () => {
+    const { manager, host, confirmations, errors } = createManager();
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101, 2 ) ] );
+    await manager.switchTo( tab1.id );
+    const tab2 = await manager.createTab();
+    host.products.next( [ makeLine( 202, 3 ) ] );
+    await manager.switchTo( tab2.id );
+    const tab3 = await manager.createTab();
+
+    await manager.switchTo( tab1.id );
+    const neighbor = await manager.closeCurrentAfterSubmit();
+    assert.equal( neighbor.id, tab2.id );
+    assert.equal( manager.tabs.length, 2 );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( manager.tabItemCount( tab2 ), 3 );
+    assert.equal( confirmations.length, 0 );
+    assert.equal( errors.length, 0 );
+
+    // Active last tab: activates previous neighbour
+    await manager.switchTo( tab3.id );
+    const prevNeighbor = await manager.closeCurrentAfterSubmit();
+    assert.equal( prevNeighbor.id, tab2.id );
+    assert.equal( manager.tabs.length, 1 );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( await manager.closeCurrentAfterSubmit(), null );
+    assert.equal( manager.tabs.length, 1 );
+} );
+
+test( 'tab names are not renumbered after deletion and new tab avoids duplicate names', async () => {
+    const { manager } = createManager();
+    const tab1 = manager.activeTab;
+    const tab2 = await manager.createTab();
+    const tab3 = await manager.createTab();
+    assert.equal( tab3.name, '订单 3' );
+
+    await manager.closeCurrentAfterSubmit();
+    assert.equal( manager.tabs.map( t => t.name ).join( ',' ), '订单 1,订单 2' );
+    assert.equal( manager.renameTab( tab2.id, '订单 4' ), true );
+    const tab4 = await manager.createTab();
+    assert.equal( tab4.name, '订单 5' );
+    assert.equal( manager.tabs.length, 3 );
+    assert.equal( manager.tabs[ 0 ].id, tab1.id );
+} );
+
 test( 'closeTab respects cancellation', async () => {
     const { manager, host } = createManager( createHost(), { confirmAction: false } );
     const tab1 = manager.activeTab;
@@ -355,11 +400,21 @@ test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses 
     assert.match( init, /public cartTabs: PosCartTabs;/ );
     assert.match( init, /get isSubmitting\(\): boolean/ );
     assert.match( init, /async resetCurrentCart\(/ );
-    assert.match( init, /this\.resetCurrentCart\( true \);/ );
+    assert.match( init, /this\.finalizeCartAfterSubmit\(\);/ );
     assert.match( init, /this\.cartTabs\?\.resetToSingleEmpty\(\);/ );
     assert.match( voidButton, /POS\.resetCurrentCart\(\)/ );
     assert.match( resetButton, /POS\.resetCurrentCart\(\)/ );
     assert.match( paymentPopup, /POS\.cartTabs\?\.setPaying\( true \);/ );
+    assert.match( tabs, /const tab = POS\.cartTabs\.tabs\[ index - 1 \];/ );
+} );
+
+test( 'POS checkout, hold and void all finalize the settled tab instead of leaving an empty tab', () => {
+    const init = read( 'resources/ts/pos-init.ts' );
+    assert.match( init, /async finalizeCartAfterSubmit\(\)/ );
+    assert.match( init, /const neighbor = await this\.cartTabs\?\.closeCurrentAfterSubmit\(\);/ );
+    assert.match( init, /if \( ! neighbor \) \{\s*await this\.resetCurrentCart\(\);\s*\}/ );
+    assert.equal( ( init.match( /this\.finalizeCartAfterSubmit\(\);/g ) || [] ).length, 3 );
+    assert.doesNotMatch( init, /this\.resetCurrentCart\( true \);/ );
 } );
 
 test( 'UI startRename activates an inactive tab instead of opening rename input', () => {

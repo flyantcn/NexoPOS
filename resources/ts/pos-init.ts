@@ -309,6 +309,21 @@ export class POS {
     }
 
     /**
+     * After a successful checkout / hold / void, remove the settled cart tab
+     * and activate its adjacent neighbour. When it is the last tab, reset it
+     * to an empty cart instead. Preserves every other tab's snapshot.
+     */
+    async finalizeCartAfterSubmit() {
+        const neighbor = await this.cartTabs?.closeCurrentAfterSubmit();
+
+        if ( ! neighbor ) {
+            await this.resetCurrentCart();
+        }
+
+        return neighbor || true;
+    }
+
+    /**
      * Restore an already opened register for the logged cashier or
      * guide them to select and open one before accepting payments.
      */
@@ -1340,7 +1355,7 @@ export class POS {
             .subscribe({
                 next: result => {
                     resolve(result);
-                    this.resetCurrentCart( true );
+                    this.finalizeCartAfterSubmit();
 
                     /**
                      * will trigger an acction when
@@ -2439,7 +2454,7 @@ export class POS {
                                 .subscribe({
                                     next: (result: any) => {
                                         nsSnackBar.success(result.message);
-                                        this.resetCurrentCart();
+                                        this.finalizeCartAfterSubmit();
                                     },
                                     error: (error) => {
                                         return nsSnackBar.error(error.message);
@@ -2458,7 +2473,7 @@ export class POS {
                                 .subscribe({
                                     next: (result: any) => {
                                         nsSnackBar.success(result.message);
-                                        this.resetCurrentCart();
+                                        this.finalizeCartAfterSubmit();
                                     },
                                     error: (error) => {
                                         return nsSnackBar.error(error.message);

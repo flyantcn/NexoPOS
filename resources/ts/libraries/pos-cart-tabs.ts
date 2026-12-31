@@ -97,8 +97,16 @@ export class PosCartTabs {
     }
 
     private nextName(): string {
-        this.sequence++;
-        return `${ __( 'Order' ) } ${ this.sequence }`;
+        const existing = this.state ? this.tabs : [];
+        const used = new Set( existing.map( tab => tab.name ) );
+        let candidate = this.sequence + 1;
+
+        while ( used.has( `${ __( 'Order' ) } ${ candidate }` ) ) {
+            candidate++;
+        }
+
+        this.sequence = candidate;
+        return `${ __( 'Order' ) } ${ candidate }`;
     }
 
     private makeId(): string {
@@ -304,6 +312,32 @@ export class PosCartTabs {
 
         this.emit();
         return true;
+    }
+
+    /**
+     * Silently remove the active tab after a successful checkout / hold / void.
+     * Bypasses the manual switching guards and confirmation popup because the
+     * submitted cart is already settled; activates the adjacent neighbor
+     * (next, or previous when at the end) even if that neighbor is empty.
+     * Returns null when only one tab remains, so the caller resets it to an
+     * empty cart instead of leaving no tabs.
+     */
+    async closeCurrentAfterSubmit(): Promise<PosCartTab | null> {
+        const active = this.activeTab;
+        if ( ! active || this.tabs.length <= 1 ) {
+            return null;
+        }
+
+        const index = this.tabs.findIndex( tab => tab.id === active.id );
+        const remaining = this.tabs.filter( tab => tab.id !== active.id );
+        const neighbor = remaining[ Math.min( index, remaining.length - 1 ) ];
+
+        this.state.next( { tabs: remaining, activeTabId: neighbor.id } );
+        neighbor.updatedAt = Date.now();
+        await this.restoreSnapshot( neighbor.snapshot );
+        this.emit();
+
+        return neighbor;
     }
 
     renameTab( id: string, name: string ): boolean {
