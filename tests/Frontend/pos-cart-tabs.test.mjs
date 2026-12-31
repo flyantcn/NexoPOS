@@ -292,7 +292,9 @@ test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses 
 
     assert.match( cart, /<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs><\/ns-pos-cart-tabs>/ );
     assert.match( tabs, /id="pos-cart-tabs"/ );
-    assert.match( tabs, /w-20 h-full flex flex-col items-center gap-1/ );
+    assert.match( cart, /<div id="cart-toolbox"[\s\S]*?<\/div>\s*<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs>/ );
+    assert.match( tabs, /w-9 h-full flex flex-col items-center gap-1/ );
+    assert.match( tabs, /writing-mode: vertical-rl/ );
     assert.match( tabs, /nsHotPress\s*\.create\( `ns_pos_cart_tab_\$\{ index \}` \)/ );
     assert.match( tabs, /\.whenNotVisible\( \[ '\.is-popup' \] \)/ );
     assert.match( tabs, /\.whenPressed\( `alt\+\$\{ index \}`/ );

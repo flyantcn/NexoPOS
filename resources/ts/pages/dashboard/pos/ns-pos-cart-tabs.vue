@@ -1,41 +1,37 @@
 <template>
     <div
         id="pos-cart-tabs"
-        class="w-20 h-full flex flex-col items-center gap-1 px-1 py-1 border-r border-box-edge shrink-0 overflow-y-auto overflow-x-hidden">
+        class="w-9 h-full flex flex-col items-center gap-1 px-0.5 py-1 border-r border-box-edge shrink-0 overflow-y-auto overflow-x-hidden">
         <div
             v-for="( tab, index ) of state.tabs"
             :key="tab.id"
             :id="'pos-cart-tab-' + ( index + 1 )"
             @click="selectTab( tab.id )"
             :class="tab.id === state.activeTabId ? 'bg-input-button border-primary' : 'bg-input border-box-edge'"
-            class="w-full flex flex-col gap-0.5 px-1 py-1 rounded border cursor-pointer shrink-0 text-xs text-fontcolor">
-            <div class="w-full flex items-center justify-between gap-0.5">
-                <span
-                    v-if="editingId !== tab.id"
-                    @click.stop="startRename( tab )"
-                    class="truncate"
-                    :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
-                <input
-                    v-else
-                    v-model="editName"
-                    @click.stop
-                    @keyup.enter.prevent="saveRename( tab.id )"
-                    @keyup.esc.prevent="cancelRename()"
-                    @blur="saveRename( tab.id )"
-                    class="w-full min-w-0 px-1 text-xs rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
-                <button
-                    type="button"
-                    @click.stop="closeTab( tab.id )"
-                    :disabled="state.tabs.length <= 1"
-                    :title="__( 'Close Cart Tab' )"
-                    class="shrink-0 px-0.5 hover:text-error-secondary disabled:opacity-30">
-                    <i class="las la-times"></i>
-                </button>
-            </div>
-            <div class="w-full flex items-center justify-between gap-0.5 text-[11px] opacity-80">
-                <span>{{ tabItemCount( tab ) }}</span>
-                <ns-pos-amount :value="tabTotal( tab )" compact />
-            </div>
+            class="pos-cart-tab-item w-full flex flex-col items-center gap-1 px-0.5 py-1 rounded border cursor-pointer shrink-0 text-[11px] text-fontcolor">
+            <span
+                v-if="editingId !== tab.id"
+                @click.stop="startRename( tab )"
+                class="pos-cart-tab-label"
+                :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
+            <input
+                v-else
+                v-model="editName"
+                @click.stop
+                @keyup.enter.prevent="saveRename( tab.id )"
+                @keyup.esc.prevent="cancelRename()"
+                @blur="saveRename( tab.id )"
+                class="w-full min-w-0 px-0.5 text-[11px] text-center rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
+            <span class="opacity-80">{{ tabItemCount( tab ) }}</span>
+            <ns-pos-amount :value="tabTotal( tab )" compact />
+            <button
+                type="button"
+                @click.stop="closeTab( tab.id )"
+                :disabled="state.tabs.length <= 1"
+                :title="__( 'Close Cart Tab' )"
+                class="shrink-0 px-0.5 hover:text-error-secondary disabled:opacity-30">
+                <i class="las la-times"></i>
+            </button>
         </div>
         <button
             id="pos-cart-tab-add"
@@ -48,6 +44,27 @@
         </button>
     </div>
 </template>
+
+<style scoped>
+.pos-cart-tab-label {
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font-size: 10px;
+    line-height: 1.1;
+    max-height: 3.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pos-cart-tab-item :deep(.ns-pos-amount) {
+    flex-direction: column;
+    gap: 0;
+    font-size: 10px;
+    line-height: 1.15;
+    text-align: center;
+}
+</style>
 
 <script lang="ts">
 import { __ } from '~/libraries/lang';

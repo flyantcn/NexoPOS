@@ -9,43 +9,43 @@
                 {{ __( 'Products' ) }}
             </div>
         </div>
+        <div id="cart-toolbox" class="w-full p-2 border-b">
+            <div class="border rounded overflow-hidden">
+                <div class="flex flex-nowrap">
+                    <template v-for="component of cartHeaderButtons" :key="component">
+                        <component :is="component" :order="order" :settings="settings" :options="options"></component>
+                    </template>
+                    <!-- 阶段 1：组 A 收纳原顶部全局按钮（仪表盘/订单类型/客户/重置/收银台） -->
+                    <ns-pos-dropdown ref="groupA" :label="__( 'Menu' )" icon="las la-bars">
+                        <template #default="{ close }">
+                            <div v-for="( component, key ) of headerButtons" :key="key" class="w-full" @click="close">
+                                <component :is="component"></component>
+                            </div>
+                        </template>
+                    </ns-pos-dropdown>
+                    <!-- 组 B：排序/刷新/合并切换/扫码状态 -->
+                    <ns-pos-dropdown ref="groupB" :label="__( 'Grid Tools' )" icon="las la-sliders-h">
+                        <template #default="{ close }">
+                            <div @change="close">
+                                <ns-pos-grid-sort-control></ns-pos-grid-sort-control>
+                            </div>
+                            <div @click="close">
+                                <ns-pos-grid-refresh-button></ns-pos-grid-refresh-button>
+                            </div>
+                            <div @click="close">
+                                <ns-pos-product-entry-toolbar mode="grid-tools"></ns-pos-product-entry-toolbar>
+                            </div>
+                        </template>
+                    </ns-pos-dropdown>
+                    <!-- 搜索放大镜 + 条码输入框与 7 项同行，扫码枪全局捕获保持不变 -->
+                    <ns-pos-product-entry-toolbar embedded mode="entry"></ns-pos-product-entry-toolbar>
+                </div>
+            </div>
+        </div>
         <div class="flex flex-auto overflow-hidden">
         <ns-pos-cart-tabs></ns-pos-cart-tabs>
         <div class="rounded shadow ns-tab-item flex-auto flex overflow-hidden">
             <div class="cart-table flex flex-auto flex-col overflow-hidden">
-                <div id="cart-toolbox" class="w-full p-2 border-b">
-                    <div class="border rounded overflow-hidden">
-                        <div class="flex flex-nowrap">
-                            <template v-for="component of cartHeaderButtons" :key="component">
-                                <component :is="component" :order="order" :settings="settings" :options="options"></component>
-                            </template>
-                            <!-- 阶段 1：组 A 收纳原顶部全局按钮（仪表盘/订单类型/客户/重置/收银台） -->
-                            <ns-pos-dropdown ref="groupA" :label="__( 'Menu' )" icon="las la-bars">
-                                <template #default="{ close }">
-                                    <div v-for="( component, key ) of headerButtons" :key="key" class="w-full" @click="close">
-                                        <component :is="component"></component>
-                                    </div>
-                                </template>
-                            </ns-pos-dropdown>
-                            <!-- 组 B：排序/刷新/合并切换/扫码状态 -->
-                            <ns-pos-dropdown ref="groupB" :label="__( 'Grid Tools' )" icon="las la-sliders-h">
-                                <template #default="{ close }">
-                                    <div @change="close">
-                                        <ns-pos-grid-sort-control></ns-pos-grid-sort-control>
-                                    </div>
-                                    <div @click="close">
-                                        <ns-pos-grid-refresh-button></ns-pos-grid-refresh-button>
-                                    </div>
-                                    <div @click="close">
-                                        <ns-pos-product-entry-toolbar mode="grid-tools"></ns-pos-product-entry-toolbar>
-                                    </div>
-                                </template>
-                            </ns-pos-dropdown>
-                            <!-- 搜索放大镜 + 条码输入框与 7 项同行，扫码枪全局捕获保持不变 -->
-                            <ns-pos-product-entry-toolbar embedded mode="entry"></ns-pos-product-entry-toolbar>
-                        </div>
-                    </div>
-                </div>
                 <div id="cart-table-header" class="w-full text-fontcolor font-semibold flex">
                     <div class="w-full lg:w-4/6 p-2 border border-l-0 border-t-0">{{ __( 'Product' ) }}</div>
                     <div class="hidden lg:flex lg:w-1/6 p-2 border-b border-t-0">{{ __( 'Quantity' ) }}</div>
