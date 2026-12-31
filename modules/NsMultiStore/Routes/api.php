@@ -5,6 +5,7 @@ use App\Http\Middleware\NsRestrictMiddleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 use Modules\NsMultiStore\Http\Controllers\AutoCategoryRulesController;
+use Modules\NsMultiStore\Http\Controllers\CategoryCleanupController;
 use Modules\NsMultiStore\Http\Controllers\CategoryTemplateController;
 use Modules\NsMultiStore\Http\Controllers\ProductImportController;
 use Modules\NsMultiStore\Http\Controllers\ProductIsolationController;
@@ -70,5 +71,10 @@ Route::middleware( [ 'auth:sanctum', SubstituteBindings::class, ClearRequestCach
         Route::get( 'products/category-auto-rules/suggestion-config', [ AutoCategoryRulesController::class, 'getSuggestionConfig' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.read.categories' ) );
         Route::post( 'products/category-auto-rules/gap-categories', [ AutoCategoryRulesController::class, 'createGapCategories' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
+
+        Route::post( 'products/categories/cleanup/analyze', [ CategoryCleanupController::class, 'analyze' ] )
+            ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
+        Route::post( 'products/categories/cleanup/execute', [ CategoryCleanupController::class, 'execute' ] )
             ->middleware( NsRestrictMiddleware::arguments( 'nexopos.update.categories' ) );
     } );

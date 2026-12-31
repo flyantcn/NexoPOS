@@ -48,6 +48,7 @@ import nsReorderButton      from  './ns-reorder-button.vue';
 import nsProductImportButton from './ns-product-import-button.vue';
 import nsCategoryTemplateButton from './ns-category-template-button.vue';
 import nsAutoCategoryRulesButton from './ns-auto-category-rules-button.vue';
+import nsCategoryCleanupButton from './ns-category-cleanup-button.vue';
 import nsWidgetLayoutSelector from './ns-widget-layout-selector.vue';
 
 export { 
@@ -87,6 +88,7 @@ export {
     nsProductImportButton,
     nsCategoryTemplateButton,
     nsAutoCategoryRulesButton,
+    nsCategoryCleanupButton,
     nsDaterangePicker,
     nsNotice, 
     nsPaginate, 

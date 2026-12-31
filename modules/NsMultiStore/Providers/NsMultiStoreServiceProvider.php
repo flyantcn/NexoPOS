@@ -156,6 +156,9 @@ class NsMultiStoreServiceProvider extends ServiceProvider
             }
 
             $config[ 'autoCategoryRulesUrl' ] = ns()->url( '/api/products/category-auto-rules' );
+            $config[ 'categoryCleanupUrl' ] = ns()->url( '/api/products/categories/cleanup' );
+            $config[ 'canDeleteCategories' ] = ns()->allowedTo( 'nexopos.delete.categories' )
+                || ns()->allowedTo( 'nexopos.delete.own-store.categories' );
 
             return $config;
         }, 10 );
@@ -166,6 +169,10 @@ class NsMultiStoreServiceProvider extends ServiceProvider
         Hook::addFilter( ProductCategoryCrud::class . '@getHeaderButtons', function ( array $buttons ): array {
             if ( ns()->allowedTo( 'nexopos.update.categories' ) && ns()->allowedTo( 'nexopos.update.products' ) ) {
                 $buttons[] = 'nsAutoCategoryRulesButton';
+            }
+
+            if ( ns()->allowedTo( 'nexopos.update.categories' ) ) {
+                $buttons[] = 'nsCategoryCleanupButton';
             }
 
             return $buttons;
