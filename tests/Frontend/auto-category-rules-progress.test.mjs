@@ -195,3 +195,28 @@ test( 'reopening popup resumes a remembered token and close stops polling withou
     assert.equal( timers.length, 1 );
     assert.equal( storage.get( 'ns_auto_category_rules_progress_token' ), 'TOKEN-4' );
 } );
+
+test( 'suggestion dictionary populates editable textareas from built-in keywords', () => {
+    const { instance } = createInstance( {
+        get: () => ( {
+            subscribe: handlers => handlers.next( {
+                status: 'success',
+                data: {
+                    dictionary: [
+                        { id: 277, name: '饼干', keywords: [ '奥利奥', '巧克力派' ] },
+                        { id: 351, name: '槟榔', keywords: [ '口味王', '和成天下' ] },
+                    ],
+                },
+            } ),
+        } ),
+    }, { targetMode: 'suggested' } );
+
+    instance.loadSuggestionConfig();
+    assert.equal( instance.dictionaryEdits[ 277 ], '奥利奥, 巧克力派' );
+    assert.equal( instance.dictionaryEdits[ 351 ], '口味王, 和成天下' );
+    assert.equal( instance.dictionaryEditsList[ 1 ].keywords, '口味王, 和成天下' );
+
+    instance.resetKeywordOverrides();
+    assert.equal( instance.dictionaryEdits[ 351 ], '口味王, 和成天下' );
+    assert.equal( instance.keywordOverrides[ 351 ], undefined );
+} );

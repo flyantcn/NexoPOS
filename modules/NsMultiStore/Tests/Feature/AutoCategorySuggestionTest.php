@@ -27,6 +27,7 @@ use Modules\NsMultiStore\Services\AutoCategoryRulesService;
 use Modules\NsMultiStore\Services\CategorySuggestionService;
 use Modules\NsMultiStore\Services\StoreService;
 use Modules\NsMultiStore\Tests\Traits\WithEmployees;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class AutoCategorySuggestionTest extends TestCase
@@ -347,7 +348,7 @@ class AutoCategorySuggestionTest extends TestCase
         $this->assertArrayHasKey( (int) $semanticCategory->id, $legacyTargets );
 
         $created = $suggestions->ensureGapCategories( $store->id, $admin->id );
-        $this->assertCount( 4, $created[ 'created' ] );
+        $this->assertCount( 5, $created[ 'created' ] );
         $this->assertSame( [], $suggestions->ensureGapCategories( $store->id, $admin->id )[ 'created' ] );
 
         foreach ( $created[ 'categories' ] as $gapId ) {
@@ -356,6 +357,11 @@ class AutoCategorySuggestionTest extends TestCase
             $this->assertSame( 1, (int) $category->displays_on_pos );
             $this->assertContains( (int) $category->parent_id, CategorySuggestionService::STANDARD_ROOT_IDS );
         }
+
+        $betelId = $created[ 'categories' ][ 'betel' ];
+        $this->assertSame( '槟榔', (string) ProductCategory::find( $betelId )->name );
+        $this->assertSame( 286, (int) ProductCategory::find( $betelId )->parent_id );
+        $this->assertNull( ProductCategory::find( 286 )->store_id );
 
         // Platform standard tree remains untouched.
         $this->assertNull( ProductCategory::find( 268 )->store_id );
@@ -507,5 +513,120 @@ class AutoCategorySuggestionTest extends TestCase
         $this->assertSame( 520, (int) ProductCategory::find( 278 )->total_items );
         $this->assertSame( $otherSource->id, (int) Product::withoutGlobalScopes()->find( $pOtherStore->id )->category_id );
         $this->assertSame( $source->id, (int) Product::withoutGlobalScopes()->find( $pPlatform->id )->category_id );
+    }
+
+    public function test_curated_seed_keywords_map_specific_products_and_single_category_brands(): void
+    {
+        $store = $this->makeStore();
+        $admin = $this->createEmployee( [ $store ], Role::STOREADMIN );
+        $this->createdUserIds[] = $admin->id;
+        $this->bindStore( $store );
+        $this->actingAs( $admin );
+
+        $suggestions = app( CategorySuggestionService::class );
+        $gaps = $suggestions->ensureGapCategories( $store->id, $admin->id )[ 'categories' ];
+        $rule = [ 'target_mode' => 'suggested', 'target_scope' => CategorySuggestionService::SCOPE_STANDARD ];
+        $dictionary = $suggestions->buildDictionary( $rule, $store->id );
+        $targets = $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id );
+
+        $expectations = [
+            '奥利奥夹心饼干' => 277,
+            '白象汤好喝鸡汤面' => 299,
+            '黄金叶香烟' => 287,
+            '红旗渠' => 287,
+            '100元口味王' => $gaps[ 'betel' ],
+            '和成天下口味王青果槟榔25g' => $gaps[ 'betel' ],
+            '宾之郎老湘潭精巧装' => $gaps[ 'betel' ],
+            '张新发5元分享装' => $gaps[ 'betel' ],
+            '榔皇尚槟榔' => $gaps[ 'betel' ],
+            '乐事无限黄瓜味薯片' => 276,
+            '卡游奥特英雄卡片' => $gaps[ 'toys' ],
+            '鹌鹑蛋魔芋' => 293,
+            '粉面菜蛋桶面' => 299,
+            '好趣味素牛肉点心面' => 299,
+            '磁力安静书' => $gaps[ 'toys' ],
+            '苏打气泡水' => 272,
+            '手镯' => $gaps[ 'misc' ],
+        ];
+
+        foreach ( $expectations as $name => $categoryId ) {
+            $result = $suggestions->suggestProduct( $name, $dictionary, $targets );
+            $this->assertSame( $categoryId, $result[ 'suggested_category_id' ], $name );
+            $this->assertFalse( $result[ 'unmatched' ], $name );
+        }
+
+        // Generic short/flavor words are deliberately absent so they cannot steal matches.
+        foreach ( [ '香辣派对', '鸡蛋饼干', '礼盒', '毛巾卷蓝莓味', '农夫山泉茶派茉莉花柠檬茶' ] as $name ) {
+            $result = $suggestions->suggestProduct( $name, $dictionary, $targets );
+            $this->assertNotSame( 294, $result[ 'suggested_category_id' ], $name );
+            $this->assertNotSame( 305, $result[ 'suggested_category_id' ], $name );
+        }
+
+        $this->assertTrue( $suggestions->suggestProduct( '香辣派对', $dictionary, $targets )[ 'unmatched' ] );
+        $this->assertSame( 277, $suggestions->suggestProduct( '鸡蛋饼干', $dictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertTrue( $suggestions->suggestProduct( '礼盒', $dictionary, $targets )[ 'unmatched' ] );
+    }
+
+    public function test_learned_keywords_reject_flavors_specs_fragments_and_cross_category_brands(): void
+    {
+        $suggestions = app( CategorySuggestionService::class );
+        $extract = new ReflectionMethod( $suggestions, 'extractTerms' );
+
+        $terms = $extract->invoke( $suggestions, '超佰味草莓味元气丸子180g 猫山王榴莲饼 麻酱素牛筋 了味 子水 的猫 猫香 百草味 三只松鼠 农夫山泉 4袋 12克' );
+
+        $this->assertNotContains( '草莓味', $terms );
+        $this->assertNotContains( '榴莲', $terms );
+        $this->assertNotContains( '麻酱', $terms );
+        $this->assertNotContains( '了味', $terms );
+        $this->assertNotContains( '子水', $terms );
+        $this->assertNotContains( '的猫', $terms );
+        $this->assertNotContains( '猫香', $terms );
+        $this->assertNotContains( '百草味', $terms );
+        $this->assertNotContains( '三只松鼠', $terms );
+        $this->assertNotContains( '农夫山泉', $terms );
+
+        foreach ( $terms as $term ) {
+            $this->assertGreaterThanOrEqual( 3, mb_strlen( $term ) );
+            $this->assertNotSame( '味', mb_substr( $term, -1 ) );
+            $this->assertSame( 0, preg_match( '/^[a-z0-9\W_]+$/iu', $term ) );
+        }
+
+        $this->assertContains( '元气丸子', $terms );
+        $this->assertContains( '素牛筋', $terms );
+    }
+
+    public function test_builtin_keyword_updates_do_not_override_user_edits_and_generic_words_are_penalized(): void
+    {
+        $store = $this->makeStore();
+        $this->bindStore( $store );
+
+        $suggestions = app( CategorySuggestionService::class );
+        $gaps = $suggestions->ensureGapCategories( $store->id, 1 )[ 'categories' ];
+        $rule = [ 'target_mode' => 'suggested', 'target_scope' => CategorySuggestionService::SCOPE_STANDARD ];
+        $targets = $suggestions->availableTargets( CategorySuggestionService::SCOPE_STANDARD, $store->id );
+
+        $dictionary = $suggestions->buildDictionary( $rule, $store->id );
+        $default = $suggestions->suggestProduct( '特制奥利奥', $dictionary, $targets );
+        $this->assertSame( 277, $default[ 'suggested_category_id' ] );
+        $this->assertSame( CategorySuggestionService::CONFIDENCE_HIGH, $default[ 'confidence' ] );
+
+        $overrideRule = array_merge( $rule, [
+            'keyword_overrides' => [ 277 => [ '特制奥利奥' ] ],
+        ] );
+        $overrideDictionary = $suggestions->buildDictionary( $overrideRule, $store->id );
+        $this->assertSame( 277, $suggestions->suggestProduct( '特制奥利奥礼盒', $overrideDictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertTrue( $suggestions->suggestProduct( '奥利奥', $overrideDictionary, $targets )[ 'unmatched' ] );
+        $this->assertSame( 299, $suggestions->suggestProduct( '白象汤好喝', $overrideDictionary, $targets )[ 'suggested_category_id' ] );
+
+        $betelOverride = array_merge( $rule, [
+            'keyword_overrides' => [ $gaps[ 'betel' ] => [ '口味王' ] ],
+        ] );
+        $betelDictionary = $suggestions->buildDictionary( $betelOverride, $store->id );
+        $this->assertSame( $gaps[ 'betel' ], $suggestions->suggestProduct( '100元口味王', $betelDictionary, $targets )[ 'suggested_category_id' ] );
+        $this->assertTrue( $suggestions->suggestProduct( '和成天下', $betelDictionary, $targets )[ 'unmatched' ] );
+
+        $generic = collect( $dictionary )->first( fn( array $entry ) => $entry[ 'cat' ] === 275 && $entry[ 'kw' ] === '零食' );
+        $specific = collect( $dictionary )->first( fn( array $entry ) => $entry[ 'cat' ] === 299 && $entry[ 'kw' ] === '点心面' );
+        $this->assertLessThan( $specific[ 'score' ], $generic[ 'score' ] );
     }
 }

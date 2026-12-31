@@ -492,7 +492,7 @@ export default {
                         }
 
                         this.suggestionConfig = response?.data || null;
-                        this.dictionaryEdits = {};
+                        this.syncDictionaryEdits();
                     },
                     error: () => {}
                 } );
@@ -534,9 +534,18 @@ export default {
             this.resetPreview();
             nsSnackBar.success( __( 'Keyword dictionary has been saved.' ) );
         },
+        syncDictionaryEdits() {
+            const edits = {};
+
+            ( ( this.suggestionConfig && this.suggestionConfig.dictionary ) || [] ).forEach( entry => {
+                edits[ entry.id ] = ( entry.keywords || [] ).join( ', ' );
+            } );
+
+            this.dictionaryEdits = edits;
+        },
         resetKeywordOverrides() {
             this.keywordOverrides = {};
-            this.dictionaryEdits = {};
+            this.syncDictionaryEdits();
             this.showDictionary = false;
             this.suggestionsConfirmed = false;
             this.resetPreview();
