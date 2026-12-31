@@ -1,18 +1,18 @@
 <template>
     <div
         id="pos-cart-tabs"
-        class="w-9 h-full flex flex-col items-center gap-1 px-0.5 py-1 border-r border-box-edge shrink-0 overflow-y-auto overflow-x-hidden">
+        class="w-14 h-full flex flex-col items-center gap-1.5 px-1 py-2 border-r border-box-edge bg-input/40 shrink-0 overflow-y-auto overflow-x-hidden">
         <div
             v-for="( tab, index ) of state.tabs"
             :key="tab.id"
             :id="'pos-cart-tab-' + ( index + 1 )"
             @click="selectTab( tab.id )"
-            :class="tab.id === state.activeTabId ? 'bg-input-button border-primary' : 'bg-input border-box-edge'"
-            class="pos-cart-tab-item w-full flex flex-col items-center gap-1 px-0.5 py-1 rounded border cursor-pointer shrink-0 text-[11px] text-fontcolor">
+            :class="tab.id === state.activeTabId ? 'bg-input-button border-primary shadow-sm' : 'bg-input border-box-edge hover:bg-input-button/60'"
+            class="pos-cart-tab-item w-full flex flex-col items-center gap-1.5 px-1 py-2 rounded-md border cursor-pointer shrink-0 text-fontcolor transition-colors">
             <span
                 v-if="editingId !== tab.id"
                 @click.stop="startRename( tab )"
-                class="pos-cart-tab-label"
+                class="pos-cart-tab-label font-semibold tracking-wide"
                 :title="__( 'Click to rename' ) + ': ' + tabDisplayName( tab )">{{ tabDisplayName( tab ) }}</span>
             <input
                 v-else
@@ -21,15 +21,15 @@
                 @keyup.enter.prevent="saveRename( tab.id )"
                 @keyup.esc.prevent="cancelRename()"
                 @blur="saveRename( tab.id )"
-                class="w-full min-w-0 px-0.5 text-[11px] text-center rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
-            <span class="opacity-80">{{ tabItemCount( tab ) }}</span>
+                class="w-full min-w-0 px-1 text-[11px] text-center rounded border border-box-edge bg-input-button text-fontcolor outline-hidden" />
+            <span class="pos-cart-tab-count px-1.5 py-0.5 rounded-full bg-primary/10 text-[10px] font-semibold leading-none">{{ tabItemCount( tab ) }}</span>
             <ns-pos-amount :value="tabTotal( tab )" compact />
             <button
                 type="button"
                 @click.stop="closeTab( tab.id )"
                 :disabled="state.tabs.length <= 1"
                 :title="__( 'Close Cart Tab' )"
-                class="shrink-0 px-0.5 hover:text-error-secondary disabled:opacity-30">
+                class="shrink-0 w-5 h-5 flex items-center justify-center rounded hover:bg-error-primary/10 hover:text-error-secondary disabled:opacity-25">
                 <i class="las la-times"></i>
             </button>
         </div>
@@ -39,21 +39,25 @@
             @click="createTab()"
             :disabled="! canCreateTab"
             :title="__( 'New Cart Tab' )"
-            class="shrink-0 w-full h-7 flex items-center justify-center rounded border border-box-edge bg-input hover:bg-input-button disabled:opacity-40">
+            class="shrink-0 w-full h-8 flex items-center justify-center rounded-md border border-dashed border-box-edge bg-input hover:bg-input-button hover:border-primary disabled:opacity-40 transition-colors">
             <i class="las la-plus"></i>
         </button>
     </div>
 </template>
 
 <style scoped>
+.pos-cart-tabs-rail,
+#pos-cart-tabs {
+    scrollbar-width: thin;
+}
+
 .pos-cart-tab-label {
     writing-mode: vertical-rl;
     text-orientation: upright;
-    font-size: 10px;
-    line-height: 1.1;
-    max-height: 3.5rem;
+    font-size: 11px;
+    line-height: 1.2;
+    max-height: 3.75rem;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
@@ -61,7 +65,7 @@
     flex-direction: column;
     gap: 0;
     font-size: 10px;
-    line-height: 1.15;
+    line-height: 1.2;
     text-align: center;
 }
 </style>

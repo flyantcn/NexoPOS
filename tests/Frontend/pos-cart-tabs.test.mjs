@@ -117,6 +117,39 @@ test( 'starts with one empty tab and reserves built-in Chinese labels', () => {
     assert.equal( zh[ 'Maximum number of cart tabs reached.' ], '已达到购物车标签数量上限（9 个）。' );
 } );
 
+test( 'active tab count and total update live on product add, edit and delete', async () => {
+    const { manager, host } = createManager();
+    const tab = manager.activeTab;
+
+    host.products.next( [ makeLine( 101, 2 ) ] );
+    host.order.next( { ...host.order.getValue(), total: 12.5 } );
+    assert.equal( manager.tabItemCount( tab ), 2 );
+    assert.equal( manager.tabTotal( tab ), 12.5 );
+
+    host.products.next( [ makeLine( 101, 1 ), makeLine( 202, 3 ) ] );
+    host.order.next( { ...host.order.getValue(), total: 25 } );
+    assert.equal( manager.tabItemCount( tab ), 4 );
+    assert.equal( manager.tabTotal( tab ), 25 );
+
+    host.products.next( [ makeLine( 202, 1 ) ] );
+    host.order.next( { ...host.order.getValue(), total: 5 } );
+    assert.equal( manager.tabItemCount( tab ), 1 );
+    assert.equal( manager.tabTotal( tab ), 5 );
+
+    host.products.next( [] );
+    host.order.next( { ...host.order.getValue(), total: 0 } );
+    assert.equal( manager.tabItemCount( tab ), 0 );
+    assert.equal( manager.tabTotal( tab ), 0 );
+
+    const tab2 = await manager.createTab();
+    host.products.next( [ makeLine( 303, 3 ) ] );
+    host.order.next( { ...host.order.getValue(), total: 15 } );
+    assert.equal( manager.tabItemCount( tab2 ), 3 );
+    assert.equal( manager.tabTotal( tab2 ), 15 );
+    assert.equal( manager.tabItemCount( tab ), 0 );
+    assert.equal( manager.tabTotal( tab ), 0 );
+} );
+
 test( 'createTab and switchTo preserve customer, products, quantity, discount, coupons, note, type and payments', async () => {
     const { manager, host } = createManager();
     const tab1 = manager.activeTab;
@@ -293,7 +326,8 @@ test( 'UI positions vertical tab rail left of cart, registers Alt+1..9 and uses 
     assert.match( cart, /<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs><\/ns-pos-cart-tabs>/ );
     assert.match( tabs, /id="pos-cart-tabs"/ );
     assert.match( cart, /<div id="cart-toolbox"[\s\S]*?<\/div>\s*<div class="flex flex-auto overflow-hidden">\s*<ns-pos-cart-tabs>/ );
-    assert.match( tabs, /w-9 h-full flex flex-col items-center gap-1/ );
+    assert.match( tabs, /w-14 h-full flex flex-col items-center gap-1\.5/ );
+    assert.match( tabs, /pos-cart-tab-count/ );
     assert.match( tabs, /writing-mode: vertical-rl/ );
     assert.match( tabs, /nsHotPress\s*\.create\( `ns_pos_cart_tab_\$\{ index \}` \)/ );
     assert.match( tabs, /\.whenNotVisible\( \[ '\.is-popup' \] \)/ );

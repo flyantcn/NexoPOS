@@ -54,6 +54,7 @@ export class PosCartTabs {
     private sequence = 0;
     private idSequence = 0;
     private isPaying = false;
+    private subscriptions: { unsubscribe(): void }[] = [];
 
     constructor( host: PosCartHost ) {
         this.host = host;
@@ -62,6 +63,16 @@ export class PosCartTabs {
             tabs: [ first ],
             activeTabId: first.id,
         } );
+
+        this.subscriptions.push(
+            host.order.subscribe( () => this.syncActiveSnapshot() ),
+            host.products.subscribe( () => this.syncActiveSnapshot() )
+        );
+    }
+
+    destroy(): void {
+        this.subscriptions.forEach( subscription => subscription.unsubscribe() );
+        this.subscriptions = [];
     }
 
     get tabs(): PosCartTab[] {
@@ -151,6 +162,15 @@ export class PosCartTabs {
         };
         active.updatedAt = Date.now();
         this.emit();
+    }
+
+    /**
+     * Keep the active tab snapshot in sync with live cart mutations so its
+     * item count and amount refresh immediately on add, edit, delete, discount
+     * or coupon changes without requiring a tab switch.
+     */
+    private syncActiveSnapshot(): void {
+        this.snapshotCurrent();
     }
 
     private async restoreSnapshot( snapshot: PosCartSnapshot ): Promise<void> {
