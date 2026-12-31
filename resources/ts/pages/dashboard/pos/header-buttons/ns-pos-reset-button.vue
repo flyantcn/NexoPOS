@@ -20,7 +20,7 @@ export default {
                 message: __( "The current order will be cleared. But not deleted if it's persistent. Would you like to proceed ?" ),
                 onAction: ( action ) => {
                     if ( action ) {
-                        POS.reset();
+                        POS.resetCurrentCart();
                     }
                 }
             });

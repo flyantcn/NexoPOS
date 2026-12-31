@@ -45,7 +45,7 @@ export default {
                 message: __( 'Would you like to clear the current cart?' ),
                 onAction: ( action ) => {
                     if ( action ) {
-                        POS.reset();
+                        POS.resetCurrentCart();
                     }
                 }
             });

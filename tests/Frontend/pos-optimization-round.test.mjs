@@ -64,7 +64,8 @@ test( 'cart delete icon decrements quantity without confirmation and removes las
     assert.equal( instance.decrementingIndex, null );
 } );
 
-test( 'clear cart button disables when empty and asks lightweight confirmation before POS.reset', () => {
+test( 'clear cart button disables when empty and asks lightweight confirmation before POS.resetCurrentCart', () => {
+    assert.match( clearCartButton, /POS\.resetCurrentCart\(\)/ );
     assert.match( clearCartButton, /__\( 'Clear Cart' \)/ );
     assert.match( clearCartButton, /isEmpty\(\) \? 'opacity-50 cursor-not-allowed' : ''/ );
     assert.match( clearCartButton, /Popup\.show\( nsPosConfirmPopupVue/ );
@@ -82,7 +83,11 @@ test( 'clear cart button disables when empty and asks lightweight confirmation b
         __: ( value ) => value,
         Popup: { show: ( popup, params ) => shown.push( { popup, params } ) },
         nsPosConfirmPopupVue: { name: 'ns-pos-confirm-popup' },
-        POS: { reset: () => resets++, products: { getValue: () => cartProducts } },
+        POS: {
+            reset: () => { throw new Error( 'POS.reset should not be called' ); },
+            resetCurrentCart: () => resets++,
+            products: { getValue: () => cartProducts },
+        },
     };
     const code = script
         .replace( /^\s*import .*?;\s*$/gm, '' )

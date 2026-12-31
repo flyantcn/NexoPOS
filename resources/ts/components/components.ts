@@ -50,6 +50,7 @@ import nsCategoryTemplateButton from './ns-category-template-button.vue';
 import nsAutoCategoryRulesButton from './ns-auto-category-rules-button.vue';
 import nsCategoryCleanupButton from './ns-category-cleanup-button.vue';
 import nsWidgetLayoutSelector from './ns-widget-layout-selector.vue';
+import nsPosCartTabs from '~/pages/dashboard/pos/ns-pos-cart-tabs.vue';
 
 export { 
     nsMenu, 
@@ -104,4 +105,5 @@ export {
     nsAvatarImage,
     nsNumpadPopup,
     nsWidgetLayoutSelector,
+    nsPosCartTabs,
 };

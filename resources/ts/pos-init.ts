@@ -36,6 +36,7 @@ import { ReactiveObject } from "./libraries/reactive-objects";
 import { cartSatisfiesCouponRestrictions } from "./libraries/coupon-eligibility";
 import { resolvePosSection } from "./libraries/pos-layout-state";
 import { setPosSetting, unsetPosSetting } from "./libraries/pos-settings-state";
+import { PosCartTabs } from "./libraries/pos-cart-tabs";
 
 /**
  * these are dynamic component
@@ -89,6 +90,16 @@ export class POS {
     private wirelessSocket: Socket | null = null;
     
     public print: Print;
+
+    public cartTabs: PosCartTabs;
+
+    get isSubmitting(): boolean {
+        return this._isSubmitting;
+    }
+
+    get processingAddQueue(): boolean {
+        return this._processingAddQueue;
+    }
 
     private defaultOrder = (): Order => {
         const order: Order = {
@@ -199,10 +210,6 @@ export class POS {
         return this._responsive;
     }
 
-    get processingAddQueue() {
-        return this._processingAddQueue;
-    }
-
     get cartButtons() {
         return this._cartButtons;
     }
@@ -211,10 +218,17 @@ export class POS {
         return this._cartHeaderButtons;
     }
 
+    /**
+     * Full POS reset: clears the active cart AND shared contexts
+     * (customers, breadcrumbs, cart buttons, boot guards, initial queue).
+     * Used only on POS boot and register session changes; regular "Clear Cart"
+     * / checkout / hold / void actions must call resetCurrentCart() instead.
+     */
     async reset() {
         return new Promise(async (resolve, reject) => {
             try {
                 this._isSubmitting = false;
+                this.cartTabs?.resetToSingleEmpty();
 
                 /**
                  * to reset order details
@@ -256,6 +270,42 @@ export class POS {
                 reject( exception );
             }
         });
+    }
+
+    /**
+     * Reset only the active cart tab (or switch to the next non-empty tab),
+     * preserving other tabs and shared POS contexts.
+     */
+    async resetCurrentCart( switchToNextNonEmpty = false ) {
+        const previousTabId = this.cartTabs?.activeTabId;
+        this._isSubmitting = false;
+        nsHooks.doAction( 'ns-before-cart-reset' );
+
+        const target = await this.cartTabs?.resetCurrentTab( switchToNextNonEmpty );
+
+        /**
+         * Only re-run boot guards and the initial queue when the active cart
+         * remains empty. Running them after switching to another populated tab
+         * would overwrite its customer, tax group and order type with defaults.
+         */
+        if ( ! target || target.id === previousTabId ) {
+            await this.processBootGuards();
+            await this.processInitialQueue();
+
+            const selectedTypes = Object.values( this.types.getValue() )
+                .filter( ( type: any ) => type.selected );
+
+            if ( selectedTypes.length > 0 ) {
+                const order = this.order.getValue();
+                order.type = selectedTypes[ 0 ];
+                this.order.next( order );
+            }
+        }
+
+        nsHooks.doAction( 'ns-after-cart-changed' );
+        nsHooks.doAction( 'ns-after-cart-reset' );
+
+        return true;
     }
 
     /**
@@ -389,6 +439,7 @@ export class POS {
         this._selectedPaymentType = new BehaviorSubject<PaymentType>(null);
         this._cartButtons = new BehaviorSubject<{ [key: string]: any }>({})
         this._cartHeaderButtons = new BehaviorSubject<{ [key: string]: any }>({});
+        this.cartTabs = new PosCartTabs( this );
         this._orderTypeProcessQueue = [
             delivery,
         ];
@@ -1289,7 +1340,7 @@ export class POS {
             .subscribe({
                 next: result => {
                     resolve(result);
-                    this.reset();
+                    this.resetCurrentCart( true );
 
                     /**
                      * will trigger an acction when
@@ -2388,7 +2439,7 @@ export class POS {
                                 .subscribe({
                                     next: (result: any) => {
                                         nsSnackBar.success(result.message);
-                                        this.reset();
+                                        this.resetCurrentCart();
                                     },
                                     error: (error) => {
                                         return nsSnackBar.error(error.message);
@@ -2407,7 +2458,7 @@ export class POS {
                                 .subscribe({
                                     next: (result: any) => {
                                         nsSnackBar.success(result.message);
-                                        this.reset();
+                                        this.resetCurrentCart();
                                     },
                                     error: (error) => {
                                         return nsSnackBar.error(error.message);

@@ -9,6 +9,7 @@
                 {{ __( 'Products' ) }}
             </div>
         </div>
+        <ns-pos-cart-tabs></ns-pos-cart-tabs>
         <div class="rounded shadow ns-tab-item flex-auto flex overflow-hidden">
             <div class="cart-table flex flex-auto flex-col overflow-hidden">
                 <div id="cart-toolbox" class="w-full p-2 border-b">
@@ -215,9 +216,11 @@ import { defineAsyncComponent, Ref } from 'vue';
 import ActionPermissions from '~/libraries/action-permissions';
 import { normalizePosLayout } from '~/libraries/pos-layout-state';
 import nsPosProductEntryToolbar from './ns-pos-product-entry-toolbar.vue';
+import nsPosCartTabs from './ns-pos-cart-tabs.vue';
 
 export default {
     name: 'ns-pos-cart',
+    components: { nsPosCartTabs },
     data: () => {
         return {
             popup : null,

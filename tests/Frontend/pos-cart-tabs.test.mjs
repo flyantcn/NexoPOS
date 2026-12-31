@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import { transformSync } from 'esbuild';
+
+const require = createRequire( import.meta.url );
+const { BehaviorSubject } = require( 'rxjs' );
+const read = ( path ) => readFileSync( new URL( '../../' + path, import.meta.url ), 'utf8' );
+const zh = JSON.parse( read( 'lang/zh.json' ) );
+
+const source = transformSync( read( 'resources/ts/libraries/pos-cart-tabs.ts' ), {
+    loader: 'ts',
+    format: 'cjs',
+    target: 'es2022',
+} ).code;
+
+const createHost = ( overrides = {} ) => {
+    const order = {
+        discount_type: null,
+        discount: 0,
+        discount_percentage: 0,
+        total: 0,
+        products: [],
+        payments: [],
+        coupons: [],
+        taxes: [],
+        addresses: {},
+        customer: undefined,
+        customer_id: undefined,
+        note: '',
+        type: undefined,
+        ...( overrides.order || {} ),
+    };
+    const host = {
+        order: new BehaviorSubject( order ),
+        products: new BehaviorSubject( overrides.products || [] ),
+        selectedPaymentType: new BehaviorSubject( { identifier: 'cash-payment' } ),
+        isSubmitting: false,
+        processingAddQueue: false,
+        defaultOrder: () => ( {
+            discount_type: null, discount: 0, discount_percentage: 0, total: 0,
+            products: [], payments: [], coupons: [], taxes: [], addresses: {},
+            customer: undefined, customer_id: undefined, note: '',
+        } ),
+        refreshCart: () => {
+            const current = host.order.getValue();
+            current.products = host.products.getValue();
+            host.order.next( current );
+        },
+    };
+    return host;
+};
+
+const createManager = ( host = createHost(), options = {} ) => {
+    const errors = [];
+    const confirmations = [];
+    const popups = options.popups ?? [];
+    const sandbox = {
+        module: { exports: {} },
+        exports: {},
+        require: ( id ) => {
+            if ( id === 'rxjs' ) return { BehaviorSubject };
+            if ( id === './popup' ) return {
+                Popup: {
+                    show: ( component, params ) => {
+                        confirmations.push( params );
+                        params.onAction?.( options.confirmAction !== undefined ? options.confirmAction : true );
+                    },
+                },
+            };
+            if ( id.includes( 'ns-pos-confirm-popup' ) ) return {};
+            throw new Error( 'Unexpected require: ' + id );
+        },
+        document: { querySelectorAll: () => popups },
+        nsSnackBar: { error: ( message ) => errors.push( message ) },
+        __: ( key ) => zh[ key ] || key,
+        console,
+        Date,
+        Math,
+        Array,
+        Number,
+        String,
+        Object,
+        Promise,
+    };
+    sandbox.exports = sandbox.module.exports;
+    vm.runInNewContext( source, sandbox );
+    const { PosCartTabs } = sandbox.module.exports;
+    return { manager: new PosCartTabs( host ), errors, confirmations, host };
+};
+
+const makeLine = ( id, quantity = 1 ) => {
+    const original = () => ( { id, stock_management: 'enabled', type: 'materialized' } );
+    const quantities = () => ( { id, quantity: 10, sale_price_edit: 5 } );
+    return {
+        product_id: id,
+        name: `Product ${ id }`,
+        quantity,
+        unit_price: 5,
+        total_price: 5 * quantity,
+        $original: original,
+        $quantities: quantities,
+        product: { id, unit_quantities: [ { id, quantity: 10 } ] },
+    };
+};
+
+test( 'starts with one empty tab and reserves built-in Chinese labels', () => {
+    const { manager } = createManager();
+    assert.equal( manager.tabs.length, 1 );
+    assert.equal( manager.activeTabId, manager.tabs[ 0 ].id );
+    assert.equal( manager.tabs[ 0 ].name, '订单 1' );
+    assert.equal( manager.tabItemCount( manager.tabs[ 0 ] ), 0 );
+    assert.equal( zh[ 'Close Cart Tab' ], '关闭购物车标签' );
+    assert.equal( zh[ 'New Cart Tab' ], '新建购物车标签' );
+    assert.equal( zh[ 'Maximum number of cart tabs reached.' ], '已达到购物车标签数量上限（9 个）。' );
+} );
+
+test( 'createTab and switchTo preserve customer, products, quantity, discount, coupons, note, type and payments', async () => {
+    const { manager, host } = createManager();
+    const tab1 = manager.activeTab;
+    const lineA = makeLine( 101, 2 );
+
+    host.products.next( [ lineA ] );
+    host.order.next( {
+        ...host.order.getValue(),
+        customer: { id: 7, name: '客户A' },
+        customer_id: 7,
+        discount_type: 'flat',
+        discount: 3,
+        coupons: [ { name: 'COUPON1', value: 2 } ],
+        note: '先挑货',
+        type: { identifier: 'takeaway', label: '外带' },
+        payments: [ { identifier: 'cash-payment', value: 10 } ],
+        total: 7,
+    } );
+    await manager.switchTo( tab1.id ); // snapshot current state
+
+    const tab2 = await manager.createTab();
+    assert.equal( manager.tabs.length, 2 );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( manager.tabItemCount( tab2 ), 0 );
+    assert.equal( host.products.getValue().length, 0 );
+
+    host.products.next( [ makeLine( 202, 3 ) ] );
+    await manager.switchTo( tab2.id );
+
+    assert.equal( await manager.switchTo( tab1.id ), true );
+    assert.equal( host.products.getValue().length, 1 );
+    assert.equal( host.products.getValue()[ 0 ].product_id, 101 );
+    assert.equal( host.products.getValue()[ 0 ].quantity, 2 );
+    assert.equal( host.products.getValue()[ 0 ].$original().id, 101 );
+    assert.equal( host.products.getValue()[ 0 ].$quantities().quantity, 10 );
+    const order = host.order.getValue();
+    assert.equal( order.customer.name, '客户A' );
+    assert.equal( order.discount, 3 );
+    assert.equal( order.coupons[ 0 ].name, 'COUPON1' );
+    assert.equal( order.note, '先挑货' );
+    assert.equal( order.type.identifier, 'takeaway' );
+    assert.equal( order.payments[ 0 ].value, 10 );
+    assert.equal( host.selectedPaymentType.getValue(), null );
+
+    assert.equal( await manager.switchTo( tab2.id ), true );
+    assert.equal( host.products.getValue()[ 0 ].product_id, 202 );
+    assert.equal( host.order.getValue().customer, undefined );
+} );
+
+test( 'resetCurrentTab clears only the active tab and keeps neighbours', async () => {
+    const { manager, host } = createManager();
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101, 2 ) ] );
+    await manager.switchTo( tab1.id );
+
+    const tab2 = await manager.createTab();
+    host.products.next( [ makeLine( 202, 5 ) ] );
+    await manager.switchTo( tab2.id );
+
+    await manager.resetCurrentTab();
+    assert.equal( manager.tabs.length, 2 );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( manager.tabItemCount( manager.activeTab ), 0 );
+    assert.equal( manager.tabItemCount( tab1 ), 2 );
+
+    await manager.switchTo( tab1.id );
+    assert.equal( host.products.getValue()[ 0 ].product_id, 101 );
+} );
+
+test( 'resetCurrentTab(true) switches to next non-empty tab after checkout, or stays empty when none', async () => {
+    const { manager, host } = createManager();
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101, 1 ) ] );
+    await manager.switchTo( tab1.id );
+
+    const tab2 = await manager.createTab();
+    host.products.next( [ makeLine( 202, 4 ) ] );
+    await manager.switchTo( tab2.id );
+
+    await manager.switchTo( tab1.id );
+    const target = await manager.resetCurrentTab( true );
+    assert.equal( target.id, tab2.id );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( manager.tabItemCount( tab1 ), 0 );
+    assert.equal( manager.tabItemCount( tab2 ), 4 );
+    assert.equal( host.products.getValue()[ 0 ].product_id, 202 );
+
+    await manager.resetCurrentTab( true );
+    assert.equal( manager.tabs.length, 2 );
+    assert.equal( manager.activeTabId, tab2.id );
+    assert.equal( manager.tabItemCount( manager.activeTab ), 0 );
+} );
+
+test( 'closeTab refuses the last tab and asks confirmation for non-empty tabs', async () => {
+    const { manager, host, errors, confirmations } = createManager();
+    assert.equal( await manager.closeTab( manager.activeTabId ), false );
+    assert.equal( errors[ 0 ], zh[ 'The last cart tab cannot be closed.' ] );
+
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101 ) ] );
+    await manager.switchTo( tab1.id );
+    const tab2 = await manager.createTab();
+
+    assert.equal( await manager.closeTab( tab1.id ), true );
+    assert.equal( confirmations.length, 1 );
+    assert.equal( confirmations[ 0 ].title, '关闭购物车标签' );
+    assert.equal( manager.tabs.length, 1 );
+    assert.equal( manager.activeTabId, tab2.id );
+} );
+
+test( 'closeTab respects cancellation', async () => {
+    const { manager, host } = createManager( createHost(), { confirmAction: false } );
+    const tab1 = manager.activeTab;
+    host.products.next( [ makeLine( 101 ) ] );
+    await manager.switchTo( tab1.id );
+    await manager.createTab();
+
+    assert.equal( await manager.closeTab( tab1.id ), false );
+    assert.equal( manager.tabs.length, 2 );
+} );
+
+test( 'caps tabs at 9 with snackbar warning', async () => {
+    const { manager, errors } = createManager();
+    for ( let i = 0; i < 8; i++ ) {
+        assert.ok( await manager.createTab() );
+    }
+    assert.equal( manager.tabs.length, 9 );
+    assert.equal( manager.canCreateTab, false );
+    assert.equal( await manager.createTab(), null );
+    assert.equal( errors[ 0 ], zh[ 'Maximum number of cart tabs reached.' ] );
+    assert.equal( manager.tabs[ 8 ].name, '订单 9' );
+} );
+
+test( 'renameTab updates the name and displays customer name when present', async () => {
+    const { manager, host } = createManager();
+    const tab = manager.activeTab;
+    assert.equal( manager.renameTab( tab.id, '客户A购物车' ), true );
+    assert.equal( manager.tabDisplayName( manager.activeTab ), '客户A购物车' );
+
+    host.order.next( { ...host.order.getValue(), customer: { id: 1, name: '张三' } } );
+    assert.equal( manager.tabDisplayName( manager.activeTab ), '客户A购物车 · 张三' );
+    assert.equal( manager.renameTab( tab.id, '  ' ), false );
+} );
+
+test( 'blocks switching while a popup, submit, add queue or payment is active', async () => {
+    const { manager, host, errors } = createManager( createHost(), { popups: [ {} ] } );
+    const first = manager.activeTabId;
+    const second = await ( async () => {
+        const created = await manager.createTab();
+        return created;
+    } )();
+    assert.equal( second, null );
+    assert.equal( errors.at( -1 ), zh[ 'Please close the popup or wait until submission completes before switching carts.' ] );
+
+    manager.state.next( { tabs: manager.tabs, activeTabId: first } );
+    host.isSubmitting = true;
+    assert.equal( await manager.switchTo( manager.tabs[ 0 ].id ), false );
+    host.isSubmitting = false;
+    host.processingAddQueue = true;
+    assert.equal( await manager.switchTo( manager.tabs[ 0 ].id ), false );
+    host.processingAddQueue = false;
+    manager.setPaying( true );
+    assert.equal( await manager.switchTo( manager.tabs[ 0 ].id ), false );
+} );
+
+test( 'UI positions tab strip below #tools, registers Alt+1..9 and uses Chinese keys', () => {
+    const cart = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart.vue' );
+    const tabs = read( 'resources/ts/pages/dashboard/pos/ns-pos-cart-tabs.vue' );
+    const init = read( 'resources/ts/pos-init.ts' );
+    const voidButton = read( 'resources/ts/pages/dashboard/pos/cart-buttons/ns-pos-void-button.vue' );
+    const resetButton = read( 'resources/ts/pages/dashboard/pos/header-buttons/ns-pos-reset-button.vue' );
+    const paymentPopup = read( 'resources/ts/popups/ns-pos-payment-popup.vue' );
+
+    assert.match( cart, /<\/div>\s*<ns-pos-cart-tabs><\/ns-pos-cart-tabs>/ );
+    assert.match( tabs, /id="pos-cart-tabs"/ );
+    assert.match( tabs, /h-9 flex items-center gap-1/ );
+    assert.match( tabs, /nsHotPress\s*\.create\( `ns_pos_cart_tab_\$\{ index \}` \)/ );
+    assert.match( tabs, /\.whenNotVisible\( \[ '\.is-popup' \] \)/ );
+    assert.match( tabs, /\.whenPressed\( `alt\+\$\{ index \}`/ );
+    assert.match( init, /public cartTabs: PosCartTabs;/ );
+    assert.match( init, /get isSubmitting\(\): boolean/ );
+    assert.match( init, /async resetCurrentCart\(/ );
+    assert.match( init, /this\.resetCurrentCart\( true \);/ );
+    assert.match( init, /this\.cartTabs\?\.resetToSingleEmpty\(\);/ );
+    assert.match( voidButton, /POS\.resetCurrentCart\(\)/ );
+    assert.match( resetButton, /POS\.resetCurrentCart\(\)/ );
+    assert.match( paymentPopup, /POS\.cartTabs\?\.setPaying\( true \);/ );
+} );

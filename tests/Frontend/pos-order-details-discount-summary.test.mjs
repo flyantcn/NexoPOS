@@ -34,6 +34,7 @@ function loadOptions( source, sandboxExtra = {} ) {
         nsPosPayButton: { name: 'ns-pos-pay-button' },
         nsPosHoldButton: { name: 'ns-pos-hold-button' },
         nsPosVoidButton: { name: 'ns-pos-void-button' },
+        nsPosCartTabs: { name: 'ns-pos-cart-tabs' },
         nsPosPendingOrderButton: { name: 'ns-pos-pending-order-button' },
         popupResolver: () => {},
         popupCloser: () => {},

@@ -769,6 +769,7 @@ export default {
             const popup     =   Popup.show( nsPosLoadingPopupVue );
 
             this.isPaying   =   true;
+            POS.cartTabs?.setPaying( true );
 
             try {
 
@@ -777,6 +778,7 @@ export default {
                 POS.submitOrder( order ).then( result => {
                     // close spinner
                     popup.close();
+                    POS.cartTabs?.setPaying( false );
 
                     nsHooks.doAction( 'ns-pos-payment-submit-settled', result );
 
@@ -790,6 +792,7 @@ export default {
                     this.popup.close();
                 }, ( error ) => {
                     this.isPaying   =   false;
+                    POS.cartTabs?.setPaying( false );
                     // close loading popup
                     popup.close();
 
@@ -803,6 +806,7 @@ export default {
                 });
             } catch( exception ) {
                 this.isPaying   =   false;
+                POS.cartTabs?.setPaying( false );
                 popup.close();
 
                 nsHooks.doAction( 'ns-pos-payment-submit-settled', exception );
