@@ -34,6 +34,7 @@ export interface PosCartHost {
     isSubmitting: boolean;
     processingAddQueue: boolean;
     defaultOrder(): any;
+    defaultCartOrder?(): any;
     refreshCart(): Promise<void> | void;
 }
 
@@ -113,13 +114,22 @@ export class PosCartTabs {
         return `cart-tab-${ Date.now() }-${ ++this.idSequence }`;
     }
 
+    /**
+     * Blank order with POS defaults (default customer, preset order type,
+     * tax settings). Falls back to the host's bare defaultOrder() when the
+     * POS host doesn't expose the enriched variant.
+     */
+    private freshOrder(): any {
+        return this.host.defaultCartOrder ? this.host.defaultCartOrder() : this.host.defaultOrder();
+    }
+
     private makeTab( name?: string ): PosCartTab {
         const now = Date.now();
         return {
             id: this.makeId(),
             name: name || this.nextName(),
             snapshot: {
-                order: this.cloneOrder( this.host.defaultOrder() ),
+                order: this.cloneOrder( this.freshOrder() ),
                 products: [],
             },
             createdAt: now,
@@ -368,7 +378,7 @@ export class PosCartTabs {
         }
 
         active.snapshot = {
-            order: this.cloneOrder( this.host.defaultOrder() ),
+            order: this.cloneOrder( this.freshOrder() ),
             products: [],
         };
         active.updatedAt = Date.now();
@@ -399,6 +409,7 @@ export class PosCartTabs {
      */
     resetToSingleEmpty(): void {
         this.sequence = 0;
+        this.state.next( { tabs: [], activeTabId: null } );
         const first = this.makeTab();
         this.state.next( { tabs: [ first ], activeTabId: first.id } );
     }

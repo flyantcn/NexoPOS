@@ -86,6 +86,7 @@ export class POS {
     private _processingAddQueue = false;
     private _selectedPaymentType: BehaviorSubject<PaymentType>;
     private _userPermissions: BehaviorSubject<{[key:string]: any}[]>;
+    private _defaultCustomer: any = null;
     private _wirelessBarcodeState: ReactiveObject<{[key:string]: any}[]>;
     private wirelessSocket: Socket | null = null;
     
@@ -140,6 +141,79 @@ export class POS {
         }
 
         return order;
+    }
+
+    /**
+     * Load (and cache) the customer configured as `ns_customers_default`.
+     * The cached object is reused for new cart tabs and empty cart resets so
+     * they don't have to wait for another HTTP request to know the default.
+     */
+    async loadDefaultCustomer( force = false ): Promise<any | null> {
+        const options = this.options.getValue();
+        const defaultId = options.ns_customers_default;
+
+        if ( defaultId === false || defaultId === undefined || defaultId === null ) {
+            this._defaultCustomer = null;
+            return null;
+        }
+
+        if ( ! force && this._defaultCustomer && Number( this._defaultCustomer.id ) === Number( defaultId ) ) {
+            return this._defaultCustomer;
+        }
+
+        const customer = await new Promise( ( resolve, reject ) => {
+            nsHttpClient.get( `/api/customers/${ defaultId }` )
+                .subscribe({
+                    next: customer => resolve( customer ),
+                    error: error => reject( error ),
+                });
+        });
+
+        this._defaultCustomer = customer;
+        return customer;
+    }
+
+    /**
+     * Apply the POS default customer, preset order type and tax settings to a
+     * fresh order without triggering order-type hooks or mutating shared state.
+     * Reused by initialQueue, cart tab snapshots and empty cart resets.
+     */
+    applyDefaultOrderValues( order: any ): any {
+        const options = this.options.getValue();
+        const types = Object.values( this.types.getValue() || {} ) as any[];
+        const selectedType = types.find( type => type.selected );
+
+        order.tax_type = options.ns_pos_tax_type;
+
+        if ( options.ns_pos_tax_group !== false ) {
+            order.tax_group_id = options.ns_pos_tax_group;
+        }
+
+        if ( selectedType ) {
+            order.type = selectedType;
+        }
+
+        if ( this._defaultCustomer ) {
+            const billing = Object.assign( {}, this._defaultCustomer.billing || {} );
+
+            if ( billing.id !== undefined ) {
+                delete billing.id;
+            }
+
+            order.customer = { ...this._defaultCustomer };
+            order.customer_id = this._defaultCustomer.id;
+            order.addresses = { ...( order.addresses || {} ), billing };
+        }
+
+        return order;
+    }
+
+    /**
+     * Blank order already pre-populated with the current defaults. Used by
+     * cart tab snapshots so a newly created or reset tab matches the boot cart.
+     */
+    defaultCartOrder(): any {
+        return this.applyDefaultOrderValues( this.defaultOrder() );
     }
 
     constructor() {
@@ -233,7 +307,7 @@ export class POS {
                 /**
                  * to reset order details
                  */
-                this.order.next(this.defaultOrder());
+                this.order.next(this.defaultCartOrder());
                 this.products.next([]);
                 this._customers.next([]);
                 this._breadcrumbs.next([]);
@@ -509,47 +583,53 @@ export class POS {
          */
         this.initialQueue.push(() => new Promise((resolve, reject) => {
             const options = this.options.getValue();
-            const order = this.order.getValue();
+            const defaultId = options.ns_customers_default;
 
-            if (options.ns_customers_default !== false) {
-                nsHttpClient.get(`/api/customers/${options.ns_customers_default}`)
-                    .subscribe({
-                        next: customer => {
-                            this.selectCustomer(customer);
-                            resolve({
-                                status: 'success',
-                                message: __('The customer has been loaded')
-                            });
-                        },
-                        error: (error) => {
-                            nsNotice
-                                .error( 
-                                    __( 'An error has occurred' ),
-                                    __( 'Unable to select the default customer. Looks like the customer no longer exists. Consider changing the default customer on the settings.' ),
-                                    {
-                                        actions: {
-                                            readMore: {
-                                                className: 'info',
-                                                label: __( 'Read More' ),
-                                                onClick: ( instance ) => {
-                                                    instance.close();
-                                                    window.open( 'https://my.nexopos.com/en/documentation/troubleshooting/no-default-customer', '_blank' );
-                                                }
-                                            }, 
-                                            close: {
-                                                label: __( 'Close' ),
-                                            }
-                                        }
-                                    })
-                            reject(error);
-                        }
-                    });
+            if (defaultId === false || defaultId === undefined || defaultId === null) {
+                this._defaultCustomer = null;
+                return resolve({
+                    status: 'success',
+                    message: __( 'No default customer is selected.' )
+                });
             }
 
-            return resolve({
-                status: 'success',
-                message: __( 'No default customer is selected.' )
-            });
+            this.loadDefaultCustomer( true )
+                .then( customer => {
+                    if ( ! customer ) {
+                        return resolve({
+                            status: 'success',
+                            message: __( 'No default customer is selected.' )
+                        });
+                    }
+
+                    this.selectCustomer(customer);
+                    resolve({
+                        status: 'success',
+                        message: __('The customer has been loaded')
+                    });
+                })
+                .catch( error => {
+                    nsNotice
+                        .error(
+                            __( 'An error has occurred' ),
+                            __( 'Unable to select the default customer. Looks like the customer no longer exists. Consider changing the default customer on the settings.' ),
+                            {
+                                actions: {
+                                    readMore: {
+                                        className: 'info',
+                                        label: __( 'Read More' ),
+                                        onClick: ( instance ) => {
+                                            instance.close();
+                                            window.open( 'https://my.nexopos.com/en/documentation/troubleshooting/no-default-customer', '_blank' );
+                                        }
+                                    },
+                                    close: {
+                                        label: __( 'Close' ),
+                                    }
+                                }
+                            })
+                    reject(error);
+                });
         }));
 
         /**

@@ -42,14 +42,31 @@ const createHost = ( overrides = {} ) => {
         defaultOrder: () => ( {
             discount_type: null, discount: 0, discount_percentage: 0, total: 0,
             products: [], payments: [], coupons: [], taxes: [], addresses: {},
-            customer: undefined, customer_id: undefined, note: '',
+            customer: undefined, customer_id: undefined, note: '', type: undefined,
         } ),
+        defaultCartOrder: () => {
+            const base = host.defaultOrder();
+            const customer = overrides.defaultCustomer;
+
+            if ( customer ) {
+                base.customer = { ...customer };
+                base.customer_id = customer.id;
+                base.addresses.billing = { ...( customer.billing || {} ) };
+            }
+
+            if ( overrides.defaultType ) {
+                base.type = overrides.defaultType;
+            }
+
+            return base;
+        },
         refreshCart: () => {
             const current = host.order.getValue();
             current.products = host.products.getValue();
             host.order.next( current );
         },
     };
+    host.order.next( host.defaultCartOrder() );
     return host;
 };
 
@@ -444,4 +461,103 @@ test( 'UI startRename activates an inactive tab instead of opening rename input'
     ctx.startRename( { id: 'tab-1', name: '订单 1' } );
     assert.equal( ctx.editingId, 'tab-1' );
     assert.equal( ctx.editName, '订单 1' );
+} );
+
+test( 'new tab starts with default customer and default order type without crossing from other tabs', async () => {
+    const defaultCustomer = { id: 80, first_name: 'Walk-in', last_name: '客户', group: { id: 1 } };
+    const defaultType = { identifier: 'takeaway', label: '自取', selected: true };
+    const { manager, host } = createManager( createHost( { defaultCustomer, defaultType } ) );
+
+    assert.equal( manager.tabs[ 0 ].snapshot.order.customer_id, 80 );
+    assert.equal( manager.tabs[ 0 ].snapshot.order.type.identifier, 'takeaway' );
+    assert.equal( host.order.getValue().customer_id, 80 );
+    assert.equal( host.order.getValue().type.identifier, 'takeaway' );
+
+    const tab1 = manager.activeTab;
+    host.order.next( {
+        ...host.order.getValue(),
+        customer: { id: 7001, name: '客户A' },
+        customer_id: 7001,
+        type: { identifier: 'delivery', label: '配送' },
+    } );
+    await manager.switchTo( tab1.id );
+
+    const tab2 = await manager.createTab();
+    assert.equal( manager.tabs.length, 2 );
+    assert.equal( tab2.snapshot.order.customer_id, 80 );
+    assert.equal( tab2.snapshot.order.customer.first_name, 'Walk-in' );
+    assert.equal( tab2.snapshot.order.type.identifier, 'takeaway' );
+    assert.equal( host.order.getValue().customer_id, 80 );
+    assert.equal( host.order.getValue().type.identifier, 'takeaway' );
+
+    await manager.switchTo( tab1.id );
+    assert.equal( host.order.getValue().customer_id, 7001 );
+    assert.equal( host.order.getValue().customer.name, '客户A' );
+    assert.equal( host.order.getValue().type.identifier, 'delivery' );
+
+    await manager.switchTo( tab2.id );
+    assert.equal( host.order.getValue().customer_id, 80 );
+    assert.equal( host.order.getValue().type.identifier, 'takeaway' );
+} );
+
+test( 'resetCurrentTab reapplies default customer and order type to the active tab only', async () => {
+    const defaultCustomer = { id: 80, first_name: 'Walk-in', last_name: '客户' };
+    const defaultType = { identifier: 'takeaway', label: '自取', selected: true };
+    const { manager, host } = createManager( createHost( { defaultCustomer, defaultType } ) );
+    const tab1 = manager.activeTab;
+
+    host.order.next( {
+        ...host.order.getValue(),
+        customer: { id: 7001, name: '客户A' },
+        customer_id: 7001,
+        type: { identifier: 'delivery', label: '配送' },
+    } );
+    await manager.switchTo( tab1.id );
+    const tab2 = await manager.createTab();
+    host.order.next( {
+        ...host.order.getValue(),
+        customer: { id: 7002, name: '客户B' },
+        customer_id: 7002,
+        type: { identifier: 'delivery', label: '配送' },
+    } );
+    await manager.switchTo( tab2.id );
+
+    await manager.resetCurrentTab();
+    assert.equal( host.order.getValue().customer_id, 80 );
+    assert.equal( host.order.getValue().type.identifier, 'takeaway' );
+    assert.equal( manager.tabs[ 1 ].snapshot.order.customer_id, 80 );
+    assert.equal( manager.tabs[ 0 ].snapshot.order.customer_id, 7001 );
+    assert.equal( manager.tabs[ 0 ].snapshot.order.type.identifier, 'delivery' );
+
+    await manager.switchTo( tab1.id );
+    assert.equal( host.order.getValue().customer_id, 7001 );
+    assert.equal( host.order.getValue().type.identifier, 'delivery' );
+} );
+
+test( 'resetToSingleEmpty starts at Order 1 with default customer and type', () => {
+    const defaultCustomer = { id: 80, first_name: 'Walk-in', last_name: '客户' };
+    const defaultType = { identifier: 'takeaway', label: '自取', selected: true };
+    const { manager } = createManager( createHost( { defaultCustomer, defaultType } ) );
+    manager.createTab();
+    manager.renameTab( manager.activeTabId, '结账A' );
+
+    manager.resetToSingleEmpty();
+    assert.equal( manager.tabs.length, 1 );
+    assert.equal( manager.tabs[ 0 ].name, '订单 1' );
+    assert.equal( manager.tabs[ 0 ].snapshot.order.customer_id, 80 );
+    assert.equal( manager.tabs[ 0 ].snapshot.order.type.identifier, 'takeaway' );
+} );
+
+test( 'POS reuses shared default fill helper for boot queue, cart tabs and cart reset', () => {
+    const init = read( 'resources/ts/pos-init.ts' );
+    const tabs = read( 'resources/ts/libraries/pos-cart-tabs.ts' );
+    assert.match( init, /async loadDefaultCustomer\( force = false \)/ );
+    assert.match( init, /applyDefaultOrderValues\( order: any \): any/ );
+    assert.match( init, /defaultCartOrder\(\): any \{\s*return this\.applyDefaultOrderValues\( this\.defaultOrder\(\) \);/ );
+    assert.match( init, /this\.loadDefaultCustomer\( true \)/ );
+    assert.match( init, /this\.order\.next\(this\.defaultCartOrder\(\)\);/ );
+    assert.match( init, /await this\.processInitialQueue\(\);/ );
+    assert.match( tabs, /defaultCartOrder\?\(\): any;/ );
+    assert.match( tabs, /private freshOrder\(\): any/ );
+    assert.equal( ( tabs.match( /this\.freshOrder\(\)/g ) || [] ).length, 2 );
 } );
