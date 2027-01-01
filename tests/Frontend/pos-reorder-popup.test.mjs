@@ -10,7 +10,7 @@ const template = popupSource.match( /<template>([\s\S]*)<\/template>/ )[ 1 ];
 const script = popupSource.match( /<script[^>]*>([\s\S]*?)<\/script>/ )[ 1 ];
 const plain = ( value ) => JSON.parse( JSON.stringify( value ) );
 
-const createComponent = ( { responses = {}, postResponses = {}, confirmAction = true, hoveredDrop = null, hoveredIntermediate = null } = {} ) => {
+const createComponent = ( { responses = {}, postResponses = {}, confirmAction = true, hoveredDrop = null } = {} ) => {
     const gets = [];
     const posts = [];
     const events = [];
@@ -52,8 +52,8 @@ const createComponent = ( { responses = {}, postResponses = {}, confirmAction = 
         removeEventListener: () => {},
         querySelectorAll: () => [],
         querySelector: ( selector ) => {
-            if ( selector.includes( '.intermediate-dropzone' ) ) return hoveredIntermediate;
-            if ( selector.includes( '.ns-drop-zone' ) ) return hoveredDrop;
+            if ( selector.includes( '.ns-drop-zone[hovered="true"]' ) ) return hoveredDrop;
+            if ( selector.includes( '.reorder-products-grid' ) ) return { querySelector: () => hoveredDrop };
             return null;
         },
     };
@@ -79,6 +79,7 @@ const createComponent = ( { responses = {}, postResponses = {}, confirmAction = 
         nsDraggable: { name: 'ns-draggable' },
         nsConfirmPopup: { name: 'ns-pos-confirm-popup' },
         document,
+        setTimeout: () => {},
         JSON,
         Math,
         Number,
@@ -101,98 +102,106 @@ const createComponent = ( { responses = {}, postResponses = {}, confirmAction = 
     return { component, ctx, gets, posts, events, snackbars, confirmations };
 };
 
-test( 'template uses POS item cards, data-id matching and restore default order', () => {
-    assert.match( script, /\/api\/categories\/pos\/\$\{ categoryId \}/ );
-    assert.match( script, /\/api\/categories\/pos'/ );
-    assert.doesNotMatch( script, /\/api\/categories\/\$\{categoryId \|\| ''\}\?parent=/ );
-    assert.doesNotMatch( script, /\/api\/categories\/\$\{categoryId\}\/products/ );
+test( 'category and product grids match POS classes, drag handles and expand/collapse labels', () => {
+    assert.match( template, /reorder-level1-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2/ );
+    assert.match( template, /reorder-level2-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2/ );
+    assert.match( template, /reorder-products-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-1/ );
+    assert.match( template, /widget-handle cursor-move min-w-0 truncate rounded border px-3 py-2 text-sm/ );
+    assert.match( template, /widget-handle cell-item w-full h-28 cursor-move border border-pos-button-edge flex flex-row overflow-hidden relative bg-white hover:bg-box-background/ );
+    assert.match( template, /object-cover h-full w-full/ );
+    assert.match( template, /break-words text-fontcolor/ );
     assert.match( template, /:data-id="item\.id"/ );
-    assert.match( template, /productImage\( item \)/ );
-    assert.match( template, /formatPrice\( item \)/ );
-    assert.equal( ( template.match( /canNavigateInto\(item\)/g ) || [] ).length, 2 );
-    assert.match( template, /Restore Default Order/ );
-    assert.match( template, /Custom order applies only when POS sort is set to Default/ );
+    assert.match( template, /:class="categoriesExpanded \? 'max-h-\[45vh\]' : 'max-h-24'"/ );
+    assert.match( template, /Expand All Categories/ );
+    assert.match( template, /Collapse Categories/ );
     assert.match( script, /getAttribute\('data-id'\)/ );
     assert.doesNotMatch( script, /querySelector\('\.font-semibold'\)/ );
-    assert.equal( zh[ 'Restore Default Order' ], '恢复默认顺序' );
+    assert.equal( zh[ 'Expand All Categories' ], '展开全部分类' );
+    assert.equal( zh[ 'Collapse Categories' ], '收起分类' );
     assert.equal( zh[ 'Platform-level items can only be reordered by a super admin.' ], '平台级项目仅超级管理员可排序。' );
 } );
 
-test( 'loadItems reads level 1, level 2 and POS-visible products from POS endpoints', () => {
+test( 'categoryTabClass matches POS active and inactive button styles', () => {
+    const { ctx } = createComponent();
+    assert.equal( ctx.categoryTabClass( true ), 'border-blue-500 bg-blue-50 text-blue-700 font-semibold' );
+    assert.equal( ctx.categoryTabClass( false ), 'border-gray-300 bg-white text-gray-700' );
+} );
+
+test( 'loadRoot reads POS level 1 and loadItems reads POS level 2 and visible products', () => {
     const l1 = { id: 275, name: '零食', parent_id: null, store_id: null, position: 0 };
-    const l2 = { id: 276, name: '膨化食品', parent_id: 275, store_id: null, position: 0 };
-    const visibleProduct = { id: 501, name: '糖果', position: 0, store_id: null, unit_quantities: [ { sale_price: 12 } ] };
+    const l2 = { id: 350, name: '日用杂项', parent_id: 281, store_id: 7, position: 0 };
+    const visibleProduct = { id: 501, name: '糖果', position: 0, store_id: 7, unit_quantities: [ { sale_price: 12 } ] };
     const responses = {
         '/api/categories/pos': {
             can_reorder_platform: true,
             level1Categories: [ l1 ],
-            level2Categories: [],
-            products: [],
         },
         '/api/categories/pos/275': {
             can_reorder_platform: true,
-            level1Categories: [ l1 ],
-            level2Categories: [ l2 ],
+            currentCategory: l1,
             selectedCategory: l1,
+            level2Categories: [ l2 ],
             products: [],
         },
-        '/api/categories/pos/276': {
+        '/api/categories/pos/350': {
             can_reorder_platform: true,
-            level1Categories: [ l1 ],
-            level2Categories: [ l2 ],
             selectedCategory: l2,
+            level2Categories: [],
             products: [ visibleProduct ],
         },
     };
     const { ctx, gets } = createComponent( { responses } );
 
-    ctx.loadItems( null );
-    assert.equal( ctx.itemType, 'category' );
-    assert.deepEqual( ctx.items.map( i => i.id ), [ 275 ] );
+    ctx.loadRoot();
+    assert.deepEqual( plain( ctx.level1Categories.map( i => i.id ) ), [ 275 ] );
     assert.equal( ctx.canReorderPlatform, true );
+    assert.equal( ctx.activeScope, 'level1' );
 
-    ctx.breadcrumb.push( l1 );
-    ctx.loadItems( 275 );
-    assert.equal( ctx.itemType, 'category' );
-    assert.deepEqual( ctx.items.map( i => i.id ), [ 276 ] );
+    ctx.selectCategory( l1, 'level1' );
+    assert.deepEqual( plain( ctx.level2Categories.map( i => i.id ) ), [ 350 ] );
+    assert.equal( ctx.activeScope, 'level2' );
 
-    ctx.breadcrumb.push( l2 );
-    ctx.loadItems( 276 );
-    assert.equal( ctx.itemType, 'product' );
-    assert.deepEqual( ctx.items.map( i => i.id ), [ 501 ] );
+    ctx.selectCategory( l2, 'level2' );
+    assert.deepEqual( plain( ctx.products.map( i => i.id ) ), [ 501 ] );
+    assert.equal( ctx.activeScope, 'products' );
     assert.equal( ctx.formatPrice( visibleProduct ), '12 CNY' );
-    assert.deepEqual( gets, [ '/api/categories/pos', '/api/categories/pos/275', '/api/categories/pos/276' ] );
+    assert.deepEqual( gets, [ '/api/categories/pos', '/api/categories/pos/275', '/api/categories/pos/350' ] );
+} );
+
+test( 'toggleCategories switches collapsed and expanded state', () => {
+    const { ctx } = createComponent();
+    assert.equal( ctx.categoriesExpanded, false );
+    ctx.toggleCategories();
+    assert.equal( ctx.categoriesExpanded, true );
+    ctx.toggleCategories();
+    assert.equal( ctx.categoriesExpanded, false );
 } );
 
 test( 'drag swap uses data-id so duplicate product names never mismatch', () => {
-    const a = { id: 11, name: '糖果', position: 0, store_id: null };
-    const b = { id: 22, name: '糖果', position: 1, store_id: null };
+    const a = { id: 11, name: '打火机', position: 0, store_id: 7 };
+    const b = { id: 22, name: '打火机', position: 1, store_id: 7 };
     const hoveredDrop = {
         querySelector: () => ( { getAttribute: () => '22' } ),
         setAttribute: () => {},
     };
-    const { ctx } = createComponent( {
-        responses: { '/api/categories/pos': { can_reorder_platform: true, level1Categories: [ a, b ] } },
-        hoveredDrop,
-    } );
-    ctx.loadItems( null );
+    const { ctx } = createComponent( { hoveredDrop } );
+    ctx.products = [ a, b ];
+    ctx.originalProducts = plain( ctx.products );
 
-    ctx.handleEndDragging( a, 0 );
-    assert.deepEqual( ctx.items.map( item => item.id ), [ 22, 11 ] );
+    ctx.handleEndDragging( a, 0, 'products' );
+    assert.deepEqual( plain( ctx.products.map( item => item.id ) ), [ 22, 11 ] );
     assert.equal( ctx.hasChanges, true );
+    assert.equal( ctx.activeScope, 'products' );
 } );
 
 test( 'saveOrder submits visible draggable ids with position=index and clears POS grid cache', () => {
-    const items = [ { id: 11, name: '糖果', position: 0 }, { id: 22, name: '糖果', position: 1 } ];
+    const items = [ { id: 11, name: '打火机', position: 0 }, { id: 22, name: '打火机', position: 1 } ];
     const { ctx, posts, events } = createComponent( {
-        responses: {
-            '/api/categories/pos': { can_reorder_platform: true, level1Categories: [ { id: 275, name: '零食', parent_id: 275, store_id: null } ] },
-            '/api/categories/pos/275': { can_reorder_platform: true, selectedCategory: { id: 275, parent_id: 275 }, products: items },
-        },
         postResponses: { '/api/products/reorder': { message: 'saved' } },
     } );
-    ctx.loadItems( 275 );
-    ctx.items = [ items[ 1 ], items[ 0 ] ];
+    ctx.products = [ items[ 1 ], items[ 0 ] ];
+    ctx.originalProducts = plain( items );
+    ctx.activeScope = 'products';
     ctx.checkForChanges();
     ctx.saveOrder();
 
@@ -204,15 +213,17 @@ test( 'saveOrder submits visible draggable ids with position=index and clears PO
 } );
 
 test( 'restore default order confirms and posts reset flag then clears cache', () => {
-    const items = [ { id: 11, name: '糖果', position: 3 }, { id: 22, name: '糖果', position: 5 } ];
+    const items = [ { id: 11, name: '打火机', position: 3 }, { id: 22, name: '打火机', position: 5 } ];
     const { ctx, posts, events, confirmations } = createComponent( {
         responses: {
-            '/api/categories/pos': { can_reorder_platform: true, level1Categories: [ { id: 275, name: '零食', parent_id: 275, store_id: null } ] },
-            '/api/categories/pos/275': { can_reorder_platform: true, selectedCategory: { id: 275, parent_id: 275 }, products: items },
+            '/api/categories/pos/350': { selectedCategory: { id: 350, parent_id: 281 }, products: items },
         },
         postResponses: { '/api/products/reorder': { message: 'reset' } },
     } );
-    ctx.loadItems( 275 );
+    ctx.products = items;
+    ctx.originalProducts = plain( items );
+    ctx.selectedCategory = { id: 350, parent_id: 281 };
+    ctx.activeScope = 'products';
     ctx.resetDefaultOrder();
 
     assert.equal( confirmations.length, 1 );
@@ -230,14 +241,15 @@ test( 'store-side view locks platform-level items and only submits store-private
             '/api/categories/pos': { can_reorder_platform: false, level1Categories: [ platform, own ] },
         },
     } );
-    ctx.loadItems( null );
+    ctx.loadRoot();
 
     assert.equal( ctx.canReorderPlatform, false );
     assert.equal( ctx.canDragItem( platform ), false );
     assert.equal( ctx.canDragItem( own ), true );
-    ctx.items = [ own, platform ];
+    ctx.level1Categories = [ own, platform ];
     ctx.saveOrder();
 
+    assert.equal( posts[ 0 ].url, '/api/categories/reorder' );
     assert.deepEqual( plain( posts[ 0 ].payload.items ), [ { id: 54, position: 0 } ] );
 } );
 
