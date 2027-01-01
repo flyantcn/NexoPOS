@@ -103,10 +103,13 @@ const createComponent = ( { responses = {}, postResponses = {}, confirmAction = 
 };
 
 test( 'category and product grids match POS classes, drag handles and expand/collapse labels', () => {
-    assert.match( template, /reorder-level1-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2/ );
-    assert.match( template, /reorder-level2-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2/ );
+    assert.match( template, /reorder-level1-grid grid grid-cols-6 gap-2/ );
+    assert.match( template, /reorder-level2-grid grid grid-cols-6 gap-2/ );
     assert.match( template, /reorder-products-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-1/ );
-    assert.match( template, /widget-handle cursor-move min-w-0 truncate rounded border px-3 py-2 text-sm/ );
+    assert.match( template, /widget-handle cursor-move w-full min-w-0 flex items-center justify-center rounded border px-2 py-2 text-sm/ );
+    assert.match( template, /:title="item\.name"/ );
+    assert.match( template, /<span class="truncate">\{\{ item\.name \}\}<\/span>/ );
+    assert.match( template, /<i class="las la-lock shrink-0"><\/i>/ );
     assert.match( template, /widget-handle cell-item w-full h-28 cursor-move border border-pos-button-edge flex flex-row overflow-hidden relative bg-white hover:bg-box-background/ );
     assert.match( template, /object-cover h-full w-full/ );
     assert.match( template, /break-words text-fontcolor/ );

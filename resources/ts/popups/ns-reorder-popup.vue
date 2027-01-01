@@ -53,7 +53,7 @@
                         </button>
                     </div>
                     <div class="reorder-categories overflow-y-auto pr-1" :class="categoriesExpanded ? 'max-h-[45vh]' : 'max-h-24'">
-                        <div class="reorder-level1-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 pb-2">
+                        <div class="reorder-level1-grid grid grid-cols-6 gap-2 pb-2">
                             <template v-for="( item, index ) of level1Categories" :key="`level1-${ item.id }`">
                                 <ns-dropzone v-if="canDragItem( item )">
                                     <ns-draggable
@@ -64,9 +64,10 @@
                                         <button
                                             type="button"
                                             @click.stop="selectCategory( item, 'level1' )"
-                                            class="widget-handle cursor-move min-w-0 truncate rounded border px-3 py-2 text-sm"
+                                            :title="item.name"
+                                            class="widget-handle cursor-move w-full min-w-0 flex items-center justify-center rounded border px-2 py-2 text-sm"
                                             :class="categoryTabClass( currentCategory && currentCategory.id === item.id )">
-                                            {{ item.name }}
+                                            <span class="truncate">{{ item.name }}</span>
                                         </button>
                                     </ns-draggable>
                                 </ns-dropzone>
@@ -75,13 +76,14 @@
                                     type="button"
                                     @click.stop="selectCategory( item, 'level1' )"
                                     :data-id="item.id"
-                                    class="min-w-0 truncate rounded border px-3 py-2 text-sm opacity-75 flex items-center justify-center gap-1"
+                                    :title="item.name"
+                                    class="w-full min-w-0 flex items-center justify-center gap-1 rounded border px-2 py-2 text-sm opacity-75"
                                     :class="categoryTabClass( currentCategory && currentCategory.id === item.id )">
-                                    <i class="las la-lock"></i>{{ item.name }}
+                                    <i class="las la-lock shrink-0"></i><span class="truncate">{{ item.name }}</span>
                                 </button>
                             </template>
                         </div>
-                        <div v-if="level2Categories.length > 0" class="reorder-level2-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 pb-1">
+                        <div v-if="level2Categories.length > 0" class="reorder-level2-grid grid grid-cols-6 gap-2 pb-1">
                             <template v-for="( item, index ) of level2Categories" :key="`level2-${ item.id }`">
                                 <ns-dropzone v-if="canDragItem( item )">
                                     <ns-draggable
@@ -92,9 +94,10 @@
                                         <button
                                             type="button"
                                             @click.stop="selectCategory( item, 'level2' )"
-                                            class="widget-handle cursor-move min-w-0 truncate rounded border px-3 py-1 text-sm"
+                                            :title="item.name"
+                                            class="widget-handle cursor-move w-full min-w-0 flex items-center justify-center rounded border px-2 py-1 text-sm"
                                             :class="categoryTabClass( selectedCategory && selectedCategory.id === item.id )">
-                                            {{ item.name }}
+                                            <span class="truncate">{{ item.name }}</span>
                                         </button>
                                     </ns-draggable>
                                 </ns-dropzone>
@@ -103,9 +106,10 @@
                                     type="button"
                                     @click.stop="selectCategory( item, 'level2' )"
                                     :data-id="item.id"
-                                    class="min-w-0 truncate rounded border px-3 py-1 text-sm opacity-75 flex items-center justify-center gap-1"
+                                    :title="item.name"
+                                    class="w-full min-w-0 flex items-center justify-center gap-1 rounded border px-2 py-1 text-sm opacity-75"
                                     :class="categoryTabClass( selectedCategory && selectedCategory.id === item.id )">
-                                    <i class="las la-lock"></i>{{ item.name }}
+                                    <i class="las la-lock shrink-0"></i><span class="truncate">{{ item.name }}</span>
                                 </button>
                             </template>
                         </div>
