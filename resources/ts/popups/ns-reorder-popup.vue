@@ -30,10 +30,6 @@
                 </div>
             </div>
 
-            <div v-if="! canReorderPlatform" class="px-3 py-1 border-b border-box-edge text-xs text-fontcolor-soft">
-                <i class="las la-lock mr-1"></i>{{ __( 'Platform-level items can only be reordered by a super admin.' ) }}
-            </div>
-
             <!-- Loading state -->
             <div class="h-full w-full flex justify-center items-center" v-if="loading">
                 <ns-spinner></ns-spinner>
@@ -55,7 +51,7 @@
                     <div class="reorder-categories overflow-y-auto pr-1" :class="categoriesExpanded ? 'max-h-[45vh]' : 'max-h-24'">
                         <div class="reorder-level1-grid grid grid-cols-6 gap-2 pb-2">
                             <template v-for="( item, index ) of level1Categories" :key="`level1-${ item.id }`">
-                                <ns-dropzone v-if="canDragItem( item )">
+                                <ns-dropzone>
                                     <ns-draggable
                                         :data-id="item.id"
                                         :widget="item"
@@ -71,21 +67,11 @@
                                         </button>
                                     </ns-draggable>
                                 </ns-dropzone>
-                                <button
-                                    v-else
-                                    type="button"
-                                    @click.stop="selectCategory( item, 'level1' )"
-                                    :data-id="item.id"
-                                    :title="item.name"
-                                    class="w-full min-w-0 flex items-center justify-center gap-1 rounded border px-2 py-2 text-sm opacity-75"
-                                    :class="categoryTabClass( currentCategory && currentCategory.id === item.id )">
-                                    <i class="las la-lock shrink-0"></i><span class="truncate">{{ item.name }}</span>
-                                </button>
                             </template>
                         </div>
                         <div v-if="level2Categories.length > 0" class="reorder-level2-grid grid grid-cols-6 gap-2 pb-1">
                             <template v-for="( item, index ) of level2Categories" :key="`level2-${ item.id }`">
-                                <ns-dropzone v-if="canDragItem( item )">
+                                <ns-dropzone>
                                     <ns-draggable
                                         :data-id="item.id"
                                         :widget="item"
@@ -101,16 +87,6 @@
                                         </button>
                                     </ns-draggable>
                                 </ns-dropzone>
-                                <button
-                                    v-else
-                                    type="button"
-                                    @click.stop="selectCategory( item, 'level2' )"
-                                    :data-id="item.id"
-                                    :title="item.name"
-                                    class="w-full min-w-0 flex items-center justify-center gap-1 rounded border px-2 py-1 text-sm opacity-75"
-                                    :class="categoryTabClass( selectedCategory && selectedCategory.id === item.id )">
-                                    <i class="las la-lock shrink-0"></i><span class="truncate">{{ item.name }}</span>
-                                </button>
                             </template>
                         </div>
                     </div>
@@ -130,7 +106,7 @@
                         </div>
                         <div v-else class="reorder-products-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-1">
                             <template v-for="( item, index ) of products" :key="`product-${ item.id }`">
-                                <ns-dropzone v-if="canDragItem( item )">
+                                <ns-dropzone>
                                     <ns-draggable
                                         :data-id="item.id"
                                         :widget="item"
@@ -148,19 +124,6 @@
                                         </div>
                                     </ns-draggable>
                                 </ns-dropzone>
-                                <div
-                                    v-else
-                                    :data-id="item.id"
-                                    class="cell-item w-full h-28 border border-pos-button-edge flex flex-row overflow-hidden relative bg-white opacity-75">
-                                    <div class="h-full w-1/2 flex-shrink-0 flex items-center justify-center overflow-hidden">
-                                        <img v-if="productImage( item )" :src="productImage( item )" :alt="item.name" class="object-cover h-full w-full" />
-                                        <i v-else class="las la-image text-6xl text-fontcolor-soft"></i>
-                                    </div>
-                                    <div class="w-1/2 h-full min-w-0 flex flex-col items-start justify-between p-2 overflow-hidden">
-                                        <h3 class="text-sm text-left w-full break-words text-fontcolor">{{ item.name }}</h3>
-                                        <div class="w-full text-left text-xs text-fontcolor-soft"><i class="las la-lock mr-1"></i>{{ __( 'Platform-level (read-only)' ) }}</div>
-                                    </div>
-                                </div>
                             </template>
                         </div>
                     </div>
@@ -217,7 +180,6 @@ export default {
             selectedCategory: null,
             breadcrumb: [],
             activeScope: 'level1', // 'level1', 'level2' or 'products'
-            canReorderPlatform: true,
             hasChanges: false,
         };
     },
@@ -266,11 +228,6 @@ export default {
         handleEndDragging(draggedItem, originalIndex, scope = 'products') {
             this.isDragging = false;
 
-            if (!this.canDragItem(draggedItem)) {
-                this.removeSpecialEffect();
-                return;
-            }
-
             const list = this.scopeList( scope );
             const grid = document.querySelector( `.reorder-${ scope }-grid` );
             const hasDropZoneHovered = grid?.querySelector('.ns-drop-zone[hovered="true"]');
@@ -281,19 +238,15 @@ export default {
                 const hoveredItem = list?.find(item => String(item.id) === String(hoveredId));
 
                 if (hoveredItem && hoveredItem.id !== draggedItem.id) {
-                    if (!this.canDragItem(hoveredItem)) {
-                        nsSnackBar.error(__( 'Platform-level items can only be reordered by a super admin.' ));
-                    } else {
-                        const hoveredIndex = list.indexOf(hoveredItem);
-                        list[ originalIndex ] = hoveredItem;
-                        list[ hoveredIndex ] = draggedItem;
-                        this.activeScope = scope;
-                        this.justDragged = true;
-                        setTimeout(() => {
-                            this.justDragged = false;
-                        }, 80);
-                        this.checkForChanges();
-                    }
+                    const hoveredIndex = list.indexOf(hoveredItem);
+                    list[ originalIndex ] = hoveredItem;
+                    list[ hoveredIndex ] = draggedItem;
+                    this.activeScope = scope;
+                    this.justDragged = true;
+                    setTimeout(() => {
+                        this.justDragged = false;
+                    }, 80);
+                    this.checkForChanges();
                 }
 
                 hasDropZoneHovered.setAttribute('hovered', 'false');
@@ -303,7 +256,7 @@ export default {
         },
 
         checkForChanges() {
-            const order = ( list ) => list.filter( item => this.canDragItem( item ) ).map( item => item.id ).join( ',' );
+            const order = ( list ) => list.map( item => item.id ).join( ',' );
             this.hasChanges = order( this.level1Categories ) !== order( this.originalLevel1 )
                 || order( this.level2Categories ) !== order( this.originalLevel2 )
                 || order( this.products ) !== order( this.originalProducts );
@@ -330,11 +283,7 @@ export default {
         },
 
         canDragItem(item) {
-            if (this.canReorderPlatform) {
-                return true;
-            }
-
-            return item.store_id !== null && item.store_id !== undefined;
+            return true;
         },
 
         scopeList(scope) {
@@ -358,7 +307,7 @@ export default {
         },
 
         saveableItems(scope = this.activeScope) {
-            return this.scopeList( scope ).filter( item => this.canDragItem( item ) );
+            return this.scopeList( scope ).slice();
         },
 
         /**
@@ -372,8 +321,6 @@ export default {
             nsHttpClient.get('/api/categories/pos')
                 .subscribe({
                     next: (result) => {
-                        this.canReorderPlatform = result.can_reorder_platform !== false;
-
                         if (force || this.level1Categories.length === 0) {
                             this.level1Categories = result.level1Categories || result.categories || [];
                             this.originalLevel1 = JSON.parse(JSON.stringify(this.level1Categories));
@@ -411,8 +358,6 @@ export default {
             nsHttpClient.get(`/api/categories/pos/${ categoryId }`)
                 .subscribe({
                     next: (result) => {
-                        this.canReorderPlatform = result.can_reorder_platform !== false;
-
                         const category = clickedCategory
                             || result.selectedCategory
                             || result.currentCategory
@@ -526,7 +471,7 @@ export default {
         resetDefaultOrder() {
             Popup.show(nsConfirmPopup, {
                 title: __( 'Restore Default Order' ),
-                message: __( 'Restore default order for the current list? All positions will be reset to 0.' ),
+                message: __( 'Restore default order for the current list? The store custom order for this list will be cleared.' ),
                 onAction: (confirmed) => {
                     if (!confirmed) {
                         return;

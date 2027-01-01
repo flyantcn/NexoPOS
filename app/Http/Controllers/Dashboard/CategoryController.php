@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Modules\NsMultiStore\Services\PosOrderService;
 use Modules\NsMultiStore\Services\StoreOptionService;
 use Modules\NsMultiStore\Services\StoreService;
 
@@ -174,7 +175,7 @@ class CategoryController extends DashboardController
         $items = $request->input( 'items', [] );
 
         Validator::make( [ 'items' => $items ], [
-            'items' => 'array',
+            'items' => 'required|array|min:1',
             'items.*.id' => 'required|integer',
         ] )->validate();
 
@@ -184,13 +185,16 @@ class CategoryController extends DashboardController
             throw new NotAllowedException( __( 'A category cannot be reordered twice.' ) );
         }
 
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        if ( $currentStoreId === null ) {
+            throw new NotAllowedException( __( 'Please select a store before reordering items.' ) );
+        }
+
         $categories = ProductCategory::withoutGlobalScopes()
             ->whereIn( 'id', $ids )
             ->get()
             ->keyBy( 'id' );
-
-        $isSuperAdmin = app( StoreService::class )->currentUserIsSuperAdmin();
-        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
 
         foreach ( $ids as $id ) {
             $category = $categories->get( $id );
@@ -199,20 +203,29 @@ class CategoryController extends DashboardController
                 throw new NotAllowedException( __( 'One of the requested categories does not exist.' ) );
             }
 
-            if ( ! $isSuperAdmin && ( $currentStoreId === null || (int) $category->store_id !== (int) $currentStoreId ) ) {
+            $belongsToOtherStore = $category->store_id !== null
+                && (int) $category->store_id !== (int) $currentStoreId;
+
+            if ( $belongsToOtherStore || ! (bool) $category->displays_on_pos ) {
                 throw new NotAllowedException( __( 'You are not allowed to reorder this category.' ) );
             }
         }
 
-        $reset = $request->boolean( 'reset' );
+        $parentIds = $categories->map( fn ( ProductCategory $category ) => (int) ( $category->parent_id ?? 0 ) )->unique()->values();
 
-        DB::transaction( function () use ( $items, $categories, $reset ) {
-            foreach ( $items as $index => $item ) {
-                $category = $categories->get( (int) $item[ 'id' ] );
-                $category->position = $reset ? 0 : $index;
-                $category->save();
-            }
-        } );
+        if ( $parentIds->count() > 1 ) {
+            throw new NotAllowedException( __( 'The requested categories must share the same parent.' ) );
+        }
+
+        $parentId = (int) $parentIds->first();
+        $bucket = $parentId > 0 ? (string) $parentId : 'root';
+        $orderService = app( PosOrderService::class );
+
+        if ( $request->boolean( 'reset' ) ) {
+            $orderService->forgetCategoryBucket( $bucket );
+        } else {
+            $orderService->saveCategoryBucket( $bucket, $ids );
+        }
 
         return [
             'status' => 'success',
@@ -315,7 +328,14 @@ class CategoryController extends DashboardController
             $sortBy = 'default';
         }
 
-        $level1Categories = $this->rootCategoriesQuery()->get();
+        $orderService = app( PosOrderService::class );
+        $categoryOrder = $orderService->getCategoryOrder();
+
+        $level1Categories = $orderService->sortByBucket(
+            $this->rootCategoriesQuery()->get(),
+            $categoryOrder,
+            'root'
+        );
         $selectedCategory = null;
 
         if ( $id !== '0' ) {
@@ -345,7 +365,11 @@ class CategoryController extends DashboardController
         }
 
         $level2Categories = $currentCategory instanceof ProductCategory
-            ? $currentCategory->subCategories()->displayOnPOS()->orderBy( 'position', 'asc' )->orderBy( 'id', 'asc' )->get()
+            ? $orderService->sortByBucket(
+                $currentCategory->subCategories()->displayOnPOS()->orderBy( 'position', 'asc' )->orderBy( 'id', 'asc' )->get(),
+                $categoryOrder,
+                (string) $currentCategory->id
+            )
             : collect();
 
         if ( $currentCategory instanceof ProductCategory ) {
@@ -354,9 +378,21 @@ class CategoryController extends DashboardController
 
         $categories = $id === '0' ? $level1Categories : $level2Categories;
 
-        $products = $selectedCategory instanceof ProductCategory
-            ? $this->mapProducts( $this->categoryProductsQuery( $selectedCategory, $sortBy )->get() )
-            : collect();
+        if ( $selectedCategory instanceof ProductCategory ) {
+            $products = $this->categoryProductsQuery( $selectedCategory, $sortBy )->get();
+
+            if ( $sortBy === 'default' ) {
+                $products = $orderService->sortByBucket(
+                    $products,
+                    $orderService->getProductOrder(),
+                    (string) $selectedCategory->id
+                );
+            }
+
+            $products = $this->mapProducts( $products );
+        } else {
+            $products = collect();
+        }
 
         return [
             'products' => $products,

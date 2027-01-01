@@ -26,6 +26,10 @@ class StoreOptionService
 
     const KEY_AUTO_CATEGORY_STANDARD_ROOTS = 'ns_auto_category_standard_roots';
 
+    const KEY_POS_CATEGORY_ORDER = 'ns_pos_category_order';
+
+    const KEY_POS_PRODUCT_ORDER = 'ns_pos_product_order';
+
     /**
      * Only these keys may be stored per store. This is the single source of
      * truth for both the service write guard and the settings page fields.
@@ -38,6 +42,8 @@ class StoreOptionService
         self::KEY_ALLOW_NEGATIVE_STOCK,
         self::KEY_AUTO_CATEGORY_RULES,
         self::KEY_AUTO_CATEGORY_STANDARD_ROOTS,
+        self::KEY_POS_CATEGORY_ORDER,
+        self::KEY_POS_PRODUCT_ORDER,
     ];
 
     /**

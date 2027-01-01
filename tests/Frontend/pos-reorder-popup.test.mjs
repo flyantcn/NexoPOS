@@ -109,7 +109,11 @@ test( 'category and product grids match POS classes, drag handles and expand/col
     assert.match( template, /widget-handle cursor-move w-full min-w-0 flex items-center justify-center rounded border px-2 py-2 text-sm/ );
     assert.match( template, /:title="item\.name"/ );
     assert.match( template, /<span class="truncate">\{\{ item\.name \}\}<\/span>/ );
-    assert.match( template, /<i class="las la-lock shrink-0"><\/i>/ );
+    assert.doesNotMatch( template, /la-lock/ );
+    assert.doesNotMatch( template, /Platform-level \(read-only\)/ );
+    assert.doesNotMatch( template, /Platform-level items can only be reordered/ );
+    assert.doesNotMatch( script, /canReorderPlatform/ );
+    assert.doesNotMatch( script, /can_reorder_platform/ );
     assert.match( template, /widget-handle cell-item w-full h-28 cursor-move border border-pos-button-edge flex flex-row overflow-hidden relative bg-white hover:bg-box-background/ );
     assert.match( template, /object-cover h-full w-full/ );
     assert.match( template, /break-words text-fontcolor/ );
@@ -121,7 +125,7 @@ test( 'category and product grids match POS classes, drag handles and expand/col
     assert.doesNotMatch( script, /querySelector\('\.font-semibold'\)/ );
     assert.equal( zh[ 'Expand All Categories' ], '展开全部分类' );
     assert.equal( zh[ 'Collapse Categories' ], '收起分类' );
-    assert.equal( zh[ 'Platform-level items can only be reordered by a super admin.' ], '平台级项目仅超级管理员可排序。' );
+    assert.equal( zh[ 'Restore default order for the current list? The store custom order for this list will be cleared.' ], '恢复当前列表的默认顺序？本店该列表的自定义排序将被清除。' );
 } );
 
 test( 'categoryTabClass matches POS active and inactive button styles', () => {
@@ -157,7 +161,6 @@ test( 'loadRoot reads POS level 1 and loadItems reads POS level 2 and visible pr
 
     ctx.loadRoot();
     assert.deepEqual( plain( ctx.level1Categories.map( i => i.id ) ), [ 275 ] );
-    assert.equal( ctx.canReorderPlatform, true );
     assert.equal( ctx.activeScope, 'level1' );
 
     ctx.selectCategory( l1, 'level1' );
@@ -231,12 +234,13 @@ test( 'restore default order confirms and posts reset flag then clears cache', (
 
     assert.equal( confirmations.length, 1 );
     assert.equal( confirmations[ 0 ].title, '恢复默认顺序' );
+    assert.equal( confirmations[ 0 ].message, '恢复当前列表的默认顺序？本店该列表的自定义排序将被清除。' );
     assert.equal( posts[ 0 ].url, '/api/products/reorder' );
     assert.deepEqual( plain( posts[ 0 ].payload ), { items: [ { id: 11 }, { id: 22 } ], reset: true } );
     assert.deepEqual( plain( events ), [ { identifier: 'ns-pos-categories-cache-clear' } ] );
 } );
 
-test( 'store-side view locks platform-level items and only submits store-private ones', () => {
+test( 'platform-level items are draggable and included in the saved payload', () => {
     const platform = { id: 1, name: '平台分类', store_id: null, position: 0 };
     const own = { id: 54, name: '店铺分类', store_id: 7, position: 0 };
     const { ctx, posts } = createComponent( {
@@ -246,14 +250,14 @@ test( 'store-side view locks platform-level items and only submits store-private
     } );
     ctx.loadRoot();
 
-    assert.equal( ctx.canReorderPlatform, false );
-    assert.equal( ctx.canDragItem( platform ), false );
+    assert.equal( ctx.canDragItem( platform ), true );
     assert.equal( ctx.canDragItem( own ), true );
     ctx.level1Categories = [ own, platform ];
+    ctx.checkForChanges();
     ctx.saveOrder();
 
     assert.equal( posts[ 0 ].url, '/api/categories/reorder' );
-    assert.deepEqual( plain( posts[ 0 ].payload.items ), [ { id: 54, position: 0 } ] );
+    assert.deepEqual( plain( posts[ 0 ].payload.items ), [ { id: 54, position: 0 }, { id: 1, position: 1 } ] );
 } );
 
 test( 'POS grid clears its 5-minute category cache on cache-clear event', () => {

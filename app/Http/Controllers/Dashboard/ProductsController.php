@@ -23,6 +23,7 @@ use App\Models\ProcurementProduct;
 use App\Models\Product;
 use App\Models\ProductAdjustment;
 use App\Models\ProductAdjustmentItem;
+use App\Models\ProductCategory;
 use App\Models\ProductHistory;
 use App\Models\ProductUnitQuantity;
 use App\Models\ScaleRange;
@@ -33,10 +34,9 @@ use App\Services\PosPinnedProductService;
 use App\Services\ProductService;
 use Exception;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\View;
-use Modules\NsMultiStore\Services\StoreService;
+use Modules\NsMultiStore\Services\PosOrderService;
 
 class ProductsController extends DashboardController
 {
@@ -734,7 +734,7 @@ class ProductsController extends DashboardController
         $items = $request->input( 'items', [] );
 
         Validator::make( [ 'items' => $items ], [
-            'items' => 'array',
+            'items' => 'required|array|min:1',
             'items.*.id' => 'required|integer',
         ] )->validate();
 
@@ -744,13 +744,16 @@ class ProductsController extends DashboardController
             throw new NotAllowedException( __( 'A product cannot be reordered twice.' ) );
         }
 
+        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
+
+        if ( $currentStoreId === null ) {
+            throw new NotAllowedException( __( 'Please select a store before reordering items.' ) );
+        }
+
         $products = Product::withoutGlobalScopes()
             ->whereIn( 'id', $ids )
             ->get()
             ->keyBy( 'id' );
-
-        $isSuperAdmin = app( StoreService::class )->currentUserIsSuperAdmin();
-        $currentStoreId = app()->bound( 'current_store_id' ) ? app( 'current_store_id' ) : null;
 
         foreach ( $ids as $id ) {
             $product = $products->get( $id );
@@ -759,20 +762,38 @@ class ProductsController extends DashboardController
                 throw new NotAllowedException( __( 'One of the requested products does not exist.' ) );
             }
 
-            if ( ! $isSuperAdmin && ( $currentStoreId === null || (int) $product->store_id !== (int) $currentStoreId ) ) {
+            $belongsToOtherStore = $product->store_id !== null
+                && (int) $product->store_id !== (int) $currentStoreId;
+
+            if ( $belongsToOtherStore ) {
                 throw new NotAllowedException( __( 'You are not allowed to reorder this product.' ) );
             }
         }
 
-        $reset = $request->boolean( 'reset' );
+        $categoryIds = $products->map( fn ( Product $product ) => (int) $product->category_id )->unique()->values();
 
-        DB::transaction( function () use ( $items, $products, $reset ) {
-            foreach ( $items as $index => $item ) {
-                $product = $products->get( (int) $item[ 'id' ] );
-                $product->position = $reset ? 0 : $index;
-                $product->save();
-            }
-        } );
+        if ( $categoryIds->count() > 1 ) {
+            throw new NotAllowedException( __( 'The requested products must belong to the same category.' ) );
+        }
+
+        $categoryId = (int) $categoryIds->first();
+        $category = ProductCategory::withoutGlobalScopes()->find( $categoryId );
+
+        if ( ! $category instanceof ProductCategory ) {
+            throw new NotAllowedException( __( 'One of the requested products does not exist.' ) );
+        }
+
+        if ( $category->store_id !== null && (int) $category->store_id !== (int) $currentStoreId ) {
+            throw new NotAllowedException( __( 'You are not allowed to reorder this product.' ) );
+        }
+
+        $orderService = app( PosOrderService::class );
+
+        if ( $request->boolean( 'reset' ) ) {
+            $orderService->forgetProductBucket( $categoryId );
+        } else {
+            $orderService->saveProductBucket( $categoryId, $ids );
+        }
 
         return [
             'status' => 'success',
