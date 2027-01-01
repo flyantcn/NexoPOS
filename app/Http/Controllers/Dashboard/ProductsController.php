@@ -764,10 +764,12 @@ class ProductsController extends DashboardController
             }
         }
 
-        DB::transaction( function () use ( $items, $products ) {
+        $reset = $request->boolean( 'reset' );
+
+        DB::transaction( function () use ( $items, $products, $reset ) {
             foreach ( $items as $index => $item ) {
                 $product = $products->get( (int) $item[ 'id' ] );
-                $product->position = $index;
+                $product->position = $reset ? 0 : $index;
                 $product->save();
             }
         } );

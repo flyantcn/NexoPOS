@@ -322,6 +322,82 @@ class PosSortingAndReorderTest extends TestCase
         $this->assertSame( 0, (int) Product::withoutGlobalScopes()->find( $product->id )->position );
     }
 
+    public function test_reorder_reset_flag_resets_positions_to_zero(): void
+    {
+        $categoryA = $this->makeCategory( 'Reset Cat A ' . uniqid(), $this->storeA->id, null, 3 );
+        $categoryB = $this->makeCategory( 'Reset Cat B ' . uniqid(), $this->storeA->id, null, 7 );
+        $productA = $this->makeProduct( 'Reset Product A ' . uniqid(), $categoryA->id, $this->storeA->id, 10, 4 );
+        $productB = $this->makeProduct( 'Reset Product B ' . uniqid(), $categoryA->id, $this->storeA->id, 12, 9 );
+
+        $this->actingAsStoreAdmin();
+
+        $this->postJson( '/api/categories/reorder', [
+            'items' => [ [ 'id' => $categoryA->id ], [ 'id' => $categoryB->id ] ],
+        ] )->assertOk();
+        $this->postJson( '/api/products/reorder', [
+            'items' => [ [ 'id' => $productA->id ], [ 'id' => $productB->id ] ],
+        ] )->assertOk();
+
+        $this->assertSame( 1, (int) ProductCategory::withoutGlobalScopes()->find( $categoryB->id )->position );
+        $this->assertSame( 1, (int) Product::withoutGlobalScopes()->find( $productB->id )->position );
+
+        $this->postJson( '/api/categories/reorder', [
+            'reset' => true,
+            'items' => [ [ 'id' => $categoryA->id ], [ 'id' => $categoryB->id ] ],
+        ] )->assertOk();
+        $this->postJson( '/api/products/reorder', [
+            'reset' => true,
+            'items' => [ [ 'id' => $productA->id ], [ 'id' => $productB->id ] ],
+        ] )->assertOk();
+
+        $this->assertSame( 0, (int) ProductCategory::withoutGlobalScopes()->find( $categoryA->id )->position );
+        $this->assertSame( 0, (int) ProductCategory::withoutGlobalScopes()->find( $categoryB->id )->position );
+        $this->assertSame( 0, (int) Product::withoutGlobalScopes()->find( $productA->id )->position );
+        $this->assertSame( 0, (int) Product::withoutGlobalScopes()->find( $productB->id )->position );
+    }
+
+    public function test_pos_categories_api_exposes_can_reorder_platform_flag(): void
+    {
+        $this->actingAsStoreAdmin();
+
+        $this->getJson( '/api/categories/pos' )
+            ->assertOk()
+            ->assertJsonPath( 'can_reorder_platform', false );
+
+        $this->actingAs( $this->admin );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $this->getJson( '/api/categories/pos' )
+            ->assertOk()
+            ->assertJsonPath( 'can_reorder_platform', true );
+    }
+
+    public function test_pos_default_order_falls_back_to_id_asc_when_positions_tie(): void
+    {
+        $categoryA = $this->makeCategory( 'Tie Cat A ' . uniqid(), null, null, 0 );
+        $categoryB = $this->makeCategory( 'Tie Cat B ' . uniqid(), null, null, 0 );
+        $productA = $this->makeProduct( 'Tie Product A ' . uniqid(), $categoryA->id, null, 10, 0 );
+        $productB = $this->makeProduct( 'Tie Product B ' . uniqid(), $categoryA->id, null, 12, 0 );
+
+        $this->actingAs( $this->admin );
+        app( StoreService::class )->defineCurrentStore( null );
+
+        $payload = $this->getJson( '/api/categories/pos' )->assertOk()->json();
+        $level1Ids = collect( $payload[ 'level1Categories' ] )->pluck( 'id' )->all();
+        $aIndex = array_search( $categoryA->id, $level1Ids, true );
+        $bIndex = array_search( $categoryB->id, $level1Ids, true );
+        $this->assertNotFalse( $aIndex );
+        $this->assertNotFalse( $bIndex );
+        $this->assertLessThan( $bIndex, $aIndex );
+
+        $products = $this->getJson( '/api/categories/pos/' . $categoryA->id )->assertOk()->json( 'products' );
+        $productIds = collect( $products )->pluck( 'id' )->all();
+        $this->assertLessThan(
+            array_search( $productB->id, $productIds, true ),
+            array_search( $productA->id, $productIds, true )
+        );
+    }
+
     private function actingAsStoreAdmin(): void
     {
         $this->actingAs( $this->storeAdmin );

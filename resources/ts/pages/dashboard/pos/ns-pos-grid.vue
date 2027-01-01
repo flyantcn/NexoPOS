@@ -260,6 +260,9 @@ export default {
                 this.applySort();
             } else if ( identifier === 'ns.pos.grid-refresh' ) {
                 this.refreshCurrentCategory();
+            } else if ( identifier === 'ns-pos-categories-cache-clear' ) {
+                this.categoryCache.clear();
+                this.refreshCurrentCategory();
             }
         });
 

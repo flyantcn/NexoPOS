@@ -204,10 +204,12 @@ class CategoryController extends DashboardController
             }
         }
 
-        DB::transaction( function () use ( $items, $categories ) {
+        $reset = $request->boolean( 'reset' );
+
+        DB::transaction( function () use ( $items, $categories, $reset ) {
             foreach ( $items as $index => $item ) {
                 $category = $categories->get( (int) $item[ 'id' ] );
-                $category->position = $index;
+                $category->position = $reset ? 0 : $index;
                 $category->save();
             }
         } );
@@ -343,7 +345,7 @@ class CategoryController extends DashboardController
         }
 
         $level2Categories = $currentCategory instanceof ProductCategory
-            ? $currentCategory->subCategories()->displayOnPOS()->orderBy( 'position', 'asc' )->get()
+            ? $currentCategory->subCategories()->displayOnPOS()->orderBy( 'position', 'asc' )->orderBy( 'id', 'asc' )->get()
             : collect();
 
         if ( $currentCategory instanceof ProductCategory ) {
@@ -365,6 +367,7 @@ class CategoryController extends DashboardController
             'selectedCategory' => $selectedCategory ?: false,
             'previousCategory' => $parentCategory ?: false,
             'pinnedProducts' => $this->pinnedProductService->get(),
+            'can_reorder_platform' => app( StoreService::class )->currentUserIsSuperAdmin(),
         ];
     }
 
@@ -382,7 +385,8 @@ class CategoryController extends DashboardController
                 $this->applyHideCategories( $query );
             } )
             ->displayOnPOS()
-            ->orderBy( 'position', 'asc' );
+            ->orderBy( 'position', 'asc' )
+            ->orderBy( 'id', 'asc' );
     }
 
     /**
@@ -442,7 +446,7 @@ class CategoryController extends DashboardController
                 'COALESCE( ' . DB::getTablePrefix() . $statsTable . '.' . $sortingColumn . ', 0 ) DESC'
             );
         } else {
-            $query->orderBy( 'position', 'asc' );
+            $query->orderBy( 'position', 'asc' )->orderBy( 'id', 'asc' );
         }
 
         return $query;
