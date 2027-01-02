@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Read-only analysis and guarded cleanup of store-visible product categories.
  *
- * Platform standard categories (268-318, store_id = NULL) are always read-only.
+ * Platform / non-store-private categories (store_id = NULL, including the
+ * standard 268-318 range and legacy ranges such as 1-53) are always read-only.
  * Deletion additionally requires no product, order snapshot, coupon, child or
  * scale-range references.
  */
@@ -54,9 +55,9 @@ class CategoryCleanupService
 
     public function isPlatformCategory( ProductCategory $category ): bool
     {
-        return $category->store_id === null
-            && (int) $category->id >= self::PLATFORM_MIN_ID
-            && (int) $category->id <= self::PLATFORM_MAX_ID;
+        // Any category without an owning store is not store-private: this covers
+        // the standard 268-318 range as well as legacy shared categories (1-53).
+        return $category->store_id === null;
     }
 
     public function isNoiseName( string $name ): bool
@@ -222,7 +223,7 @@ class CategoryCleanupService
 
             if ( $this->isPlatformCategory( $category ) ) {
                 $failed++;
-                $details[] = [ 'id' => $id, 'name' => $category->name, 'status' => 'failed', 'reason' => '平台级分类不可操作' ];
+                $details[] = [ 'id' => $id, 'name' => $category->name, 'status' => 'failed', 'reason' => '平台级/非店铺私有分类不可操作' ];
 
                 continue;
             }
@@ -300,6 +301,7 @@ class CategoryCleanupService
         ] );
 
         return [
+            'action' => $action,
             'success' => $success,
             'failed' => $failed,
             'details' => $details,
@@ -319,7 +321,7 @@ class CategoryCleanupService
         array $names
     ): array {
         if ( $isPlatform ) {
-            return [ self::KIND_PLATFORM, 'none', '平台级分类，不可停用或删除' ];
+            return [ self::KIND_PLATFORM, 'none', '平台级/非店铺私有分类，不可停用或删除' ];
         }
 
         if ( $noise && $productsCount === 0 ) {
@@ -386,11 +388,7 @@ class CategoryCleanupService
         $blockers = [];
 
         if ( $this->isPlatformCategory( $category ) ) {
-            $blockers[] = '平台级分类不可删除';
-        }
-
-        if ( $category->store_id === null ) {
-            $blockers[] = '非店铺私有分类，不可删除';
+            $blockers[] = '平台级/非店铺私有分类不可删除';
         }
 
         if ( $productsCount > 0 ) {

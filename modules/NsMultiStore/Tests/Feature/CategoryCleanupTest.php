@@ -275,6 +275,7 @@ class CategoryCleanupTest extends TestCase
         );
         $this->assertSame( 1, $delete[ 'success' ] );
         $this->assertSame( 7, $delete[ 'failed' ] );
+        $this->assertSame( 'delete', $delete[ 'action' ] );
         $this->assertNull( ProductCategory::find( $plainEmpty->id ) );
         $this->assertNotNull( ProductCategory::find( 268 ) );
         $this->assertNotNull( ProductCategory::find( 316 ) );
@@ -320,6 +321,43 @@ class CategoryCleanupTest extends TestCase
         $this->postJson( '/api/products/categories/cleanup/execute', [
             'ids' => [ $empty->id ], 'action' => 'disable',
         ] )->assertStatus( 403 );
+    }
+
+    public function test_legacy_null_store_categories_are_platform_locked(): void
+    {
+        $store = $this->makeStore();
+        $user = $this->makeEmployeeWithPermissions( $store, [ 'nexopos.read.categories' ] );
+        $this->bindStore( $store );
+        $this->actingAs( $user );
+
+        $now = now();
+        ProductCategory::insert( [
+            'id' => 50, 'name' => '旧版共享分类', 'parent_id' => null, 'store_id' => null,
+            'displays_on_pos' => 1, 'total_items' => 0, 'author_id' => 1,
+            'created_at' => $now, 'updated_at' => $now,
+        ] );
+        $this->createdCategoryIds[] = 50;
+
+        $service = app( CategoryCleanupService::class );
+
+        $items = collect( $service->analyze()[ 'items' ] )->keyBy( 'id' );
+        $this->assertSame( CategoryCleanupService::KIND_PLATFORM, $items[ 50 ][ 'analysis_kind' ] );
+        $this->assertTrue( $items[ 50 ][ 'is_platform' ] );
+        $this->assertFalse( $items[ 50 ][ 'can_disable' ] );
+        $this->assertFalse( $items[ 50 ][ 'can_delete' ] );
+
+        $disable = $service->execute( [ 50 ], CategoryCleanupService::ACTION_DISABLE, $user->id );
+        $this->assertSame( 0, $disable[ 'success' ] );
+        $this->assertSame( 1, $disable[ 'failed' ] );
+        $this->assertSame( 'disable', $disable[ 'action' ] );
+        $this->assertSame( 1, (int) ProductCategory::find( 50 )->displays_on_pos );
+        $this->assertStringContainsString( '平台级', $disable[ 'details' ][ 0 ][ 'reason' ] );
+
+        $delete = $service->execute( [ 50 ], CategoryCleanupService::ACTION_DELETE, $user->id );
+        $this->assertSame( 0, $delete[ 'success' ] );
+        $this->assertSame( 1, $delete[ 'failed' ] );
+        $this->assertSame( 'delete', $delete[ 'action' ] );
+        $this->assertNotNull( ProductCategory::find( 50 ) );
     }
 
     public function test_delete_requires_delete_permission_even_with_update_permission(): void
