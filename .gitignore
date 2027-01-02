@@ -98,3 +98,6 @@ bootstrap/cache/
 AGENTS.md.boost-original
 tests/.phpunit.cache/
 tests/.write_test*
+
+# E2E regression screenshots and temporary snapshots
+scripts/e2e/screenshots/

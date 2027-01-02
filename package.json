@@ -14,7 +14,13 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",
     "test:e2e:report": "playwright show-report playwright-report --host 0.0.0.0",
-    "test:e2e:codegen": "playwright/codegen.sh"
+    "test:e2e:codegen": "playwright/codegen.sh",
+    "e2e:cart-tabs": "node scripts/e2e/e2e-cart-tabs.mjs",
+    "e2e:cleanup": "node scripts/e2e/reg-cleanup.mjs",
+    "e2e:shift": "node scripts/e2e/reg-shift-sales.mjs",
+    "e2e:reorder-ui": "node scripts/e2e/e2e-reorder-ui.mjs",
+    "e2e:store-order": "node scripts/e2e/e2e-store-order.mjs save",
+    "e2e:reorder-restore": "node scripts/e2e/e2e-store-order.mjs restore"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
